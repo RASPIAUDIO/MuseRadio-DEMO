@@ -4,7 +4,7 @@
 
 **Internet radio, USB audio and wireless playback on one ESP32-S3.**
 
-[Install r35](#install-r35) · [Controls](#controls) · [Screen tour](#screen-tour) · [Setup walkthrough](#setup-walkthrough) · [USB configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35) · [Build](#build-from-source) · [Test notes](docs/network-audio-preview.md)
+[Install r35](#install-r35) · [Controls](#controls) · [Screen tour](#screen-tour) · [Setup walkthrough](#setup-walkthrough) · [USB configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35-auto) · [Build](#build-from-source) · [Test notes](docs/network-audio-preview.md)
 
 </div>
 
@@ -71,13 +71,18 @@ Scan the QR on **your radio**. The example uses a fictional network. In the stat
 
 ## Install r35
 
-**[Open the r35 web installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35)** in desktop Chrome or Edge with a USB data cable. If r35 is already running, skip the flash and go straight to [setup](#setup-walkthrough).
+**[Open the r35 web installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35-auto)** in desktop Chrome or Edge with a USB data cable. If r35 is already running, skip the flash and go straight to [setup](#setup-walkthrough).
 
-![USB Configurator with Muse Radio ESP32-S3 r35 selected. Installation is on the left and Open settings over USB is on the right.](docs/guide/connect.png)
+![Muse Radio installer with one Install r35 button and Erase all unchecked](docs/guide/connect.png)
 
-1. Select **Muse Radio · ESP32-S3 · r35**. Choose **Update** for Radio & more or a network preview with a working preset filesystem. Leave **Erase** unchecked to keep your data.
-2. On a blank board or a different storage layout, choose **First install**. **This replaces saved networks, stations and local settings.**
-3. Hold the BOOT button inside the headphone jack while powering on. Click **Install firmware** and select the ESP32-S3 serial port. Wait for completion, then power-cycle if needed. The serial port can change after reboot.
+1. Leave **Erase all** unchecked. Hold the BOOT button inside the headphone jack while powering on.
+2. Click **Install r35**, select the ESP32-S3 bootloader port and wait for verification. The installer checks the flash layout before writing.
+3. Restart the radio if needed and choose **Open settings over USB**. The serial port can change after reboot.
+
+**What happens to my stations?** Compatible Radio Stable and Radio & more installations keep their existing station storage and Wi-Fi settings. A blank chip or an empty station partition on a recognized layout gets the factory defaults. If existing data is unrecognized, installation stops before writing.
+
+> [!WARNING]
+> **Erase all** wipes the entire flash, including Wi-Fi networks, custom presets, pairings and local settings. Select it only for a deliberate factory reset. A second confirmation is required.
 
 <details>
 <summary><strong>Manual installation · application binary, SHA-256 and partition layout</strong></summary>
@@ -96,7 +101,7 @@ For an existing preview radio, the app-only update keeps the stored networks, st
 
 ### 1 · Connect over USB or Wi-Fi
 
-**USB.** Start the radio normally. In the [configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35), click **Open settings over USB** and select the radio’s serial port. Use **Wi-Fi** for networks and **System** for stations, streaming and sound.
+**USB.** Start the radio normally. In the [configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35-auto), click **Open settings over USB** and select the radio’s serial port. Use **Wi-Fi** for networks and **System** for stations, streaming and sound.
 
 ![USB settings toolbar showing the System and Wi-Fi tabs](docs/guide/toolbar.png)
 
@@ -165,8 +170,10 @@ The application is written to `.pio/build/muse_radio_network_preview/firmware.bi
 
 | Firmware | Checks on a physical Muse Radio S3 |
 | :--- | :--- |
-| **r35** | Chrome web installer update, flash readback, boot, ES8388 initialization and USB enumeration. The System page and preset editor matched byte for byte over USB and Wi-Fi. The volume curve and migration were checked in software. |
+| **r35** | Original Chrome web installer update, flash readback, boot, ES8388 initialization and USB enumeration. The System page and preset editor matched byte for byte over USB and Wi-Fi. The volume curve and migration were checked in software. |
 | **r34** | Five normal AirPlay 2 streams, one forced interruption and one Sendspin FLAC stream. All seven returned to USB, with 95 successful HTTP checks and no reboot during the run. |
+
+The [automatic web installer](https://github.com/RASPIAUDIO/raspiaudio.github.io/tree/main/SerialConfig) was tested with simulated flash, including Radio Stable and r35 images, blank storage, failed verification and explicit erase. Physical installation results above refer to the earlier installer.
 
 The [bench log summary](docs/network-audio-preview.md#hardware-check-on-16-december-2026) includes dropped packets and test limits. The r34 run used test senders. A listening check of the new low-volume range is still welcome. Spotify Connect remains experimental and is outside these results.
 
