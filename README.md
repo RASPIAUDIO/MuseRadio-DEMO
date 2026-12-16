@@ -4,11 +4,11 @@
 
 **Internet radio, USB audio and wireless playback on one ESP32-S3.**
 
-[Get r35](#install-r35) · [USB configurator](https://raspiaudio.github.io/SerialConfig/) · [Controls](#controls) · [Build](#build-from-source) · [Test notes](docs/network-audio-preview.md)
+[Install r35](#install-r35) · [Controls](#controls) · [Screen tour](#screen-tour) · [Setup walkthrough](#setup-walkthrough) · [USB configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35) · [Build](#build-from-source) · [Test notes](docs/network-audio-preview.md)
 
 </div>
 
-![Playback example. USB audio gives way to AirPlay 2 or Sendspin. When the stream ends, the radio switches back to live USB audio.](docs/playback.svg)
+![Front view of the Muse Radio. The top dial adjusts volume, the bottom dial selects stations, CHECK switches sources and buttons 1 to 3 play saved stations.](docs/guide/front.svg)
 
 Play a station with a button, use the [Muse Radio](https://raspiaudio.com/product/muse-radio/) as your computer’s speaker and microphone, or send a track from Music Assistant. **Network preview r35** keeps the USB connection open while a wireless stream plays. When the stream ends, you hear what the computer is playing now. If you were listening to radio, the station reconnects.
 
@@ -24,7 +24,9 @@ Play a station with a button, use the [Muse Radio](https://raspiaudio.com/produc
 | **Sound and display** | Adjust ten EQ bands and loudness at 44.1 or 48 kHz. The TFT shows an eight-band spectrum, track information and artwork when available. |
 | **Diagnostics** | Check the active source, codec, input and output rates, synchronization and buffer events on the local web page. |
 
-### Controls
+## Controls
+
+**Try it first.** With Wi-Fi connected and music playing over USB, tap **3** to hear FIP on a factory setup. Tap **CHECK** (✓) to hear your computer again.
 
 | On the radio | While listening |
 | :--- | :--- |
@@ -33,28 +35,119 @@ Play a station with a button, use the [Muse Radio](https://raspiaudio.com/produc
 | **Hold CHECK for 5 seconds** | Open Wi-Fi setup. |
 | **Tap 1, 2 or 3** | Play the matching preset. The factory list starts with RFI, France Culture and FIP. |
 | **Turn the volume knob** | Adjust listening level. The last six steps retain the original 1.5 dB spacing. |
-| **Press the volume knob** | Tap to mute or unmute. Hold and release to toggle audio diagnostics. |
+| **Press the volume knob** | Tap to mute or unmute. Hold for at least 1.2 seconds and release to open or close diagnostics. |
+| **Turn the station knob** | Browse the preset list. Press the same knob to play the highlighted station. |
 
 A sender can keep a paused session open. Stop playback or tap **CHECK** to switch back. Silent audio still counts as a live stream.
 
+## Screen tour
+
+| Internet radio | USB speaker | USB waiting |
+| :--- | :--- | :--- |
+| ![FIP playing with eight spectrum bars](docs/guide/radio.png) | ![USB Audio receiving PCM](docs/guide/usb.png) | ![Waiting for USB audio](docs/guide/waiting.png) |
+
+If you see **Waiting for USB audio**, select Muse Radio as the computer’s audio output and start playback.
+
+| AirPlay 2 | Sendspin track | Sendspin radio |
+| :--- | :--- | :--- |
+| ![AirPlay with track title and fallback logo](docs/guide/airplay.png) | ![Sendspin with example artwork and elapsed time](docs/guide/sendspin.png) | ![Sendspin with LIVE in place of elapsed time](docs/guide/live.png) |
+
+AirPlay 2 appears as **AirPlay**. A source logo takes the place of missing artwork. Sendspin shows elapsed time when available and **LIVE** when the sender supplies no track position.
+
+![Playback example. USB audio gives way to AirPlay 2 or Sendspin. When the stream ends, the radio switches back to live USB audio.](docs/playback.svg)
+
+<details>
+<summary><strong>More screens · Wi-Fi setup, station selection and audio diagnostics</strong></summary>
+
+| Hold CHECK for 5 s | Turn the station dial | Hold volume for 1.2 s, then release |
+| :--- | :--- | :--- |
+| ![Settings portal with a demonstration QR code](docs/guide/portal.png) | ![Radio select with France Culture highlighted](docs/guide/choose.png) | ![USB audio diagnostics showing PCM at 44.1 kHz](docs/guide/info.png) |
+
+Scan the QR on **your radio**. The example uses a fictional network. In the station list, press the dial to confirm. In diagnostics, hold the volume knob and release to close.
+
+</details>
+
+*The 320 × 240 screens are simulations using the [r35 playback renderer](RadioV01/PlaybackDisplay.cpp), [setup and selection routines](RadioV01/RadioV01.ino) and TFT fonts. Track names, artwork and audio levels are examples. The front drawing follows the [Muse Radio controls](https://raspiaudio.com/product/muse-radio/).*
+
 ## Install r35
 
+**[Open the r35 web installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35)** in desktop Chrome or Edge with a USB data cable. If r35 is already running, skip the flash and go straight to [setup](#setup-walkthrough).
+
+![USB Configurator with Muse Radio ESP32-S3 r35 selected. Installation is on the left and Open settings over USB is on the right.](docs/guide/connect.png)
+
+1. Select **Muse Radio · ESP32-S3 · r35**. Choose **Update** for Radio & more or a network preview with a working preset filesystem. Leave **Erase** unchecked to keep your data.
+2. On a blank board or a different storage layout, choose **First install**. **This replaces saved networks, stations and local settings.**
+3. Hold the BOOT button inside the headphone jack while powering on. Click **Install firmware** and select the ESP32-S3 serial port. Wait for completion, then power-cycle if needed. The serial port can change after reboot.
+
+<details>
+<summary><strong>Manual installation · application binary, SHA-256 and partition layout</strong></summary>
+
+
 > [!IMPORTANT]
-> The download is an **application update** for an 8 MB Muse Radio S3 already using the [network preview partition table](partitions-network-preview.csv). Its app starts at `0x400000`. The older Radio & more layout starts at `0x10000`. **Do not flash this file at the old address or at zero.**
+> The standalone download below is an **application update** for an 8 MB Muse Radio S3 already using the [network preview partition table](partitions-network-preview.csv). Its app starts at `0x400000`. The older Radio & more layout starts at `0x10000`. **Do not flash this file at the old address or at zero.**
 
 **[Download the r35 application](bin/MuseRadio-S3-r35-app.bin)** · [SHA-256](bin/MuseRadio-S3-r35-SHA256SUMS.txt) · [Installation and layout check](docs/install-r35.md)
 
 For an existing preview radio, the app-only update keeps the stored networks, station list and pairing data. Old volume settings are converted to the same output gain. For a first installation, follow the [build and installation guide](docs/install-r35.md) before changing the partition layout.
 
-### Connect and configure
+</details>
 
-1. **Join Wi-Fi.** Hold **CHECK** for five seconds and scan the QR code. You can also join `MuseRadio-XXXX` with password `museradio` and open [192.168.4.1](http://192.168.4.1/) while connected to that access point.
-2. **Open System.** On the same network, open `http://<radio-ip>/system`. Over USB, use Chrome or Edge, open the [RASPIAUDIO USB Configurator](https://raspiaudio.github.io/SerialConfig/), select **Open settings over USB** and choose the radio’s serial port.
-3. **Choose your stations.** In **Radio Settings**, select a preset number, then choose a station or enter a stream URL. Changes stay on the radio.
-4. **Set up streaming.** In **Services**, enable AirPlay 2 or Sendspin, save and restart. For Music Assistant, choose **Show pairing token** and enter it in the player’s pairing dialog. Keep the token private.
-5. **Tune the sound.** Open **Sound** for the EQ and loudness controls. Use **Audio diagnostics** to check what the speaker is actually playing.
+## Setup walkthrough
 
-The System page and preset editor work through either connection. Changing saved Wi-Fi networks requires USB or the setup portal. The online configurator’s installer may offer a different firmware revision.
+### 1 · Connect over USB or Wi-Fi
+
+**USB.** Start the radio normally. In the [configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35), click **Open settings over USB** and select the radio’s serial port. Use **Wi-Fi** for networks and **System** for stations, streaming and sound.
+
+![USB settings toolbar showing the System and Wi-Fi tabs](docs/guide/toolbar.png)
+
+**Already on Wi-Fi?** Open `http://<radio-ip>/system` from the same network. Replace `<radio-ip>` with the address your router assigned. This opens the same System settings. To change networks, use USB or the setup portal.
+
+### 2 · Save a network
+
+Select your network or type its exact name in **Manual SSID / hidden network**. Enter the password and use the eye icon to check it. Click **Save network**. The radio restarts and connects automatically.
+
+![Wi-Fi tab showing a sample network, masked password, visibility button and Save network](docs/guide/wifi.png)
+
+**Using a phone?** Hold **CHECK** for five seconds and scan the QR code on the radio. Alternatively, join `MuseRadio-XXXX` with the factory password `museradio`. If the portal does not open, visit [192.168.4.1](http://192.168.4.1/) while connected to that network.
+
+### 3 · Put a station on button 3
+
+1. Open **System → Radio Settings** and select **3**. On a factory setup this replaces FIP.
+2. Type **FIP** in **Search**, select **FIP Jazz** and click **Put selected radio in preset**.
+3. Tap **3** on the radio to listen. To restore FIP, repeat with **FIP** selected.
+
+![Radio Settings showing preset 3 selected, a search for FIP and FIP Jazz selected before saving](docs/guide/presets.png)
+
+For a station outside the catalog, use **Manual radio**. Enter a preset number, name and direct audio stream URL, then click **Save manual radio**.
+
+<details>
+<summary><strong>4 · Enable AirPlay 2 or pair Sendspin with Music Assistant</strong></summary>
+
+In **System → Services**, enable the service you want, save its settings and click **Restart radio**. Reconnect after startup.
+
+![Services panel with AirPlay 2 and Sendspin enabled and the Sendspin player name field](docs/guide/services.png)
+
+- **AirPlay 2** — Select the Muse Radio from the sender’s AirPlay output list and start a track.
+- **Sendspin** — Choose **Show pairing token** and paste the token into the Music Assistant pairing dialog for this player. Keep it private. Check **Sendspin status** for the connection and start playback in Music Assistant.
+
+Tap **CHECK** during playback to return to the previous radio or USB source.
+
+</details>
+
+<details>
+<summary><strong>5 · Adjust the EQ and check the audio path</strong></summary>
+
+Under **System → Sound**, enable the ten-band equalizer, enter gain values in dB and choose **Save sound settings**. Try **Loudness compensation** at low volume. **Reset bands** returns the bands to zero. Save again to keep the change.
+
+![Ten EQ bands from 31 Hz to 16 kHz, loudness compensation and save controls](docs/guide/sound.png)
+
+Under **Audio diagnostics**, check the source, codec and input/output sample rates. If you hear gaps, watch whether **I²S short writes** or **Buffer events** increase during playback.
+
+![USB audio diagnostics showing PCM at 44.1 kHz and zero USB underruns](docs/guide/diagnostics.png)
+
+</details>
+
+*Chrome screenshots use the r35 configurator with settings pages read from a Muse Radio over USB and replayed locally with example data. No pairing token is shown.*
 
 ## Build from source
 
@@ -72,7 +165,7 @@ The application is written to `.pio/build/muse_radio_network_preview/firmware.bi
 
 | Firmware | Checks on a physical Muse Radio S3 |
 | :--- | :--- |
-| **r35** | Flash readback, boot, ES8388 initialization and USB enumeration. The System page and preset editor matched byte for byte over USB and Wi-Fi. The volume curve and migration were checked in software. |
+| **r35** | Chrome web installer update, flash readback, boot, ES8388 initialization and USB enumeration. The System page and preset editor matched byte for byte over USB and Wi-Fi. The volume curve and migration were checked in software. |
 | **r34** | Five normal AirPlay 2 streams, one forced interruption and one Sendspin FLAC stream. All seven returned to USB, with 95 successful HTTP checks and no reboot during the run. |
 
 The [bench log summary](docs/network-audio-preview.md#hardware-check-on-16-december-2026) includes dropped packets and test limits. The r34 run used test senders. A listening check of the new low-volume range is still welcome. Spotify Connect remains experimental and is outside these results.
