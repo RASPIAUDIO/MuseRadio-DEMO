@@ -36,11 +36,26 @@
 #include "UsbDisplayService.h"
 #include "DebugLog.h"
 #include "AudioModeController.h"
+#include "PlaybackDisplay.h"
+#if ENABLE_MUSE_NETWORK_AUDIO
+#include "MuseEqualizer.h"
+#include "MuseImprovSerial.h"
+#include "MuseSystemWeb.h"
+#include "NetworkAudioService.h"
+#include "usb_device_uac.h"
+#include <memory>
+#include <mutex>
+#endif
+#include <atomic>
 #include "esp32s3/rom/tjpgd.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
+#include "MuseVolume.h"
 #if ENABLE_SPOTIFY_CONNECT
 #include "freertos/queue.h"
+#if ENABLE_MUSE_NETWORK_AUDIO
+#include "freertos/idf_additions.h"
+#endif
 #endif
 
 #ifndef ENABLE_LEGACY_FACTORY_I2S
@@ -78,6 +93,13 @@ PNG png;
 
 #ifndef MUSE_IMPROV_VERSION
 #define MUSE_IMPROV_VERSION "1.7"
+#endif
+
+#if ENABLE_MUSE_NETWORK_AUDIO
+#undef MUSE_FIRMWARE_VERSION
+#undef MUSE_IMPROV_VERSION
+#define MUSE_FIRMWARE_VERSION "V2.0-r35"
+#define MUSE_IMPROV_VERSION "2.0-network-preview-r35"
 #endif
 
 #define version MUSE_FIRMWARE_VERSION
@@ -155,9 +177,10 @@ int button_get_level(int nb);
 static void debugAdcButtonsTick();
 static int readAdcButtonIndex(int *rawOut, int *diffOut);
 WiFiMulti wifiMulti;              //////////////////////////////////////
-#define maxVol 31
-#define pos360 31
-int vol = maxVol;
+constexpr int maxVol = MuseVolume::maximum;
+constexpr int pos360 = maxVol;
+constexpr char volumePath[] = "/volume100";
+int vol = 0; // Stay muted until the stored level is loaded.
 int Pvol;
 uint8_t mode = '1';
 uint8_t ssid[80];
@@ -314,6 +337,7 @@ static void recoverStoredFiles()
   recoverAtomicFile(USB_DISPLAY_PROFILE_PATH);
   recoverAtomicFile("/station");
   recoverAtomicFile("/volume");
+  recoverAtomicFile(volumePath);
   recoverAtomicPair(RADIO_NAME_PATH, RADIO_LINK_PATH);
 }
 
@@ -539,13 +563,14 @@ static const uint8_t MIC_PROFILE_GATE = 2;
 static const uint8_t MIC_PROFILE_MUSE_VOICE = 3;
 static const uint8_t MIC_PROFILE_SOFT_GATE = 4;
 static const uint8_t MIC_PROFILE_AUTO_LEVEL = 5;
+static constexpr uint8_t MIC_I2S_WORD_LENGTH = 0x10; // I2S, 32-bit words to match the shared ESP32 slots.
 
 static uint8_t currentMicProfile = MIC_PROFILE_NATURAL;
 static uint8_t currentMicPgaGain = 7; // ES8388 ADC PGA index: 7 = +21 dB, 8 = +24 dB.
 static uint8_t currentMicAdcPower = 0x00; // Bias on, ADC/input/bias generators on.
 static uint8_t currentMicAdcControl2 = 0xfc;
 static uint8_t currentMicAdcControl3 = 0x02;
-static uint8_t currentMicAdcFormat = 0x0c; // Muse_library: I2S, 16-bit ADC word length.
+static uint8_t currentMicAdcFormat = MIC_I2S_WORD_LENGTH;
 static uint8_t currentMicAdcControl6 = 0x30; // HPF L/R on, no phase inversion.
 
 const char* ES8388_MicProfileName(uint8_t profile)
@@ -640,7 +665,7 @@ void ES8388_ApplyMicHardwareClean()
   ES8388_SetMicAdcPower(0x00); // Bias on. Use `mic bias off` to try 0x09.
   ES8388_SetMicPgaGain(currentMicPgaGain);
   ES8388_SetMicRoute(0xfc, 0x02, "muse differential stereo");
-  ES8388_SetMicAdcFormat(0x0c, "muse 16-bit i2s");
+  ES8388_SetMicAdcFormat(MIC_I2S_WORD_LENGTH, "32-bit i2s");
   ES8388_Write_Reg(0x0d, 0x02); // MCLK/LRCK = 256.
   ES8388_SetMicPhaseHpf(0x30, "normal phase, hpf on");
   ES8388_Write_Reg(0x10, 0x00);
@@ -654,6 +679,7 @@ void ES8388_ApplyMicHardwareMuseLibrary()
 #if ENABLE_USB_MIC
   currentMicPgaGain = 8;
   ES8388_ApplyMicHardwareClean();
+  ES8388_SetMicAdcFormat(0x0c, "muse 16-bit i2s");
   ES8388_SetMicPgaGain(8);
   ES8388_ApplyMicProcessingProfile(MIC_PROFILE_MUSE_VOICE);
   debugPrintf("ES8388 mic hardware=exact Muse_library S3 baseline\n");
@@ -759,6 +785,8 @@ bool parseDebugByte(String text, uint8_t *out)
   return true;
 }
 
+static std::atomic<bool> checkTapPending{false};
+
 void printMicDebugHelp()
 {
   debugPrintf("USB debug commands:\n");
@@ -781,7 +809,53 @@ void printMicDebugHelp()
   debugPrintf("  mic reg <reg> <value> -> raw ES8388 write, decimal or 0xNN\n");
   debugPrintf("  mic regs      -> dump ES8388 registers 00..16\n");
   debugPrintf("  bootloader    -> reboot to ESP32-S3 bootloader\n");
+#if ENABLE_MUSE_NETWORK_AUDIO
+  debugPrintf("  sendspin token | on | off, airplay2 on | off\n");
+  debugPrintf("  source toggle -> switch USB/radio like CHECK\n");
+#endif
 }
+
+#if ENABLE_MUSE_NETWORK_AUDIO
+enum class NetworkConsole : uint8_t { None, Token, SendspinOn, SendspinOff, AirPlay2On, AirPlay2Off };
+static std::atomic<NetworkConsole> networkConsoleAction{NetworkConsole::None};
+
+static void serviceNetworkConsole()
+{
+  networkAudioFlushSettings();
+  const auto action = networkConsoleAction.exchange(NetworkConsole::None);
+  if (action == NetworkConsole::None) return;
+  if (action == NetworkConsole::Token) {
+    // Reply directly on the requesting USB console. The token must not enter the log ring.
+    std::unique_ptr<char, decltype(&free)> token(networkAudioSendspinToken(), &free);
+    if (!token) {
+      debugPrintf("Sendspin token unavailable. Connect the Muse to Wi-Fi and enable Sendspin.\n");
+      return;
+    }
+    const size_t length = strlen(token.get());
+    size_t sent = 0;
+    for (unsigned attempt = 0; sent < length && attempt < 20; ++attempt) {
+      size_t count = 0;
+      const auto* bytes = reinterpret_cast<const uint8_t*>(token.get()) + sent;
+      if (uac_device_debug_cdc_write(bytes, length - sent, &count) != ESP_OK) break;
+      sent += count;
+      if (sent < length) delay(5);
+    }
+    size_t count = 0;
+    const uint8_t newline[] = {'\r', '\n'};
+    uac_device_debug_cdc_write(newline, sizeof(newline), &count);
+    return;
+  }
+  const bool airplay = action == NetworkConsole::AirPlay2On || action == NetworkConsole::AirPlay2Off;
+  const bool enable = action == NetworkConsole::AirPlay2On || action == NetworkConsole::SendspinOn;
+  const auto source = airplay ? AudioMode::AirPlay : AudioMode::Sendspin;
+  if (networkAudioSetEnabled(source, enable)) {
+    debugPrintf("%s %s saved. Restart the radio to apply.\n",
+                airplay ? "AirPlay 2" : "Sendspin", enable ? "enabled" : "disabled");
+  } else {
+    debugPrintf("Audio setting save failed.\n");
+  }
+}
+#endif
 
 extern "C" void muse_usb_debug_command(const char *command)
 {
@@ -790,6 +864,16 @@ extern "C" void muse_usb_debug_command(const char *command)
   cmd.trim();
   cmd.toLowerCase();
   if (!cmd.length()) return;
+
+#if ENABLE_MUSE_NETWORK_AUDIO
+  // Same main-loop path as a short CHECK press, including the portal guard.
+  if (cmd == "source toggle") { checkTapPending.store(true); return; }
+  if (cmd == "sendspin token") { networkConsoleAction.store(NetworkConsole::Token); return; }
+  if (cmd == "sendspin on") { networkConsoleAction.store(NetworkConsole::SendspinOn); return; }
+  if (cmd == "sendspin off") { networkConsoleAction.store(NetworkConsole::SendspinOff); return; }
+  if (cmd == "airplay2 on") { networkConsoleAction.store(NetworkConsole::AirPlay2On); return; }
+  if (cmd == "airplay2 off") { networkConsoleAction.store(NetworkConsole::AirPlay2Off); return; }
+#endif
 
   if (cmd == "help" || cmd == "mic help") {
     printMicDebugHelp();
@@ -972,7 +1056,7 @@ int ES8388_Init(void)
 
 
   // Muse Radio S3 baseline from Muse_library: two differential microphone pairs,
-  // 16-bit I2S ADC serial format, HPF enabled, no polarity inversion.
+  // 32-bit shared I2S slots, HPF enabled, no polarity inversion.
   ES8388_ApplyMicHardwareClean();
 
   // ADC Volume LADC volume = 0dB
@@ -991,6 +1075,9 @@ int ES8388_Init(void)
   st += ES8388_Write_Reg(2 , 0xF0);
   st += ES8388_Write_Reg(2 , 0x00);
 
+#if ENABLE_USB_MIC
+  st += ES8388_Write_Reg(0x0f, 0x20); // ADC digital output unmuted, with the reset ramp settings.
+#endif
   // unmute
   st += ES8388_Write_Reg(25, 0x00);
   // amp validation
@@ -1021,8 +1108,6 @@ static volatile bool airPlayPlaybackActive = false;
 static volatile bool airPlayVolumeUpdateFromRemote = false;
 static String airPlayTrackTitle;
 static String airPlayTrackArtist;
-static String airPlayTrackAlbum;
-static volatile bool usbAudioPlaybackActive = false;
 static volatile bool usbAudioVolumeUpdateFromHost = false;
 static volatile bool usbDisplayPlaybackActive = false;
 static volatile uint8_t localUiDisplayOverrideMask = 0;
@@ -1116,9 +1201,9 @@ static bool localUiDisplayOverrideActive()
   return localUiDisplayOverrideMask != 0;
 }
 #if ENABLE_SPOTIFY_CONNECT
-static const int SPOTIFY_COVER_X = 12;
-static const int SPOTIFY_COVER_Y = 92;
-static const int SPOTIFY_COVER_SIZE = 88;
+static const int SPOTIFY_COVER_X = PLAYBACK_ART_X;
+static const int SPOTIFY_COVER_Y = PLAYBACK_ART_Y;
+static const int SPOTIFY_COVER_SIZE = PLAYBACK_ART_SIZE;
 static const size_t SPOTIFY_COVER_JPEG_MAX = 64 * 1024;
 static const uint32_t SPOTIFY_COVER_DELAY_MS = 8000;
 struct SpotifyCoverRequest {
@@ -1130,9 +1215,9 @@ static volatile uint32_t spotifyCoverRequestDueMs = 0;
 static QueueHandle_t spotifyCoverQueue = nullptr;
 static TaskHandle_t spotifyCoverTaskH = nullptr;
 static uint16_t* spotifyCoverPixels = nullptr;
-static volatile uint32_t spotifyCoverGeneration = 0;
-static volatile bool spotifyCoverPixelsReady = false;
-static volatile bool spotifyCoverNeedsDraw = false;
+static std::atomic<uint32_t> spotifyCoverGeneration{0};
+static std::atomic<bool> spotifyCoverPixelsReady{false};
+static std::atomic<bool> spotifyCoverNeedsDraw{false};
 #endif
 char* linkS;
 char mes[200];
@@ -1158,7 +1243,7 @@ bool VALB = false;
 #define CLICK2B VALB
 #define OK_keyB VALB
 bool jaugeB = false;
-static volatile uint32_t adcButtonEvents = 0;
+static std::atomic<uint32_t> adcButtonEvents{0};
 static bool volumeSavePending = false;
 static uint32_t volumeChangedAtMs = 0;
 
@@ -1235,12 +1320,17 @@ static void wakeTftBacklight()
 void ES8388vol_Set(uint8_t volx)
 {
   if (codecMutex) xSemaphoreTakeRecursive(codecMutex, portMAX_DELAY);
-  if (volx > maxVol) volx = maxVol;
-  const bool muted = (volx == 0);
-  const uint8_t codecVol = muted ? 0 : (uint8_t)(volx + 2);
-
-  ES8388_Write_Reg(25, muted ? 0x04 : 0x00);
-  audio.setVolume(maxVol);
+  const auto gain = MuseVolume::gain(volx);
+  const uint8_t codecVol = gain.analog;
+  static uint8_t previousAnalog = 0;
+  // Apply extra attenuation before raising the analog gain, and remove
+  // attenuation only after lowering it. Unmute once both channels are set.
+  if (gain.muted) ES8388_Write_Reg(25, 0x04);
+  if (codecVol > previousAnalog) {
+    ES8388_Write_Reg(26, gain.attenuation);
+    ES8388_Write_Reg(27, gain.attenuation);
+  }
+  audio.setVolume(MuseVolume::oldMaximum);
   if (jackON == true)
   {
     // LOUT2/ROUT2
@@ -1257,10 +1347,12 @@ void ES8388vol_Set(uint8_t volx)
     ES8388_Write_Reg(46, codecVol);
     ES8388_Write_Reg(47, codecVol);
   }
-  // RDAC/LDAC (digital)
-  ES8388_Write_Reg(26, 0x00);
-  ES8388_Write_Reg(27, 0x00);
-  ES8388_Write_Reg(25, muted ? 0x04 : 0x00);
+  if (codecVol <= previousAnalog) {
+    ES8388_Write_Reg(26, gain.attenuation);
+    ES8388_Write_Reg(27, gain.attenuation);
+  }
+  previousAnalog = codecVol;
+  if (!gain.muted) ES8388_Write_Reg(25, 0x00);
 
   if (codecMutex) xSemaphoreGiveRecursive(codecMutex);
 }
@@ -1328,7 +1420,6 @@ static bool captiveRestartPending = false;
 static uint32_t captiveRestartAtMs = 0;
 static bool captiveReturnToRadioEnabled = false;
 static bool captiveManualFallbackRequested = false;
-static uint32_t captivePortalLastDrawMs = 0;
 
 static String htmlEscape(const String &value)
 {
@@ -1631,8 +1722,8 @@ static bool setStationPreset(int slotIndex, String name, String url)
 {
   name.trim();
   url.trim();
-  if (slotIndex < 0) slotIndex = 0;
-  if (slotIndex >= RADIO_PRESET_MAX) slotIndex = RADIO_PRESET_MAX - 1;
+  if (slotIndex < 0 || slotIndex >= RADIO_PRESET_MAX || name.indexOf('\n') >= 0 ||
+      name.indexOf('\r') >= 0 || url.indexOf('\n') >= 0 || url.indexOf('\r') >= 0) return false;
   if (!name.length() || !isValidRadioUrl(url)) return false;
   if (name.length() >= RADIO_NAME_MAX) name = name.substring(0, RADIO_NAME_MAX - 1);
   if (url.length() >= RADIO_URL_MAX) return false;
@@ -1646,8 +1737,7 @@ static bool setStationPreset(int slotIndex, String name, String url)
                   sizeof(radioPresetCache[slotIndex].url));
   bool saved = saveRadioPresetCache(count);
   if (!saved) reloadRadioPresetCache();
-  printf("Radio preset save slot=%d count=%d ok=%d name=%s url=%s\n",
-         slotIndex + 1, count, saved ? 1 : 0, name.c_str(), url.c_str());
+  printf("Radio preset save slot=%d count=%d ok=%d\n", slotIndex + 1, count, saved ? 1 : 0);
   return saved;
 }
 
@@ -1745,79 +1835,34 @@ static void appendCatalogOptions(String &html)
   catalog.close();
 }
 
-static String captivePortalPage()
+static void appendRadioSettings(String &html)
 {
-  ensureLocalRadioData();
-  reloadRadioPresetCache();
-  String html;
-  html.reserve(22000);
-  html += F("<!doctype html><html><head><meta charset='utf-8'>");
-  html += F("<meta name='viewport' content='width=device-width,initial-scale=1'>");
-  html += F("<title>Muse Radio Settings</title>");
-  html += F("<style>");
-  html += F(":root{color-scheme:light;}body{margin:0;font-family:Arial,sans-serif;background:#eef2f7;color:#172033;}main{max-width:980px;margin:0 auto;padding:22px 14px 40px;}h1{font-size:30px;margin:0 0 4px;}h2{font-size:20px;margin:0 0 14px}.lead{margin:0 0 18px;color:#475569}.grid{display:grid;grid-template-columns:1fr;gap:14px}.panel{background:#fff;border:1px solid #d8dee8;border-radius:8px;padding:16px;box-shadow:0 1px 2px #0001}label{display:block;margin:12px 0 5px;font-weight:700;color:#263244}select,input,button{box-sizing:border-box;font-size:16px;border-radius:7px;padding:10px}select,input{width:100%;border:1px solid #aeb8c6;background:#fff;color:#111827}button{border:0;background:#166534;color:white;font-weight:700;cursor:pointer}.ghost{background:#e2e8f0;color:#172033}.danger{background:#b42318}.small{font-size:13px;padding:7px 9px;margin:0}.row{display:flex;gap:8px;align-items:end}.row>*{flex:1}.muted{color:#64748b;font-size:13px}.notice{background:#d1fae5;color:#064e3b;border:1px solid #86efac;border-radius:8px;padding:10px;margin:12px 0}table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #e2e8f0;padding:8px;text-align:left;vertical-align:top}.slot{width:42px;color:#475569}.url{color:#64748b;font-size:12px;word-break:break-all}.actions{width:84px}.restart{margin-top:14px;width:100%;background:#0f172a}.tabs{display:flex;gap:8px;margin:16px 0}.tabs a{flex:1;text-align:center;text-decoration:none;background:#dbeafe;color:#1e3a8a;border-radius:8px;padding:10px;font-weight:700}@media(min-width:760px){.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}");
-  html += F("</style></head><body><main>");
-  html += F("<h1>Muse Radio Settings</h1><p class='lead'>Manage Wi-Fi networks and the local radio presets stored on the Muse.</p>");
-  appendPortalMessage(html);
-  html += F("<div class='tabs'><a href='#wifi'>Wi-Fi</a><a href='#radio'>Radio presets</a></div>");
-  html += F("<div class='grid'>");
-
-  html += F("<section id='wifi' class='panel'><h2>Wi-Fi networks</h2>");
-  html += F("<form method='POST' action='/wifi/save'><label for='ssid'>Scanned network</label><select id='ssid' name='ssid'>");
-  if (captiveScanCount <= 0) {
-    html += F("<option value=''>No scanned network - type SSID below</option>");
-  } else {
-    for (int i = 0; i < captiveScanCount; i++) {
-      String ssidName = WiFi.SSID(i);
-      if (!ssidName.length()) continue;
-      String escaped = htmlEscape(ssidName);
-      html += F("<option value='");
-      html += escaped;
-      html += F("'>");
-      html += escaped;
-      html += F(" (");
-      html += String(WiFi.RSSI(i));
-      html += F(" dBm");
-      if (WiFi.encryptionType(i) == WIFI_AUTH_OPEN) html += F(", open");
-      html += F(")</option>");
-    }
-  }
-  html += F("</select><label for='ssid_manual'>Manual SSID / hidden network</label><input id='ssid_manual' name='ssid_manual' maxlength='32' placeholder='Type SSID here if scan is empty or incomplete'>");
-  html += F("<label for='pwd'>Password</label><input id='pwd' name='pwd' maxlength='64' type='password' autocomplete='current-password'>");
-  html += F("<div class='row'><button type='submit'>Save network</button><a href='/rescan'><button class='ghost' type='button'>Scan again</button></a></div></form>");
-
-  WifiCred wifiList[WIFI_MAX_NETWORKS];
-  int wifiCount = loadWifiList(wifiList, WIFI_MAX_NETWORKS);
-  html += F("<h2 style='margin-top:18px'>Saved networks</h2>");
-  if (wifiCount == 0) {
-    html += F("<p class='muted'>No saved network yet.</p>");
-  } else {
-    html += F("<table><tbody>");
-    for (int i = 0; i < wifiCount; i++) {
-      html += F("<tr><td>");
-      html += htmlEscape(String(wifiList[i].ssid));
-      html += F("</td><td class='actions'><form method='POST' action='/wifi/forget'><input type='hidden' name='idx' value='");
-      html += String(i);
-      html += F("'><button class='small danger' type='submit'>Forget</button></form></td></tr>");
-    }
-    html += F("</tbody></table>");
-  }
-  html += F("</section>");
-
   int presetCount = radioPresetCacheCount;
   int nextSlot = 1;
   while (nextSlot <= RADIO_PRESET_MAX && radioPresetCache != nullptr &&
          radioPresetCache[nextSlot - 1].url[0] != '\0') nextSlot++;
   if (nextSlot > RADIO_PRESET_MAX) nextSlot = RADIO_PRESET_MAX;
+  html += F("<div class='quickSlots wide'>");
+  for (int i = 0; i < 3; ++i) {
+    html += F("<button type='button' class='slotKey' data-slot='");
+    html += String(i + 1);
+    html += F("'><b>");
+    html += String(i + 1);
+    html += F("</b> ");
+    html += (radioPresetCache && radioPresetCache[i].url[0]) ?
+        htmlEscape(String(radioPresetCache[i].name)) : String("Empty");
+    html += F("</button>");
+  }
+  html += F("</div>");
 
   html += F("<section id='radio' class='panel'><h2>Add radio</h2>");
-  html += F("<form method='POST' action='/radio/pick'><div class='row'><div><label for='slot_pick'>Preset</label><input id='slot_pick' name='slot' type='number' min='1' max='99' value='");
+  html += F("<form method='POST' action='/radio/pick'><div class='row'><div><label for='slot_pick'>Preset</label><input id='slot_pick' name='slot' type='number' required min='1' max='99' value='");
   html += String(nextSlot);
   html += F("'></div><div><label for='cat'>Theme</label><select id='cat'><option value=''>All</option><option>News</option><option>Talk</option><option>General</option><option>Culture</option><option>Music</option><option>Pop</option><option>Rock</option><option>Jazz</option><option>Classical</option><option>Electro</option><option>Ambient</option><option>Eclectic</option></select></div></div>");
   html += F("<label for='search'>Search</label><input id='search' placeholder='Name, theme, country'><label for='catalog'>Local catalog</label><select id='catalog' name='catalog' size='9'>");
   appendCatalogOptions(html);
   html += F("</select><button type='submit'>Put selected radio in preset</button></form>");
-  html += F("<form method='POST' action='/radio/save'><h2 style='margin-top:18px'>Manual radio</h2><div class='row'><div><label for='slot_manual'>Preset</label><input id='slot_manual' name='slot' type='number' min='1' max='99' value='");
+  html += F("<form method='POST' action='/radio/save'><h2 style='margin-top:18px'>Manual radio</h2><div class='row'><div><label for='slot_manual'>Preset</label><input id='slot_manual' name='slot' type='number' required min='1' max='99' value='");
   html += String(nextSlot);
   html += F("'></div><div><label for='radio_name'>Name</label><input id='radio_name' name='name' maxlength='47'></div></div><label for='radio_url'>Stream URL</label><input id='radio_url' name='url' maxlength='191' placeholder='https://...'><button type='submit'>Save manual radio</button></form>");
   html += F("</section>");
@@ -1849,9 +1894,96 @@ static String captivePortalPage()
     html += F("</tbody></table>");
   }
   html += F("<form method='POST' action='/radio/defaults'><button class='ghost' type='submit'>Restore default presets</button></form>");
-  html += F("</section></div>");
+  html += F("</section>");
+}
+
+#if ENABLE_MUSE_NETWORK_AUDIO
+void serveRadioPresets()
+{
+  String html;
+  if (!html.reserve(18000) || !radioPresetCache) {
+    captiveServer.send(503, "text/plain", "Preset storage unavailable");
+    return;
+  }
+  appendRadioSettings(html);
+  captiveServer.send(200, "text/html; charset=utf-8", html);
+}
+#endif
+
+static String captivePortalPage()
+{
+  bool wifiOnly = false;
+#if ENABLE_MUSE_NETWORK_AUDIO
+  wifiOnly = captiveServer.client().remoteIP() == IPAddress(127, 0, 0, 1);
+#endif
+  if (!wifiOnly) {
+    ensureLocalRadioData();
+    reloadRadioPresetCache();
+  }
+  String html;
+  html.reserve(22000);
+  html += F("<!doctype html><html><head><meta charset='utf-8'>");
+  html += F("<meta name='viewport' content='width=device-width,initial-scale=1'>");
+  html += F("<title>Muse Radio Settings</title>");
+  html += F("<style>");
+  html += F(":root{color-scheme:light;}body{margin:0;font-family:Arial,sans-serif;background:#eef2f7;color:#172033;}main{max-width:980px;margin:0 auto;padding:22px 14px 40px;}h1{font-size:30px;margin:0 0 4px;}h2{font-size:20px;margin:0 0 14px}.lead{margin:0 0 18px;color:#475569}.grid{display:grid;grid-template-columns:1fr;gap:14px}.panel{background:#fff;border:1px solid #d8dee8;border-radius:8px;padding:16px;box-shadow:0 1px 2px #0001}label{display:block;margin:12px 0 5px;font-weight:700;color:#263244}select,input,button{box-sizing:border-box;font-size:16px;border-radius:7px;padding:10px}select,input{width:100%;border:1px solid #aeb8c6;background:#fff;color:#111827}button{border:0;background:#166534;color:white;font-weight:700;cursor:pointer}.ghost{background:#e2e8f0;color:#172033}.danger{background:#b42318}.small{font-size:13px;padding:7px 9px;margin:0}.row{display:flex;gap:8px;align-items:end}.row>*{flex:1}.muted{color:#64748b;font-size:13px}.notice{background:#d1fae5;color:#064e3b;border:1px solid #86efac;border-radius:8px;padding:10px;margin:12px 0}table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #e2e8f0;padding:8px;text-align:left;vertical-align:top}.slot{width:42px;color:#475569}.url{color:#64748b;font-size:12px;word-break:break-all}.actions{width:84px}.restart{margin-top:14px;width:100%;background:#0f172a}.tabs{display:flex;gap:8px;margin:16px 0}.tabs a{flex:1;text-align:center;text-decoration:none;background:#dbeafe;color:#1e3a8a;border-radius:8px;padding:10px;font-weight:700}@media(min-width:760px){.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}");
+  html += F(".pass{display:flex;align-items:center;gap:6px}.pass input{min-width:0}.pass button{display:grid;place-items:center;min-width:44px;min-height:44px}.pass button[aria-pressed=false] .slash{display:none}.quickSlots{display:flex;flex-wrap:wrap;gap:8px}.quickSlots button{flex:1;overflow-wrap:anywhere}.slotKey[aria-pressed=true]{outline:3px solid #65b7ff}</style></head><body><main>");
+  if (wifiOnly) html += F("<h1>Wi-Fi</h1><p class='lead'>Manage networks here. To edit stations, open System &rarr; Radio Settings.</p>");
+  else html += F("<h1>Muse Radio Settings</h1><p class='lead'>Manage Wi-Fi networks and the local radio presets stored on the Muse.</p>");
+  appendPortalMessage(html);
+  if (!wifiOnly) html += F("<div class='tabs'><a href='#wifi'>Wi-Fi</a><a href='#radio'>Radio presets</a></div>");
+  html += wifiOnly ? F("<div>") : F("<div class='grid'>");
+
+  html += F("<section id='wifi' class='panel'><h2>Wi-Fi networks</h2>");
+  html += F("<form method='POST' action='/wifi/save'><label for='ssid'>Scanned network</label><select id='ssid' name='ssid'>");
+  if (captiveScanCount <= 0) {
+    html += F("<option value=''>No scanned network - type SSID below</option>");
+  } else {
+    for (int i = 0; i < captiveScanCount; i++) {
+      String ssidName = WiFi.SSID(i);
+      if (!ssidName.length()) continue;
+      String escaped = htmlEscape(ssidName);
+      html += F("<option value='");
+      html += escaped;
+      html += F("'>");
+      html += escaped;
+      html += F(" (");
+      html += String(WiFi.RSSI(i));
+      html += F(" dBm");
+      if (WiFi.encryptionType(i) == WIFI_AUTH_OPEN) html += F(", open");
+      html += F(")</option>");
+    }
+  }
+  html += F("</select><label for='ssid_manual'>Manual SSID / hidden network</label><input id='ssid_manual' name='ssid_manual' maxlength='32' placeholder='Type SSID here if scan is empty or incomplete'>");
+  html += F("<label for='pwd'>Password</label><div class='pass'><input id='pwd' name='pwd' maxlength='64' type='password' autocomplete='current-password'>"
+            "<button id='showPwd' type='button' class='ghost' aria-controls='pwd' aria-label='Show password' aria-pressed='false' title='Show password'>"
+            "<svg aria-hidden='true' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'>"
+            "<path d='M2 12Q12 -3 22 12Q12 27 2 12Z'/><circle cx='12' cy='12' r='3'/><path class='slash' d='M3 3L21 21'/></svg></button></div>"
+            "<script>(()=>{const b=document.getElementById('showPwd'),p=document.getElementById('pwd');function show(on){p.type=on?'text':'password';b.setAttribute('aria-pressed',String(on));b.title=on?'Hide password':'Show password';b.setAttribute('aria-label',b.title)}b.onclick=()=>show(p.type==='password');p.form.addEventListener('submit',()=>show(false));document.addEventListener('visibilitychange',()=>{if(document.hidden)show(false)})})()</script>");
+  html += F("<div class='row'><button type='submit'>Save network</button><a href='/rescan'><button class='ghost' type='button'>Scan again</button></a></div></form>");
+
+  WifiCred wifiList[WIFI_MAX_NETWORKS];
+  int wifiCount = loadWifiList(wifiList, WIFI_MAX_NETWORKS);
+  html += F("<h2 style='margin-top:18px'>Saved networks</h2>");
+  if (wifiCount == 0) {
+    html += F("<p class='muted'>No saved network yet.</p>");
+  } else {
+    html += F("<table><tbody>");
+    for (int i = 0; i < wifiCount; i++) {
+      html += F("<tr><td>");
+      html += htmlEscape(String(wifiList[i].ssid));
+      html += F("</td><td class='actions'><form method='POST' action='/wifi/forget'><input type='hidden' name='idx' value='");
+      html += String(i);
+      html += F("'><button class='small danger' type='submit'>Forget</button></form></td></tr>");
+    }
+    html += F("</tbody></table>");
+  }
+  html += F("</section>");
+
+  if (!wifiOnly) appendRadioSettings(html);
+  html += F("</div>");
   html += F("<form method='POST' action='/restart'><button class='restart' type='submit'>Restart radio</button></form>");
-  html += F("<script>function f(){const q=document.getElementById('search').value.toLowerCase(),c=document.getElementById('cat').value;for(const o of document.getElementById('catalog').options){const t=o.text.toLowerCase();o.hidden=(c&&o.dataset.cat!==c)||(q&&!t.includes(q));}}document.getElementById('search').oninput=f;document.getElementById('cat').onchange=f;</script>");
+  if (!wifiOnly) html += F("<script>document.querySelectorAll('.slotKey').forEach(b=>b.onclick=()=>{document.getElementById('slot_pick').value=document.getElementById('slot_manual').value=b.dataset.slot;document.querySelectorAll('.slotKey').forEach(k=>k.setAttribute('aria-pressed',String(b===k)))});function f(){const q=document.getElementById('search').value.toLowerCase(),c=document.getElementById('cat').value;for(const o of document.getElementById('catalog').options){const t=o.text.toLowerCase();o.hidden=(c&&o.dataset.cat!==c)||(q&&!t.includes(q));}}document.getElementById('search').oninput=f;document.getElementById('cat').onchange=f;</script>");
   html += F("</main></body></html>");
   return html;
 }
@@ -1866,13 +1998,21 @@ static void captiveHandleRescan()
 {
   WiFi.scanDelete();
   captiveScanCount = WiFi.scanNetworks(false, true);
-  captiveServer.sendHeader("Location", "/", true);
+  captiveServer.sendHeader("Location", "/setup", true);
   captiveServer.send(302, "text/plain", "");
 }
 
 static void portalRedirect(const char *tag)
 {
-  String location = "/";
+  const bool radioChange = !strcmp(tag, "radio") || !strcmp(tag, "clear") || !strcmp(tag, "defaults");
+  if (radioChange) {
+    MS = maxStation() - 1;
+    if (captiveServer.arg("panel") == "system") {
+      captiveServer.send(200, "text/plain", "Saved");
+      return;
+    }
+  }
+  String location = "/setup";
   if (tag && tag[0]) {
     location += "?saved=";
     location += tag;
@@ -1922,7 +2062,6 @@ static void captiveHandleRadioManual()
   int slot = captiveServer.arg("slot").toInt() - 1;
   String name = captiveServer.arg("name");
   String url = captiveServer.arg("url");
-  printf("Portal radio manual slot=%d name=%s url=%s\n", slot + 1, name.c_str(), url.c_str());
   if (!setStationPreset(slot, name, url)) {
     captiveServer.send(400, "text/html", F("<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><body><h1>Invalid radio</h1><p>Use a name and an http/https stream URL shorter than 191 chars.</p><a href='/'>Back</a></body>"));
     return;
@@ -1941,7 +2080,6 @@ static void captiveHandleRadioPick()
   }
   String name = selected.substring(0, sep);
   String url = selected.substring(sep + 1);
-  printf("Portal radio pick slot=%d name=%s url=%s\n", slot + 1, name.c_str(), url.c_str());
   if (!setStationPreset(slot, name, url)) {
     captiveServer.send(400, "text/html", F("<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><body><h1>Cannot save radio</h1><a href='/'>Back</a></body>"));
     return;
@@ -1977,13 +2115,61 @@ static void captiveHandleRestart()
 
 static void captiveHandleNotFound()
 {
-  captiveServer.sendHeader("Location", CAPTIVE_PORTAL_URL, true);
-  captiveServer.send(302, "text/plain", "");
+  if (captivePortalApReady) {
+    captiveServer.sendHeader("Location", CAPTIVE_PORTAL_URL, true);
+    captiveServer.send(302, "text/plain", "");
+  } else {
+    captiveServer.send(404, "text/plain", "Page not found");
+  }
+}
+
+static void registerSetupRoutes()
+{
+  static bool registered = false;
+  if (registered) return;
+  registered = true;
+  captiveServer.on("/", HTTP_GET, [] {
+#if ENABLE_MUSE_NETWORK_AUDIO
+    if (!captivePortalApReady) return museSystemWebPage();
+#endif
+    captiveHandleRoot();
+  });
+  const auto route = [](const char* path, HTTPMethod method, void (*handler)()) {
+    captiveServer.on(path, method, [handler] {
+      if (captivePortalApReady || captiveServer.client().remoteIP() == IPAddress(127, 0, 0, 1)) handler();
+      else captiveServer.send(404, "text/plain", "Page not found");
+    });
+  };
+  route("/setup", HTTP_GET, captiveHandleRoot);
+  route("/rescan", HTTP_GET, captiveHandleRescan);
+  route("/wifi/save", HTTP_POST, captiveHandleSave);
+  route("/wifi/forget", HTTP_POST, captiveHandleWifiForget);
+  route("/save", HTTP_POST, captiveHandleSave);
+  const auto presetRoute = [](const char *path, void (*handler)()) {
+    captiveServer.on(path, HTTP_POST, [handler] {
+      if (captivePortalApReady) return handler();
+#if ENABLE_MUSE_NETWORK_AUDIO
+      if (museAllowPresetChange()) handler();
+#else
+      captiveServer.send(404, "text/plain", "Page not found");
+#endif
+    });
+  };
+  presetRoute("/radio/save", captiveHandleRadioManual);
+  presetRoute("/radio/pick", captiveHandleRadioPick);
+  presetRoute("/radio/clear", captiveHandleRadioClear);
+  presetRoute("/radio/defaults", captiveHandleRadioDefaults);
+  route("/restart", HTTP_POST, captiveHandleRestart);
+  route("/generate_204", HTTP_GET, captiveHandleRoot);
+  route("/hotspot-detect.html", HTTP_GET, captiveHandleRoot);
+  route("/connecttest.txt", HTTP_GET, captiveHandleRoot);
+  route("/ncsi.txt", HTTP_GET, captiveHandleRoot);
+  route("/fwlink", HTTP_GET, captiveHandleRoot);
+  captiveServer.onNotFound(captiveHandleNotFound);
 }
 
 static void drawCaptivePortalScreen()
 {
-  captivePortalLastDrawMs = millis();
   wakeTftBacklight();
   tft.setRotation(1);
   tft.fillScreen(TFT_WHITE);
@@ -1998,7 +2184,6 @@ static void drawCaptivePortalScreen()
 
   QRCode qrcode;
   String portalQr = captiveWifiQrPayload();
-  printf("Captive WiFi QR payload: %s URL=%s\n", portalQr.c_str(), CAPTIVE_PORTAL_URL);
   uint8_t qrcodeData[qrcode_getBufferSize(4)];
   qrcode_initText(&qrcode, qrcodeData, 4, 0, portalQr.c_str());
 
@@ -2034,6 +2219,9 @@ static void waitCaptiveManualButtonReleased()
 
 static void startWifiCaptivePortal()
 {
+#if ENABLE_MUSE_NETWORK_AUDIO
+  museSystemWebStop();
+#endif
   captivePortalApReady = false;
   captivePortalApFailed = false;
   setLocalUiDisplayOverride(LOCAL_UI_CAPTIVE_PORTAL, true);
@@ -2097,28 +2285,12 @@ static void startWifiCaptivePortal()
   drawCaptivePortalScreen();
   captivePortalApReady = true;
   captiveScanCount = WiFi.scanNetworks(false, true);
-  drawCaptivePortalScreen();
 
   captiveDns.start(CAPTIVE_DNS_PORT, "*", captivePortalIP);
-  captiveServer.on("/", HTTP_GET, captiveHandleRoot);
-  captiveServer.on("/rescan", HTTP_GET, captiveHandleRescan);
-  captiveServer.on("/wifi/save", HTTP_POST, captiveHandleSave);
-  captiveServer.on("/wifi/forget", HTTP_POST, captiveHandleWifiForget);
-  captiveServer.on("/save", HTTP_POST, captiveHandleSave);
-  captiveServer.on("/radio/save", HTTP_POST, captiveHandleRadioManual);
-  captiveServer.on("/radio/pick", HTTP_POST, captiveHandleRadioPick);
-  captiveServer.on("/radio/clear", HTTP_POST, captiveHandleRadioClear);
-  captiveServer.on("/radio/defaults", HTTP_POST, captiveHandleRadioDefaults);
-  captiveServer.on("/restart", HTTP_POST, captiveHandleRestart);
-  captiveServer.on("/generate_204", HTTP_GET, captiveHandleRoot);
-  captiveServer.on("/hotspot-detect.html", HTTP_GET, captiveHandleRoot);
-  captiveServer.on("/connecttest.txt", HTTP_GET, captiveHandleRoot);
-  captiveServer.on("/ncsi.txt", HTTP_GET, captiveHandleRoot);
-  captiveServer.on("/fwlink", HTTP_GET, captiveHandleRoot);
-  captiveServer.onNotFound(captiveHandleNotFound);
+  registerSetupRoutes();
   captiveServer.begin();
 
-  debugPrintf("Captive portal started: SSID=%s PWD=%s URL=%s\n", captiveApName.c_str(), CAPTIVE_AP_PASSWORD, CAPTIVE_PORTAL_URL);
+  debugPrintf("Captive portal started: %s\n", CAPTIVE_PORTAL_URL);
 
   uint32_t lastPortalClientMs = millis();
   uint32_t checkReleasedAtMs = 0;
@@ -2129,9 +2301,6 @@ static void startWifiCaptivePortal()
     captiveServer.handleClient();
     debugAdcButtonsTick();
     debugLogService();
-    if ((int32_t)(millis() - captivePortalLastDrawMs) > 3000) {
-      drawCaptivePortalScreen();
-    }
     if (captiveReturnToRadioEnabled && !captiveRestartPending) {
       const uint32_t nowMs = millis();
       if (WiFi.softAPgetStationNum() > 0) lastPortalClientMs = nowMs;
@@ -2229,6 +2398,9 @@ static void waitCaptivePortalStartup(uint32_t timeoutMs)
 ////////////////////////////////////////////////////////////////////////////////////////
 void refreshVolume(void)
 {
+#if ENABLE_MUSE_NETWORK_AUDIO
+  museEqualizerSetVolume(MuseVolume::loudnessPercent(vol));
+#endif
   // audio.setVolume(vol, 0);
   if (gpio_get_level(JACK_DETECT) == 1)
   {
@@ -2266,8 +2438,9 @@ static void initAudioHardware()
 
   Audio::audio_info_callback = audioEvent;
   audio.setPinout(I2S_BCLK, I2S_LRC, I2S_DOUT, I2S_MCLK, I2S_DIN);
-  audio.setVolumeSteps(maxVol + 1);
-  audio.setVolume(maxVol);
+  // The ES8388 controls loudness. Keep the software playback gain unchanged.
+  audio.setVolumeSteps(MuseVolume::oldMaximum + 1);
+  audio.setVolume(MuseVolume::oldMaximum);
 
   if (gpio_get_level(JACK_DETECT) == 0)
   {
@@ -2733,12 +2906,6 @@ static void scheduleSpotifyCover(const String& url)
                 (unsigned long)SPOTIFY_COVER_DELAY_MS);
 }
 
-static void drawSpotifyCoverPlaceholder()
-{
-  tft.fillRect(SPOTIFY_COVER_X, SPOTIFY_COVER_Y, SPOTIFY_COVER_SIZE, SPOTIFY_COVER_SIZE, TFT_BLACK);
-  tft.drawRect(SPOTIFY_COVER_X, SPOTIFY_COVER_Y, SPOTIFY_COVER_SIZE, SPOTIFY_COVER_SIZE, TFT_GREY);
-}
-
 static void drawSpotifyCover()
 {
   if (spotifyCoverPixelsReady && spotifyCoverPixels)
@@ -2749,14 +2916,9 @@ static void drawSpotifyCover()
     tft.setSwapBytes(oldSwap);
     tft.drawRect(SPOTIFY_COVER_X, SPOTIFY_COVER_Y, SPOTIFY_COVER_SIZE, SPOTIFY_COVER_SIZE, TFT_GREY);
   }
-  else
-  {
-    drawSpotifyCoverPlaceholder();
-  }
-  spotifyCoverNeedsDraw = false;
 }
 
-static void serviceSpotifyCoverDisplay()
+static void serviceSpotifyCoverDisplay(bool visible)
 {
   if (spotifyCoverPendingUrl.length() > 0 &&
       spotifyPlaybackActive &&
@@ -2769,159 +2931,264 @@ static void serviceSpotifyCoverDisplay()
     requestSpotifyCover(url);
   }
 
-  if (!spotifyCoverNeedsDraw || Bdonate) return;
-  if (!spotifyPlaybackActive && !spotifyConnectActive())
-  {
-    spotifyCoverNeedsDraw = false;
-    return;
-  }
-
-  tft.setRotation(1);
-  drawSpotifyCover();
+  if (visible && spotifyCoverNeedsDraw.exchange(false)) drawSpotifyCover();
 }
 #else
 static void requestSpotifyCover(const String&) {}
 static void scheduleSpotifyCover(const String&) {}
-static void drawSpotifyCoverPlaceholder() {}
-static void serviceSpotifyCoverDisplay() {}
+static void serviceSpotifyCoverDisplay(bool) {}
 #endif
 
-static String fitSpotifyText(String text, uint8_t font, int maxWidth)
+static portMUX_TYPE playbackLabelsLock = portMUX_INITIALIZER_UNLOCKED;
+static PlaybackLabels playbackSources[static_cast<size_t>(AudioMode::Count)];
+static std::atomic<bool> audioInfoToggle{false};
+static bool audioInfoVisible = false;
+static uint32_t emptyPresetAt = 0;
+
+static void setPlaybackLabels(AudioMode mode, const char* title, const char* subtitle, bool cover)
 {
-  text.trim();
-  if (text.length() == 0) return "";
-  if (tft.textWidth(text, font) <= maxWidth) return text;
-
-  while (text.length() > 0)
-  {
-    text.remove(text.length() - 1);
-    text.trim();
-
-    String candidate = text;
-    candidate += "...";
-    if (tft.textWidth(candidate, font) <= maxWidth)
-    {
-      return candidate;
-    }
-  }
-
-  return "...";
-}
-
-static void drawSpotifyTextLine(const String& text, int y, uint8_t font, uint16_t color)
-{
-  const bool hasCover = spotifyTrackCoverUrl.length() > 0;
-  const int centerX = hasCover ? 212 : 200;
-  const int maxWidth = hasCover ? 202 : 232;
-  String fitted = fitSpotifyText(text, font, maxWidth);
-  if (fitted.length() == 0) return;
-
-  tft.setTextColor(color, TFT_BLACK);
-  tft.drawString(fitted, centerX, y, font);
+  PlaybackLabels labels{};
+  strlcpy(labels.title, title ? title : "", sizeof(labels.title));
+  strlcpy(labels.subtitle, subtitle ? subtitle : "", sizeof(labels.subtitle));
+  labels.cover = cover;
+  portENTER_CRITICAL(&playbackLabelsLock);
+  playbackSources[static_cast<size_t>(mode)] = labels;
+  portEXIT_CRITICAL(&playbackLabelsLock);
 }
 
 static void drawSpotifyStatus(const char* line)
 {
-  tft.setRotation(1);
-  tft.fillRect(8, 78, 312, 112, TFT_BLACK);
-#if ENABLE_SPOTIFY_CONNECT
-  if (spotifyTrackCoverUrl.length() > 0)
-  {
-    drawSpotifyCoverPlaceholder();
-    if (spotifyCoverPixelsReady) spotifyCoverNeedsDraw = true;
-  }
-#endif
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(TFT_GREEN, TFT_BLACK);
-  tft.drawString("Spotify Connect", spotifyTrackCoverUrl.length() > 0 ? 212 : 200, 86, 4);
-
-  const bool hasTrack = spotifyTrackTitle.length() > 0 || spotifyTrackArtist.length() > 0;
-  if (hasTrack)
-  {
-    drawSpotifyTextLine(spotifyTrackTitle.length() > 0 ? spotifyTrackTitle : "Unknown title", 122, 4, TFT_WHITE);
-    drawSpotifyTextLine(spotifyTrackArtist.length() > 0 ? spotifyTrackArtist : "Unknown artist", 151, 2, TFT_GREY);
-
-    if (line && strcmp(line, "Spotify paused") == 0)
-    {
-      drawSpotifyTextLine("Paused", 172, 2, TFT_YELLOW);
-    }
-  }
-  else
-  {
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    if (line && line[0])
-    {
-      drawSpotifyTextLine(line, 135, 2, TFT_WHITE);
-    }
-    else
-    {
-      drawSpotifyTextLine(spotifyConnectDeviceName(), 135, 2, TFT_WHITE);
-    }
-  }
+  const bool paused = line && strcmp(line, "Spotify paused") == 0;
+  setPlaybackLabels(AudioMode::Spotify,
+      spotifyTrackTitle.length() ? spotifyTrackTitle.c_str() : (line && *line ? line : spotifyConnectDeviceName()),
+      paused ? "Paused" : spotifyTrackArtist.c_str(), spotifyTrackCoverUrl.length() > 0);
 }
 
 static void updateAirPlayMetadata(const char* text)
 {
   airPlayTrackTitle = spotifyMetadataLine(text, 0);
   airPlayTrackArtist = spotifyMetadataLine(text, 1);
-  airPlayTrackAlbum = spotifyMetadataLine(text, 2);
 }
 
 static void clearAirPlayMetadata()
 {
   airPlayTrackTitle = "";
   airPlayTrackArtist = "";
-  airPlayTrackAlbum = "";
-}
-
-static void drawAirPlayTextLine(const String& text, int y, uint8_t font, uint16_t color)
-{
-  String fitted = fitSpotifyText(text, font, 242);
-  if (fitted.length() == 0) return;
-
-  tft.setTextColor(color, TFT_BLACK);
-  tft.drawString(fitted, 200, y, font);
 }
 
 static void drawAirPlayStatus(const char* line)
 {
-  tft.setRotation(1);
-  tft.fillRect(8, 78, 312, 112, TFT_BLACK);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(TFT_CYAN, TFT_BLACK);
-  tft.drawString("AirPlay", 200, 86, 4);
-
-  const bool hasTrack = airPlayTrackTitle.length() > 0 || airPlayTrackArtist.length() > 0;
-  if (hasTrack)
-  {
-    drawAirPlayTextLine(airPlayTrackTitle.length() > 0 ? airPlayTrackTitle : "AirPlay", 122, 4, TFT_WHITE);
-    drawAirPlayTextLine(airPlayTrackArtist.length() > 0 ? airPlayTrackArtist : "Unknown artist", 151, 2, TFT_GREY);
-    if (airPlayTrackAlbum.length() > 0) drawAirPlayTextLine(airPlayTrackAlbum, 172, 2, TFT_SILVER);
-  }
-  else if (line && line[0])
-  {
-    drawAirPlayTextLine(line, 135, 2, TFT_WHITE);
-  }
-  else
-  {
-    drawAirPlayTextLine(airPlayDeviceName(), 135, 2, TFT_WHITE);
-  }
+  setPlaybackLabels(AudioMode::AirPlay,
+      airPlayTrackTitle.length() ? airPlayTrackTitle.c_str() : (line && *line ? line : airPlayDeviceName()),
+      airPlayTrackArtist.c_str(), false);
 }
 
 #if !ENABLE_USB_DISPLAY
 static void drawUsbAudioStatus(const char* line)
 {
-  tft.setRotation(1);
-  tft.fillRect(8, 78, 312, 112, TFT_BLACK);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(TFT_SKYBLUE, TFT_BLACK);
-  tft.drawString("USB Audio", 200, 86, 4);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.drawString(line && line[0] ? line : usbAudioDeviceName(), 200, 128, 2);
-  tft.setTextColor(TFT_GREY, TFT_BLACK);
-  tft.drawString("Windows sound card - 44.1 kHz", 200, 154, 2);
+  setPlaybackLabels(AudioMode::UsbAudio, line && *line ? line : usbAudioDeviceName(), "", false);
 }
 #endif
+
+#if ENABLE_MUSE_NETWORK_AUDIO
+struct NetworkCover {
+  std::unique_ptr<uint16_t, decltype(&free)> pixels{nullptr, &free};
+  AudioMode source = AudioMode::Radio;
+  bool dirty = false;
+};
+static std::mutex networkCoverMutex;
+static NetworkCover networkCover;
+
+static void setNetworkArtwork(AudioMode source, const void* image)
+{
+  constexpr size_t elements = PLAYBACK_ART_SIZE * PLAYBACK_ART_SIZE;
+  std::lock_guard<std::mutex> lock(networkCoverMutex);
+  if (!image) {
+    if (networkCover.source == source) {
+      networkCover.pixels.reset();
+      networkCover.dirty = true;
+    }
+    return;
+  }
+  if (!networkCover.pixels) {
+    networkCover.pixels.reset(static_cast<uint16_t*>(heap_caps_malloc(elements * sizeof(uint16_t),
+           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  }
+  if (networkCover.pixels) {
+    memcpy(networkCover.pixels.get(), image, elements * sizeof(uint16_t));
+    networkCover.source = source;
+    networkCover.dirty = true;
+  }
+}
+
+static void* decodeNetworkArtwork(const uint8_t* jpeg, size_t length)
+{
+  if (!jpeg || length > 64 * 1024) return nullptr;
+  constexpr size_t bytes = PLAYBACK_ART_SIZE * PLAYBACK_ART_SIZE * sizeof(uint16_t);
+  auto* pixels = static_cast<uint16_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (pixels && !decodeSpotifyCoverJpeg(jpeg, length, pixels)) {
+    free(pixels);
+    pixels = nullptr;
+  }
+  return pixels;
+}
+
+static void setNetworkVolume(AudioMode source, uint8_t percent, bool muted)
+{
+  if (!audioModeAllows(source)) return;
+  const int networkVolume = (std::min<unsigned>(percent, 100) * maxVol + 50) / 100;
+  if (muted && !muteON) Pvol = vol;
+  vol = muted ? 0 : networkVolume;
+  muteON = muted || vol == 0;
+  V = PV = vol * pos360 / maxVol;
+  volEncoder.setCount(V);
+  refreshVolume();
+  if (!muteON) scheduleVolumeSave();
+  toDisplay = 3;
+}
+
+// Accessed under networkSessionMutex. Preserve one local level even if
+// AirPlay takes over from an already active Sendspin stream.
+static bool localLevelSaved = false;
+static int localLevel = 0, localPreviousLevel = 0;
+static bool localMute = false;
+static const NetworkAudioHooks networkAudioHooks{
+  [](AudioMode source) {
+    if (!localLevelSaved) {
+      localLevel = vol;
+      localPreviousLevel = Pvol;
+      localMute = muteON;
+      localLevelSaved = true;
+    }
+    audio.stopSong();
+    connected = false;
+    setNetworkArtwork(source, nullptr);
+    setPlaybackLabels(source, "", "", false);
+    refreshVolume();
+    toDisplay = 2;
+  },
+  [](AudioMode source) {
+    setNetworkArtwork(source, nullptr);
+    setPlaybackLabels(source, "", "", false);
+    const AudioMode next = audioModeCurrent();
+    if (next == AudioMode::AirPlay || next == AudioMode::Sendspin || !localLevelSaved) return;
+    localLevelSaved = false;
+    vol = localLevel;
+    Pvol = localPreviousLevel;
+    muteON = localMute;
+    V = PV = vol * pos360 / maxVol;
+    volEncoder.setCount(V);
+    refreshVolume();
+    scheduleVolumeSave();
+    connected = false;
+    toDisplay = 2;
+  },
+  setNetworkVolume,
+  [](AudioMode source, const char* title, const char* artist) {
+    setPlaybackLabels(source, title, artist, false);
+  },
+  decodeNetworkArtwork,
+  setNetworkArtwork,
+};
+#endif
+
+static void servicePlaybackDisplay(bool canDraw)
+{
+  static bool repaint = true;
+  if (audioInfoToggle.exchange(false) && canDraw) {
+    audioInfoVisible = !audioInfoVisible;
+    displayON();
+    repaint = true;
+  }
+  audioPlaybackWatchSpectrum(canDraw && !audioInfoVisible && gpio_get_level(backLight));
+  if (!canDraw) {
+    repaint = true;
+    serviceSpotifyCoverDisplay(false);
+    return;
+  }
+
+  const uint32_t now = millis();
+  const AudioMode source = audioModeCurrent();
+  portENTER_CRITICAL(&playbackLabelsLock);
+  const PlaybackLabels labels = playbackSources[static_cast<size_t>(source)];
+  portEXIT_CRITICAL(&playbackLabelsLock);
+  const auto output = audioPlaybackSnapshot(source, now);
+  PlaybackDisplayData data{source, labels.title, labels.subtitle, output.codec, nullptr, nullptr, 0,
+                           output, audioInfoVisible, false};
+  switch (source) {
+    case AudioMode::Radio:
+      if (!labels.title[0]) data.title = Rname(station);
+      if (labels.title[0] && !labels.subtitle[0]) data.subtitle = Rname(station);
+      break;
+    case AudioMode::AirPlay:
+      if (!labels.title[0]) data.title = airPlayDeviceName();
+      data.codec = airPlayStreamCodec();
+      data.sync = airPlayTimingLocked() ? "Locked" : airPlayActive() ? "Acquiring" : nullptr;
+      data.bufferLabel = "AirPlay queue drops";
+      data.bufferEvents = airPlayQueueDrops();
+      break;
+    case AudioMode::Spotify:
+      if (!labels.title[0]) data.title = spotifyConnectDeviceName();
+      if (output.receivingPcm) data.codec = "Vorbis";
+#if ENABLE_SPOTIFY_CONNECT
+      data.hasCover = labels.cover && spotifyCoverPixelsReady && !audioInfoVisible;
+#endif
+      break;
+    case AudioMode::UsbAudio:
+      if (!labels.title[0]) data.title = usbAudioDeviceName();
+      if (output.receivingPcm) data.codec = "PCM";
+      else data.subtitle = "Waiting for USB audio";
+      data.bufferLabel = "USB underruns";
+      data.bufferEvents = usbAudioUnderruns();
+      break;
+    case AudioMode::Sendspin:
+      if (!labels.title[0]) data.title = "Music Assistant";
+#if ENABLE_MUSE_NETWORK_AUDIO
+      {
+        const auto progress = networkAudioSendspinProgress();
+        data.progressKnown = progress.known;
+        data.positionMs = progress.positionMs;
+      }
+#endif
+      break;
+    case AudioMode::Count:
+      return;
+  }
+#if ENABLE_MUSE_NETWORK_AUDIO
+  bool networkArt = false;
+  if (source == AudioMode::AirPlay || source == AudioMode::Sendspin) {
+    NetworkAudioDiagnostics d{};
+    if (source == AudioMode::Sendspin || networkAudioAirPlay2Running()) {
+      networkAudioDiagnostics(source, d);
+      data.codec = d.codec;
+      data.sync = d.sync;
+      data.bufferLabel = d.counter;
+      data.bufferEvents = d.events;
+      std::lock_guard<std::mutex> lock(networkCoverMutex);
+      networkArt = !audioInfoVisible && networkCover.source == source && networkCover.pixels;
+      data.hasCover = networkArt;
+    }
+  }
+#endif
+  const bool refreshed = drawPlaybackDisplay(tft, data, now, repaint);
+#if ENABLE_MUSE_NETWORK_AUDIO
+  if (networkArt) {
+    std::lock_guard<std::mutex> lock(networkCoverMutex);
+    if (networkCover.source == source && networkCover.pixels && (refreshed || networkCover.dirty)) {
+      const bool swap = tft.getSwapBytes();
+      tft.setSwapBytes(false);
+      tft.pushImage(PLAYBACK_ART_X, PLAYBACK_ART_Y, PLAYBACK_ART_SIZE, PLAYBACK_ART_SIZE, networkCover.pixels.get());
+      tft.setSwapBytes(swap);
+      networkCover.dirty = false;
+    }
+  }
+#endif
+#if ENABLE_SPOTIFY_CONNECT
+  if (refreshed && data.hasCover && source == AudioMode::Spotify) spotifyCoverNeedsDraw = true;
+#endif
+  repaint = false;
+  serviceSpotifyCoverDisplay(source == AudioMode::Spotify && data.hasCover);
+}
 
 static void refreshAudioModeUi(const char* status = nullptr)
 {
@@ -2944,7 +3211,10 @@ static void refreshAudioModeUi(const char* status = nullptr)
       drawAirPlayStatus(status ? status : airPlayDeviceName());
       break;
     case AudioMode::Radio:
+    case AudioMode::Sendspin:
       toDisplay = 2;
+      break;
+    case AudioMode::Count:
       break;
   }
 }
@@ -2957,21 +3227,22 @@ static void handleUsbAudioEvent(UsbAudioEvent event, uint32_t value, const char*
       printf("[usb-audio] ready: %s\n", text ? text : usbAudioDeviceName());
       break;
     case UsbAudioEvent::Active:
-      usbAudioPlaybackActive = true;
-      if (audioModeActivate(AudioMode::UsbAudio) == AudioMode::UsbAudio) {
-        audio.stopSong();
-        connected = false;
-      }
+      if (audioModeActivate(AudioMode::UsbAudio) != AudioMode::UsbAudio) break;
+      audio.stopSong();
+      connected = false;
       refreshVolume();
       refreshAudioModeUi(text ? text : usbAudioDeviceName());
       break;
-    case UsbAudioEvent::Inactive:
-      usbAudioPlaybackActive = false;
+    case UsbAudioEvent::Inactive: {
+      const bool wasPlaying = audioModeAllows(AudioMode::UsbAudio);
       audioModeDeactivate(AudioMode::UsbAudio);
+      // A host pause while listening to radio must not restart that station.
+      if (!wasPlaying) break;
       connected = false;
       refreshVolume();
       refreshAudioModeUi(text ? text : "Radio resumes...");
       break;
+    }
     case UsbAudioEvent::Volume:
     {
       if (!audioModeAllows(AudioMode::UsbAudio)) break;
@@ -3311,16 +3582,14 @@ static int readAdcButtonIndex(int *rawOut = nullptr, int *diffOut = nullptr)
 static void pushAdcButtonEvent(int index)
 {
   if (index < 0 || index >= ADC_BUTTON_COUNT) return;
-  adcButtonEvents |= (1UL << index);
+  adcButtonEvents.fetch_or(1UL << index);
 }
 
 static bool consumeAdcButtonEvent(int index)
 {
   if (index < 0 || index >= ADC_BUTTON_COUNT) return false;
   uint32_t mask = (1UL << index);
-  if ((adcButtonEvents & mask) == 0) return false;
-  adcButtonEvents &= ~mask;
-  return true;
+  return (adcButtonEvents.fetch_and(~mask) & mask) != 0;
 }
 
 ///////////////////////////////////////////////////////////////////////
@@ -3330,24 +3599,36 @@ static bool consumeAdcButtonEvent(int index)
 static void keyb(void* pdata)
 {
   int adcHeldButton = -1;
+  int candidate = -1;
+  uint32_t candidateSince = 0;
   uint32_t adcPressedAtMs = 0;
   bool adcLongPressSent = false;
+  uint32_t volumePressedAt = 0;
 
   while (1)
   {
     int adcRaw = 0;
     int adcDiff = 0;
     int adcButton = readAdcButtonIndex(&adcRaw, &adcDiff);
-    if (adcButton != adcHeldButton) {
-      adcHeldButton = adcButton;
-      adcPressedAtMs = millis();
+    const uint32_t now = millis();
+    if (candidate != adcButton) {
+      candidate = adcButton;
+      candidateSince = now;
+    }
+    if (candidate != adcHeldButton && now - candidateSince >= 25) {
+      if (adcHeldButton == sw3 && candidate == -1 && !adcLongPressSent &&
+          !captivePortalApReady && !BSettings) {
+        checkTapPending.store(true);
+      }
+      adcHeldButton = candidate;
+      adcPressedAtMs = candidateSince;
       adcLongPressSent = false;
       if (adcButton >= sw0 && adcButton <= sw2) {
         pushAdcButtonEvent(adcButton);
         printf("ADC preset event button=%d raw=%d diff=%d\n",
                adcButton + 1, adcRaw, adcDiff);
       }
-    } else if (adcButton == sw3 && !adcLongPressSent &&
+    } else if (adcButton == sw3 && adcHeldButton == sw3 && !adcLongPressSent &&
                (millis() - adcPressedAtMs) >= ADC_SETTINGS_HOLD_MS) {
       adcLongPressSent = true;
       pushAdcButtonEvent(sw3);
@@ -3356,10 +3637,19 @@ static void keyb(void* pdata)
     }
 
     //   printf("CLICK1 = %d   CLICK2 = %d\n", gpio_get_level(CLICK1), gpio_get_level(CLICK2));
-    if ((gpio_get_level(CLICK1) == 0) && (CLICK1B == false)) CLICK1E = true;
-    if ((gpio_get_level(CLICK1) == 1) && (CLICK1E == true)) {
-      CLICK1B = true;
+    const bool volumePressed = gpio_get_level(CLICK1) == 0;
+    if (volumePressed && !CLICK1B && !CLICK1E) {
+      CLICK1E = true;
+      volumePressedAt = millis();
+    } else if (!volumePressed && CLICK1E) {
       CLICK1E = false;
+      if (!BSettings && !Bdonate && !modSta && !captivePortalApReady &&
+          !(usbDisplayPlaybackActive || usbDisplayActive()) &&
+          millis() - volumePressedAt >= 1200) {
+        audioInfoToggle.store(true);
+      } else {
+        CLICK1B = true;
+      }
     }
 
     if ((gpio_get_level(CLICK2) == 0) && (CLICK2B == false)) CLICK2E = true;
@@ -3480,19 +3770,45 @@ static void deleteTaskIfRunning(TaskHandle_t &taskHandle)
   }
 }
 
+static void startPeripheralTask(TaskFunction_t entry, const char* name, TaskHandle_t& task)
+{
+  constexpr unsigned stackBytes = 5000;
+#if ENABLE_MUSE_NETWORK_AUDIO
+  // The button, battery, jack, IR and backlight tasks do not access flash storage.
+  // Keep their stack sizes while leaving internal RAM for Wi-Fi and audio.
+  const auto stackCaps = (psramFound() ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL) | MALLOC_CAP_8BIT;
+  const auto status = xTaskCreatePinnedToCoreWithCaps(entry, name, stackBytes, nullptr, 5, &task, 1, stackCaps);
+#else
+  const auto status = xTaskCreatePinnedToCore(entry, name, stackBytes, nullptr, 5, &task, 1);
+#endif
+  if (status != pdPASS) printf("Failed to start %s task\n", name);
+}
+
+static void deletePeripheralTask(TaskHandle_t& task)
+{
+#if ENABLE_MUSE_NETWORK_AUDIO
+  if (task) {
+    vTaskDeleteWithCaps(task);
+    task = nullptr;
+  }
+#else
+  deleteTaskIfRunning(task);
+#endif
+}
+
 static void stopRuntimeTasksForSettings()
 {
   deleteTaskIfRunning(radioH);
-  deleteTaskIfRunning(keybH);
-  deleteTaskIfRunning(batteryH);
-  deleteTaskIfRunning(jackH);
-  deleteTaskIfRunning(remoteH);
-  deleteTaskIfRunning(displayONOFFH);
+  deletePeripheralTask(keybH);
+  deletePeripheralTask(batteryH);
+  deletePeripheralTask(jackH);
+  deletePeripheralTask(remoteH);
+  deletePeripheralTask(displayONOFFH);
 }
 
 static void enterSettingsFromButton()
 {
-  printf("ADC action button1: open settings portal\n");
+  printf("ADC action CHECK: open settings portal\n");
   BSettings = true;
   toDisplay = 0;
   displayON();
@@ -3501,6 +3817,23 @@ static void enterSettingsFromButton()
   stopRuntimeTasksForSettings();
   captiveReturnToRadioEnabled = true;
   settings();
+}
+
+static void selectUsbOrRadio(bool radio)
+{
+#if ENABLE_USB_AUDIO
+  if (!audioModeSelectRadioOverUsb(radio)) return;
+  displayON();
+  if (audioModeAllows(AudioMode::UsbAudio)) audio.stopSong();
+  connected = false;
+  modSta = false;
+  CLICK2B = false;
+  staEncoder.setCount(station * 2);
+  S = VS = station * 2;
+  displayON();
+  refreshVolume();
+  refreshAudioModeUi();
+#endif
 }
 
 static void selectRadioPresetDirect(int presetIndex)
@@ -3514,11 +3847,13 @@ static void selectRadioPresetDirect(int presetIndex)
     tft.setTextDatum(TC_DATUM);
     tft.setTextColor(TFT_RED, TFT_BLACK);
     tft.drawString(("Preset " + String(presetIndex + 1) + " empty").c_str(), 180, 105, 4);
+    emptyPresetAt = millis();
     printf("ADC preset %d ignored: empty\n", presetIndex + 1);
     return;
   }
 
   station = presetIndex;
+  selectUsbOrRadio(true);
   S = presetIndex * 2;
   VS = S;
   staEncoder.setCount(S);
@@ -3571,6 +3906,7 @@ static void playRadio(void* data)
     {
       printf("station no %d %s\n", station, Rname(station));
       delay(500);
+      if (!audioModeRadioReady()) continue; // CHECK may have restored USB.
       audio.stopSong();
       connected = false;
       //delay(100);
@@ -3582,23 +3918,21 @@ static void playRadio(void* data)
         vTaskDelay(50 / portTICK_PERIOD_MS);
         continue;
       }
-      mes[0] = 0;
+      setPlaybackLabels(AudioMode::Radio, "", "", false);
+      const int requestedStation = station;
+      if (!audioModeRadioReady()) continue;
       audio.connecttohost(linkS);
-      previousStation = station;
-      refreshVolume();
-      if (!(usbDisplayPlaybackActive || usbDisplayActive())) {
-        tft.setRotation(1);
-        tft.fillRect(80, 90, 240, 60, TFT_BLACK);
-        tft.setTextColor(TFT_STATION);
-        tft.setTextDatum(TC_DATUM);
-        tft.drawString(Rname(station), 180, 105, 4);
+      previousStation = requestedStation;
+      if (!audioModeRadioReady()) {
+        connected = false;
+        continue;
       }
-
+      refreshVolume();
       //    staEncoder.setCount(station);
       if (connected == false) delay(50);
       toDisplay = 2;
     }
-    audio.loop();
+    if (audioModeRadioReady()) audio.loop();
     vTaskDelay(1);
   }
 }
@@ -3761,12 +4095,12 @@ void retrieveDisplay(void)
 
   tft.setTextColor(TFT_GREY, TFT_BLACK);
   tft.setTextDatum(TL_DATUM);  // Set text datum to top-left
-  tft.drawString("1-Settings portal", 20, 220, 2);
-  tft.drawString(version, 280, 220, 2);
+  tft.drawString("Hold VOL: info  |  Hold CHECK: setup", 12, 220, 2);
+  tft.drawString(version, 254, 220, 2);
 
   // restart battery display and display on/off
-  xTaskCreatePinnedToCore(battery, "battery", 5000, NULL, 5, &batteryH, 1);
-  xTaskCreatePinnedToCore(displayONOFF, "displayONOFF", 5000, NULL, 5, &displayONOFFH, 1);
+  startPeripheralTask(battery, "battery", batteryH);
+  startPeripheralTask(displayONOFF, "displayONOFF", displayONOFFH);
   // write station name
   tft.setRotation(1);
   tft.fillRect(80, 90, 240, 60, TFT_BLACK);
@@ -4106,12 +4440,7 @@ void WiFiConnected(const char *ssid, const char *password)
 {
   //  printf("%s   %s\n", ssid, password);
   saveWifiCredential(ssid, password);
-  if (radioH) vTaskDelete(radioH);
-  if (keybH) vTaskDelete(keybH);
-  if (batteryH) vTaskDelete(batteryH);
-  if (jackH) vTaskDelete(jackH);
-  if (remoteH) vTaskDelete(remoteH);
-  if (displayONOFFH) vTaskDelete(displayONOFFH);
+  stopRuntimeTasksForSettings();
 
 
   tft.fillScreen(TFT_NAVY);
@@ -4198,6 +4527,11 @@ void loadLastOTA(void)
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void setup() {
 
+#if ENABLE_MUSE_NETWORK_AUDIO
+  // Prefer PSRAM for general allocations. DMA and internal-task requests still
+  // use the internal heap through their explicit memory capabilities.
+  if (psramFound()) heap_caps_malloc_extmem_enable(0);
+#endif
 #if !ENABLE_USB_AUDIO
   USBSerial.begin(115200);
 #endif
@@ -4325,7 +4659,7 @@ void setup() {
   tft.fillScreen(TFT_WHITE);
   drawImage("/Raspiaudio.png", 0, 0);
   tft.setTextColor(TFT_WHITE);
-  tft.drawString(version, 280, 220, 2);
+  tft.drawString(version, 254, 220, 2);
   delay(2000);
 
   bool usbAudioStartedEarly = false;
@@ -4348,8 +4682,20 @@ void setup() {
   ////////////////////////////////////////////////
   started = false;
   bool wifiSetupPortalNeeded = false;
+#if ENABLE_MUSE_NETWORK_AUDIO
+  // Leave internal DMA-capable memory available for concurrent audio services.
+  WiFi.useStaticBuffers(false);
+#else
   WiFi.useStaticBuffers(true);
+#endif
   WiFi.persistent(false);
+#if ENABLE_MUSE_NETWORK_AUDIO && ENABLE_USB_DEBUG_CDC
+  museImprovBegin(saveWifiCredential, MUSE_IMPROV_VERSION);
+#endif
+#if ENABLE_MUSE_NETWORK_AUDIO
+  registerSetupRoutes();
+  museSystemWebRegister();
+#endif
   WifiCred wifiList[WIFI_MAX_NETWORKS];
   int wifiCount = loadWifiList(wifiList, WIFI_MAX_NETWORKS);
   if (wifiCount == 0) {
@@ -4412,7 +4758,14 @@ void setup() {
   ///////////////////////////////////////////////////////////////
 
   station = loadStoredInt("/station", 0, 0, RADIO_PRESET_MAX - 1);
-  vol = loadStoredInt("/volume", 15, 0, maxVol);
+  vol = loadStoredInt(volumePath, -1, 0, maxVol);
+  if (vol < 0) {
+    // Older firmware can still read /volume on rollback.
+    vol = MuseVolume::fromLegacy(loadStoredInt("/volume", 15, 0, MuseVolume::oldMaximum));
+  }
+#if ENABLE_MUSE_NETWORK_AUDIO
+  museEqualizerLoad();
+#endif
   MS = maxStation() - 1;
   if (MS < 0) {
     writeDefaultPresets();
@@ -4432,7 +4785,13 @@ void setup() {
   refreshVolume();
   if (started && WiFi.status() == WL_CONNECTED) {
     spotifyConnectBegin(audio, handleSpotifyConnectEvent);
+#if ENABLE_MUSE_NETWORK_AUDIO
+    networkAudioBegin(audio, airPlayDeviceName(), networkAudioHooks);
+    if (!networkAudioAirPlay2Running()) airPlayBegin(audio, handleAirPlayEvent);
+    museSystemWebBegin();
+#else
     airPlayBegin(audio, handleAirPlayEvent);
+#endif
   } else {
     debugPrintf("WiFi offline; delaying Spotify/AirPlay until credentials are configured\n");
   }
@@ -4459,8 +4818,8 @@ void setup() {
 
     tft.setTextColor(TFT_GREY, TFT_BLACK);
     tft.setTextDatum(TL_DATUM);  // Set text datum to top-left
-    tft.drawString("1-Settings portal", 20, 220, 2);
-    tft.drawString(version, 280, 220, 2);
+    tft.drawString("Hold VOL: info  |  Hold CHECK: setup", 12, 220, 2);
+    tft.drawString(version, 254, 220, 2);
   }
   toDisplay = 0;
   displayON();
@@ -4471,27 +4830,56 @@ void setup() {
   // Task playing radio station (core 0)
   xTaskCreatePinnedToCore(playRadio, "radio", 5000, NULL, 5, &radioH, 0);
   // Task managing buttons  (core 1)
-  xTaskCreatePinnedToCore(keyb, "keyb", 5000, NULL, 5, &keybH, 1);
+  startPeripheralTask(keyb, "keyb", keybH);
   // Task monitoring the battery
-  xTaskCreatePinnedToCore(battery, "battery", 5000, NULL, 5, &batteryH, 1);
+  startPeripheralTask(battery, "battery", batteryH);
   // Task managing the jack switch
-  xTaskCreatePinnedToCore(jack, "jack", 5000, NULL, 5, &jackH, 1);
+  startPeripheralTask(jack, "jack", jackH);
   // Task managing the IR remote
-  xTaskCreatePinnedToCore(remote, "remote", 5000, NULL, 5, &remoteH, 1);
+  startPeripheralTask(remote, "remote", remoteH);
   // Task managing display turn on:turn off
-  xTaskCreatePinnedToCore(displayONOFF, "displayONOFF", 5000, NULL, 5, &displayONOFFH, 1);
+  startPeripheralTask(displayONOFF, "displayONOFF", displayONOFFH);
 }
 
 
 void loop() {
 
   debugLogService();
+#if ENABLE_MUSE_NETWORK_AUDIO
+  serviceNetworkConsole();
+  museSystemWebService();
+  if (!captivePortalApReady && captiveRestartPending &&
+      static_cast<int32_t>(millis() - captiveRestartAtMs) >= 0) esp_restart();
+#if ENABLE_USB_DEBUG_CDC
+  museImprovService();
+#endif
+#endif
 
   if (!captivePortalApReady) {
     for (int presetIndex = 0; presetIndex < 3; presetIndex++) {
       if (consumeAdcButtonEvent(presetIndex)) {
         selectRadioPresetDirect(presetIndex);
       }
+    }
+  }
+
+  if (checkTapPending.exchange(false) && !captivePortalApReady && !BSettings) {
+    // Resolve a tap only once. Releasing a receiver already restores the
+    // underlying source, so do not toggle the local source on the same tap.
+    const auto selected = audioModeCurrent();
+    if (selected == AudioMode::AirPlay || selected == AudioMode::Sendspin) {
+#if ENABLE_MUSE_NETWORK_AUDIO
+      if (selected == AudioMode::Sendspin || networkAudioAirPlay2Running()) {
+        networkAudioCancelPlayback(selected);
+      } else
+#endif
+      {
+        if (selected == AudioMode::AirPlay) airPlayDisconnect();
+      }
+    } else if (selected == AudioMode::UsbAudio) {
+      if (started && WiFi.status() == WL_CONNECTED) selectUsbOrRadio(true);
+    } else if (selected == AudioMode::Radio) {
+      selectUsbOrRadio(false);
     }
   }
 
@@ -4507,7 +4895,6 @@ void loop() {
     }
   }
 
-  serviceSpotifyCoverDisplay();
   debugAdcButtonsTick();
   const bool usbDisplayBusy = usbDisplayPlaybackActive || usbDisplayActive();
 
@@ -4527,9 +4914,9 @@ void loop() {
   if (V != PV)
   {
     const int previousVol = vol;
-    PV = V;
     if (V < 0) V = 0;
     if (V > pos360) V = pos360;
+    PV = V;
     volEncoder.setCount(V);
     vol = V * maxVol / pos360;
     if (vol == 0 && !muteON) {
@@ -4572,7 +4959,8 @@ void loop() {
 #if ENABLE_USB_AUDIO
     usbAudioSendHostVolumeDelta((int8_t)(vol - previousVol));
 #endif
-    volEncoder.setCount(vol * pos360 / maxVol);
+    V = PV = vol * pos360 / maxVol;
+    volEncoder.setCount(V);
     volumeSavePending = true;
     volumeChangedAtMs = millis();
     if (!usbDisplayBusy) toDisplay = 3;
@@ -4612,7 +5000,7 @@ void loop() {
   }
 
 
-  if ((Bdonate == false) && !usbDisplayBusy)
+  if ((Bdonate == false) && !usbDisplayBusy && !captivePortalApReady)
   {
     ////////////////////////////////////////////////////////////////////////
     //  station search via encoder
@@ -4701,11 +5089,6 @@ void loop() {
       {
         displayON();
         modSta = false;
-        tft.setRotation(1);
-        tft.fillRect(80, 90, 240, 60, TFT_BLACK);
-        tft.setTextColor(TFT_STATION);
-        tft.setTextDatum(TC_DATUM);
-        tft.drawString(Rname(station), 180, 105, 4);
       }
     }
 
@@ -4714,7 +5097,7 @@ void loop() {
   /////////////////////////////////////////////////////////////////////////
   // Display refresh
   /////////////////////////////////////////////////////////////////////////
-  if ((toDisplay != 0) && (Bdonate == false) && !usbDisplayBusy)
+  if ((toDisplay != 0) && (Bdonate == false) && !usbDisplayBusy && !captivePortalApReady)
   {
     displayON();
     switch (toDisplay)
@@ -4785,13 +5168,16 @@ void loop() {
     }
   */
   if (volumeSavePending && (uint32_t)(millis() - volumeChangedAtMs) >= 750) {
-    if (saveStoredInt("/volume", vol)) {
+    if (saveStoredInt(volumePath, vol)) {
       volumeSavePending = false;
     } else {
       printf("Failed to persist volume %d; retrying\n", vol);
       volumeChangedAtMs = millis();
     }
   }
+  if (emptyPresetAt && millis() - emptyPresetAt >= 1500) emptyPresetAt = 0;
+  servicePlaybackDisplay(!captivePortalApReady && !BSettings && !Bdonate &&
+                         !modSta && !usbDisplayBusy && !emptyPresetAt);
   delay(100);
 }
 
@@ -4808,10 +5194,7 @@ void audio_info(const char *info) {
     connected = false;
     printf("failed\n");
 
-    tft.fillRect(80, 90, 240, 60, TFT_BLACK);
-    tft.setTextColor(TFT_RED);
-    tft.setTextDatum(TC_DATUM);
-    tft.drawString("Connecting...", 200, 105, 4);
+    setPlaybackLabels(AudioMode::Radio, "", "Connecting...", false);
     delay(500);
     printf("RSSI = %d dB\n", WiFi.RSSI());
 
@@ -4902,12 +5285,9 @@ void audio_showstreaminfo(const char *info) {
 }
 void audio_showstreamtitle(const char *info) {
   Serial.print("streamtitle "); Serial.println(info);
-  if (strlen(info) != 0)
-  {
-    //  convToAscii((char*)info, mes);
-    iMes = 0;
+  if (audioModeAllows(AudioMode::Radio)) {
+    setPlaybackLabels(AudioMode::Radio, info, "", false);
   }
-  else mes[0] = 0;
 }
 void audio_bitrate(const char *info) {
   Serial.print("bitrate     "); Serial.println(info);
@@ -5100,8 +5480,7 @@ void FactoryTest() {
 
   int adcValue;
   int res;
-  int vol = 20;
-#define maxVol 31
+
 
 
   gpio_set_level(EN_4G, 1);

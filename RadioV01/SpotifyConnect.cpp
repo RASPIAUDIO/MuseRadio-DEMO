@@ -212,7 +212,7 @@ size_t writePCM(uint8_t* data, size_t bytes, std::string_view) {
   s_pcmPending = false;
   if (!audioModeAllows(AudioMode::Spotify)) return bytes;
 
-  return s_audio->writeRawPCM16(data, bytes, SAMPLE_RATE, CHANNELS);
+  return s_audio->writeRawPCM16(data, bytes, SAMPLE_RATE, CHANNELS, static_cast<uint8_t>(AudioMode::Spotify));
 }
 
 void handleCSpotEvent(std::unique_ptr<cspot::SpircHandler::Event> event) {
@@ -396,8 +396,12 @@ void spotifyTask(void*) {
   }
 
   while (true) {
-    auto blob = waitForZeroconfBlob();
-    runSession(blob, true);
+    try {
+      auto blob = waitForZeroconfBlob();
+      runSession(blob, true);
+    } catch (const std::exception& e) {
+      Serial.printf("[spotify] zeroconf startup failed: %s\n", e.what());
+    }
     vTaskDelay(2000 / portTICK_PERIOD_MS);
   }
 }

@@ -525,6 +525,9 @@ static void usb_spk_task(void *pvParam)
 #endif
 
 #if CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_RX
+// The input callback needs a 2 KiB conversion buffer plus the I2S driver call stack.
+#define MIC_TASK_STACK_BYTES (6 * 1024)
+
 static void usb_mic_task(void *pvParam)
 {
     TickType_t xLastWakeTime = xTaskGetTickCount();
@@ -613,7 +616,7 @@ esp_err_t uac_device_init(uac_device_config_t *config)
     }
 
 #if CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_RX
-    ret_val = xTaskCreatePinnedToCore(usb_mic_task, "usb_mic_task", 4096, NULL, CONFIG_UAC_MIC_TASK_PRIORITY,
+    ret_val = xTaskCreatePinnedToCore(usb_mic_task, "usb_mic_task", MIC_TASK_STACK_BYTES, NULL, CONFIG_UAC_MIC_TASK_PRIORITY,
                                       &s_uac_device->mic_task_handle, CONFIG_UAC_MIC_TASK_CORE == -1 ? tskNO_AFFINITY : CONFIG_UAC_MIC_TASK_CORE);
     ESP_RETURN_ON_FALSE(ret_val == pdPASS, ESP_FAIL, TAG, "Failed to create usb_mic task");
 #endif
@@ -792,7 +795,7 @@ static bool cdc_debug_command_is_bootloader(const char *command)
            strcmp(normalized, "enter bootloader") == 0;
 }
 
-static void cdc_debug_process_byte(uint8_t byte)
+void uac_device_debug_cdc_console_byte(uint8_t byte)
 {
     if (byte == '\r' || byte == '\n') {
         if (s_cdc_debug_cmd_len > 0) {
@@ -819,6 +822,11 @@ static void cdc_debug_process_byte(uint8_t byte)
     }
 }
 
+__attribute__((weak)) void muse_usb_cdc_receive(uint8_t byte)
+{
+    uac_device_debug_cdc_console_byte(byte);
+}
+
 void tud_cdc_line_coding_cb(uint8_t itf, cdc_line_coding_t const *p_line_coding)
 {
     (void)itf;
@@ -834,7 +842,7 @@ void tud_cdc_rx_cb(uint8_t itf)
     while (tud_cdc_available()) {
         const uint32_t count = tud_cdc_read(buf, sizeof(buf));
         for (uint32_t i = 0; i < count; i++) {
-            cdc_debug_process_byte(buf[i]);
+            muse_usb_cdc_receive(buf[i]);
         }
     }
 }

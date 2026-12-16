@@ -17,6 +17,7 @@ void usbAudioBegin(Audio& audio, UsbAudioEventHandler handler);
 void usbAudioStartUsbDebugOnly();
 bool usbAudioActive();
 uint32_t usbAudioBufferedMs();
+uint32_t usbAudioUnderruns();
 bool usbAudioBufferHealthy();
 const char* usbAudioDeviceName();
 void usbAudioSetLocalVolume(uint8_t volume, uint8_t maxVolume);

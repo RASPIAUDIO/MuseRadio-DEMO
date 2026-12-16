@@ -15,6 +15,9 @@ using AirPlayEventHandler = void (*)(AirPlayEvent event, uint32_t value, const c
 
 void airPlayBegin(Audio& audio, AirPlayEventHandler handler);
 bool airPlayActive();
+bool airPlayTimingLocked();
+const char* airPlayStreamCodec();
+uint32_t airPlayQueueDrops();
 void airPlaySetLocalVolume(uint8_t volume, uint8_t maxVolume);
 void airPlayDisconnect();
 const char* airPlayDeviceName();

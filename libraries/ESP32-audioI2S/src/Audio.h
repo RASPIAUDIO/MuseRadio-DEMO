@@ -18,6 +18,7 @@
 #include <SD_MMC.h>
 #include <WiFi.h>
 #include <atomic>
+#include "MicRateAdapter.h"
 #include <charconv>
 #include <codecvt>
 #include <deque>
@@ -123,7 +124,10 @@ class Audio {
     bool             isRunning() { return m_f_running; }
     void             loop();
     uint32_t         stopSong();
-    size_t           writeRawPCM16(const uint8_t* data, size_t len, uint32_t sampleRate = 44100, uint8_t channels = 2);
+    size_t           writeRawPCM16(const uint8_t* data, size_t len, uint32_t sampleRate = 44100, uint8_t channels = 2, uint8_t source = 0,
+                                    uint32_t timeoutMs = 50);
+    size_t           rawPcmDmaFrames() const { return size_t(m_i2s_items.DESC_NUM) * m_i2s_items.FRAME_NUM; }
+    void             flushRawPCM();
     size_t           readRawPCM16(uint8_t* data, size_t len, uint32_t sampleRate = 44100, uint8_t channels = 2);
     void             forceMono(bool m);
     void             setOutput48KHz(bool f48);
@@ -338,6 +342,8 @@ class Audio {
 
     i2s_chan_handle_t m_i2s_tx_handle = {};
     i2s_chan_handle_t m_i2s_rx_handle = {};
+    std::atomic<uint32_t> m_rxClockHz{0};
+    MicRateAdapter m_micRateAdapter;
     i2s_chan_config_t m_i2s_chan_cfg = {}; // stores I2S channel values
     i2s_std_config_t  m_i2s_std_cfg = {};  // stores I2S driver values
 

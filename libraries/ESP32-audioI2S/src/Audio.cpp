@@ -376,6 +376,7 @@ Audio::Audio(uint8_t i2sPort) {
 #if AUDIO_ENABLE_I2S_RX
     if (m_i2s_rx_handle) {
         i2s_channel_init_std_mode(m_i2s_rx_handle, &m_i2s_std_cfg);
+        m_rxClockHz.store(m_i2s_std_cfg.clk_cfg.sample_rate_hz);
     }
 #endif
 
@@ -3300,7 +3301,12 @@ uint32_t Audio::stopSong() {
     return currTime;
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-size_t Audio::writeRawPCM16(const uint8_t* data, size_t len, uint32_t sampleRate, uint8_t channels) {
+extern void museAudioWriteObserved(uint8_t source, const char* codec, uint32_t inputRate,
+                                   uint32_t outputRate, const int32_t* pcm, size_t frames,
+                                   bool incomplete) __attribute__((weak));
+extern void museAudioProcessOutput(uint8_t source, uint32_t rate, int32_t* pcm, size_t frames) __attribute__((weak));
+
+size_t Audio::writeRawPCM16(const uint8_t* data, size_t len, uint32_t sampleRate, uint8_t channels, uint8_t source, uint32_t timeoutMs) {
     if (!data || !m_f_I2S_init || (channels != 1 && channels != 2)) return 0;
 
     if (m_i2s_items.sampleRate != sampleRate) {
@@ -3333,7 +3339,8 @@ size_t Audio::writeRawPCM16(const uint8_t* data, size_t len, uint32_t sampleRate
             out[frame * 2 + 1] = ((int32_t)right) << 16;
         }
 
-        // Raw PCM sources keep their level intact; volume is handled by the external codec.
+        if (museAudioProcessOutput) museAudioProcessOutput(source, sampleRate, out, framesThisPass);
+        // The external codec still controls the volume.
         bool continueI2S = true;
         audio_process_i2s(out, (int16_t)framesThisPass, &continueI2S);
         if (!continueI2S) {
@@ -3342,7 +3349,11 @@ size_t Audio::writeRawPCM16(const uint8_t* data, size_t len, uint32_t sampleRate
 
         size_t bytesWritten = 0;
         const size_t bytesToWrite = framesThisPass * OUT_FRAME_BYTES;
-        esp_err_t err = i2s_channel_write(m_i2s_tx_handle, out, bytesToWrite, &bytesWritten, 50);
+        esp_err_t err = i2s_channel_write(m_i2s_tx_handle, out, bytesToWrite, &bytesWritten, timeoutMs);
+        if (museAudioWriteObserved) {
+            museAudioWriteObserved(source, nullptr, sampleRate, m_i2s_std_cfg.clk_cfg.sample_rate_hz,
+                                   out, bytesWritten / OUT_FRAME_BYTES, err != ESP_OK || bytesWritten != bytesToWrite);
+        }
         if (!(err == ESP_OK || err == ESP_ERR_TIMEOUT) || bytesWritten == 0) {
             break;
         }
@@ -3359,64 +3370,36 @@ size_t Audio::writeRawPCM16(const uint8_t* data, size_t len, uint32_t sampleRate
     return consumed;
 }
 
+void Audio::flushRawPCM() {
+    if (!m_f_i2s_channel_enabled || i2s_channel_disable(m_i2s_tx_handle) != ESP_OK) return;
+    const int32_t silence[192 * 2] = {};
+    size_t remaining = rawPcmDmaFrames() * 2 * sizeof(int32_t);
+    while (remaining) {
+        size_t loaded = 0;
+        const size_t request = std::min(remaining, sizeof(silence));
+        if (i2s_channel_preload_data(m_i2s_tx_handle, silence, request, &loaded) != ESP_OK || !loaded) break;
+        remaining -= loaded;
+    }
+    i2s_channel_enable(m_i2s_tx_handle);
+}
+
 size_t Audio::readRawPCM16(uint8_t* data, size_t len, uint32_t sampleRate, uint8_t channels) {
 #if AUDIO_ENABLE_I2S_RX
     if (!data || !m_i2s_rx_handle || !m_f_I2S_init || (channels != 1 && channels != 2)) return 0;
 
-    if (m_i2s_items.sampleRate != sampleRate) {
-        setSampleRate(sampleRate);
-    }
-
-    if (!m_f_i2s_channel_enabled) {
-        I2Sstart();
-    }
-
-    constexpr size_t RX_WORDS = 512;
-    constexpr size_t RX_FRAME_WORDS = 2;
-    constexpr size_t RX_FRAME_BYTES = RX_FRAME_WORDS * sizeof(int32_t);
-    const size_t dstFrameBytes = channels * sizeof(int16_t);
-    if (len < dstFrameBytes) return 0;
-
-    int32_t rx[RX_WORDS];
-    size_t produced = 0;
-    size_t frames = len / dstFrameBytes;
-
-    while (frames > 0) {
-        const size_t framesThisPass = frames < (RX_WORDS / RX_FRAME_WORDS) ? frames : (RX_WORDS / RX_FRAME_WORDS);
-        const size_t bytesToRead = framesThisPass * RX_FRAME_BYTES;
-        size_t bytesRead = 0;
-        esp_err_t err = i2s_channel_read(m_i2s_rx_handle, rx, bytesToRead, &bytesRead, 20);
-        if (!(err == ESP_OK || err == ESP_ERR_TIMEOUT) || bytesRead < RX_FRAME_BYTES) {
-            break;
-        }
-
-        const size_t framesRead = bytesRead / RX_FRAME_BYTES;
-        for (size_t frame = 0; frame < framesRead; frame++) {
-            const int16_t left = (int16_t)(rx[frame * 2] >> 16);
-            const int16_t right = (int16_t)(rx[frame * 2 + 1] >> 16);
-            const size_t dst = produced + frame * dstFrameBytes;
-            if (channels == 1) {
-                const int32_t mixed = ((int32_t)left + (int32_t)right) / 2;
-                const int16_t mono = (int16_t)mixed;
-                data[dst] = (uint8_t)(mono & 0xff);
-                data[dst + 1] = (uint8_t)(((uint16_t)mono >> 8) & 0xff);
-            } else {
-                data[dst] = (uint8_t)(left & 0xff);
-                data[dst + 1] = (uint8_t)(((uint16_t)left >> 8) & 0xff);
-                data[dst + 2] = (uint8_t)(right & 0xff);
-                data[dst + 3] = (uint8_t)(((uint16_t)right >> 8) & 0xff);
-            }
-        }
-
-        produced += framesRead * dstFrameBytes;
-        frames -= framesRead;
-
-        if (framesRead < framesThisPass) {
-            break;
-        }
-    }
-
-    return produced;
+    // Capture follows TX. Never stop, start or retune either channel from
+    // the USB input callback, even when the host requests 44.1 kHz.
+    const uint32_t rate = m_rxClockHz.load();
+    if (!rate) return 0;
+    return m_micRateAdapter.read(data, len, rate, sampleRate, channels,
+        [this, rate](int32_t* rx, size_t frames) -> size_t {
+            if (m_rxClockHz.load() != rate) return 0;
+            constexpr size_t frameBytes = 2 * sizeof(int32_t);
+            size_t bytesRead = 0;
+            const auto err = i2s_channel_read(m_i2s_rx_handle, rx, frames * frameBytes, &bytesRead, 20);
+            if (m_rxClockHz.load() != rate || (err != ESP_OK && err != ESP_ERR_TIMEOUT)) return 0;
+            return bytesRead / frameBytes;
+        });
 #else
     (void)data;
     (void)len;
@@ -3581,8 +3564,10 @@ void IRAM_ATTR Audio::playChunk() {
     //------------------------------------------------------------------------------------------
     if (m_f_output48KHz && m_i2s_items.sampleRate != 48000) {
         m_validSamples = resampleTo48kStereo(m_resampler, m_outBuff.get(), m_validSamples, m_samplesBuff48K.get()); // have new amount of samples
+        if (museAudioProcessOutput) museAudioProcessOutput(0, 48000, m_samplesBuff48K.get(), m_validSamples);
         audio_process_i2s(m_samplesBuff48K.get(), m_validSamples, &continueI2S);                                    // 48KHz stereo 32bps
     } else {
+        if (museAudioProcessOutput) museAudioProcessOutput(0, m_i2s_items.sampleRate, m_outBuff.get(), m_validSamples);
         audio_process_i2s(m_outBuff.get(), (int32_t)m_validSamples, &continueI2S);
     }
     //------------------------------------------------------------------------------------------------------
@@ -3594,10 +3579,13 @@ void IRAM_ATTR Audio::playChunk() {
     //------------------------------------------------------------------------------------------------------
 
 i2swrite:
-    if (m_f_output48KHz && m_i2s_items.sampleRate != 48000) { // with resampler
-        m_plCh.err = i2s_channel_write(m_i2s_tx_handle, m_samplesBuff48K.get() + m_plCh.count, m_validSamples * BYTES_PER_FRAME, &m_plCh.i2s_bytesConsumed, 50);
-    } else { // without resampler
-        m_plCh.err = i2s_channel_write(m_i2s_tx_handle, m_outBuff.get() + m_plCh.count, m_validSamples * BYTES_PER_FRAME, &m_plCh.i2s_bytesConsumed, 20);
+    const bool resampled = m_f_output48KHz && m_i2s_items.sampleRate != 48000;
+    const int32_t* pcm = (resampled ? m_samplesBuff48K.get() : m_outBuff.get()) + m_plCh.count;
+    const size_t bytesToWrite = m_validSamples * BYTES_PER_FRAME;
+    m_plCh.err = i2s_channel_write(m_i2s_tx_handle, pcm, bytesToWrite, &m_plCh.i2s_bytesConsumed, resampled ? 50 : 20);
+    if (museAudioWriteObserved) {
+        museAudioWriteObserved(0, getCodecname(), m_i2s_items.sampleRate, m_i2s_std_cfg.clk_cfg.sample_rate_hz,
+                               pcm, m_plCh.i2s_bytesConsumed / BYTES_PER_FRAME, m_plCh.err != ESP_OK || m_plCh.i2s_bytesConsumed != bytesToWrite);
     }
 
     if (!(m_plCh.err == ESP_OK || m_plCh.err == ESP_ERR_TIMEOUT)) goto exit;
@@ -6350,6 +6338,9 @@ void Audio::setI2SCommFMT_LSB(bool commFMT) {
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void Audio::reconfigI2S() {
+#if AUDIO_ENABLE_I2S_RX
+    m_rxClockHz.store(0);
+#endif
 
     i2s_channel_disable(m_i2s_tx_handle);
 #if AUDIO_ENABLE_I2S_RX
@@ -6382,7 +6373,8 @@ void Audio::reconfigI2S() {
 #endif
     i2s_channel_enable(m_i2s_tx_handle);
 #if AUDIO_ENABLE_I2S_RX
-    if (m_i2s_rx_handle) i2s_channel_enable(m_i2s_rx_handle);
+    if (m_i2s_rx_handle && i2s_channel_enable(m_i2s_rx_handle) == ESP_OK)
+        m_rxClockHz.store(m_i2s_std_cfg.clk_cfg.sample_rate_hz);
 #endif
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

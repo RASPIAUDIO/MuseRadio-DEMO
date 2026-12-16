@@ -17,6 +17,7 @@
 #include <TFT_eSPI.h>
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "esp32s3/rom/tjpgd.h"
@@ -617,11 +618,18 @@ void renderTask(void*)
 bool startRenderTask()
 {
   if (s_renderTask) return true;
+#if ENABLE_MUSE_NETWORK_AUDIO
+  // USB frame decoding and rendering do not enter the flash API.
+  const BaseType_t rc = xTaskCreatePinnedToCoreWithCaps(renderTask, "usb_display", 8192,
+      nullptr, RENDER_TASK_PRIORITY, &s_renderTask, RENDER_TASK_CORE,
+      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
   const BaseType_t rc = xTaskCreatePinnedToCore(renderTask, "usb_display",
                                                 8192, nullptr,
                                                 RENDER_TASK_PRIORITY,
                                                 &s_renderTask,
                                                 RENDER_TASK_CORE);
+#endif
   if (rc != pdPASS) {
     Serial.printf("[usb-display] render task create failed rc=%ld\n", (long)rc);
     s_renderTask = nullptr;

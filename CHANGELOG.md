@@ -1,5 +1,14 @@
 # Changelog
 
+## Network preview r35 · 2026-12-16
+
+- Added 100 audible volume settings, 0.5 dB steps through level 94, a lower minimum and gain-preserving migration from 31 levels.
+- Added AirPlay 2 and Sendspin playback with automatic return to USB or radio. CHECK releases a network stream. Presets can override USB.
+- Freed internal memory for streaming and bounded RTSP I/O waits. A stalled stream releases the speaker even if the sender never closes its session.
+- Kept the microphone and the USB settings port available alongside USB playback. Adapted microphone sampling to the playback clock.
+- Added a shared System page with service settings, pairing, station presets, audio diagnostics, ten EQ bands and loudness. Stabilized the setup QR screen and added a password visibility toggle.
+- Added a dedicated [network partition layout](partitions-network-preview.csv). Read the [update instructions](docs/install-r35.md) before flashing.
+
 ## 2.0-rc2 - Unreleased
 
 - Disabled the experimental USB Display interface in the integrated build after it left the local TFT black and enumerated with a Windows driver error.

@@ -5825,6 +5825,12 @@ mg_start_thread(mg_thread_func_t func, void *param)
   thread_id.stack_size = (HTTP_ESP_STACK + sizeof(StackType_t) - 1) / sizeof(StackType_t);
   thread_id.task_buffer = (StaticTask_t*) heap_caps_malloc(sizeof(StaticTask_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); 
   thread_id.x_stack = (StackType_t*) heap_caps_malloc(thread_id.stack_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!thread_id.task_buffer || !thread_id.x_stack) {
+    heap_caps_free(thread_id.task_buffer);
+    heap_caps_free(thread_id.x_stack);
+    errno = ENOMEM;
+    return -1;
+  }
   thread_id.param = param;
   thread_id.entry_func = func;
   thread_id.task_handle = xTaskCreateStaticPinnedToCore(freeRTOSTaskEntryFunc, "civetweb", thread_id.stack_size, &thread_id,
@@ -5872,6 +5878,12 @@ mg_start_thread_with_id(mg_thread_func_t func,
   thread_id.stack_size = (HTTP_ESP_STACK + sizeof(StackType_t) - 1) / sizeof(StackType_t);
   thread_id.task_buffer = (StaticTask_t*) heap_caps_malloc(sizeof(StaticTask_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); 
   thread_id.x_stack = (StackType_t*) heap_caps_malloc(thread_id.stack_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!thread_id.task_buffer || !thread_id.x_stack) {
+    heap_caps_free(thread_id.task_buffer);
+    heap_caps_free(thread_id.x_stack);
+    errno = ENOMEM;
+    return -1;
+  }
   thread_id.param = param;
   thread_id.entry_func = func;
   thread_id.task_handle = xTaskCreateStaticPinnedToCore(freeRTOSTaskEntryFunc, "civetweb", thread_id.stack_size, &thread_id,

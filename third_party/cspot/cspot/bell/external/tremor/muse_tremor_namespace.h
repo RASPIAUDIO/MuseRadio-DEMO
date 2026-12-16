@@ -1,0 +1,84 @@
+#pragma once
+
+/* cspot's Tremor and the ESP audio codec archive expose overlapping symbols.
+ * Prefix this copy's API and the internal symbols shared by both archives. */
+#define ov_bitrate muse_tremor_ov_bitrate
+#define ov_bitrate_instant muse_tremor_ov_bitrate_instant
+#define ov_clear muse_tremor_ov_clear
+#define ov_comment muse_tremor_ov_comment
+#define ov_info muse_tremor_ov_info
+#define ov_open muse_tremor_ov_open
+#define ov_open_callbacks muse_tremor_ov_open_callbacks
+#define ov_pcm_seek muse_tremor_ov_pcm_seek
+#define ov_pcm_seek_page muse_tremor_ov_pcm_seek_page
+#define ov_pcm_tell muse_tremor_ov_pcm_tell
+#define ov_pcm_total muse_tremor_ov_pcm_total
+#define ov_raw_seek muse_tremor_ov_raw_seek
+#define ov_raw_tell muse_tremor_ov_raw_tell
+#define ov_raw_total muse_tremor_ov_raw_total
+#define ov_read muse_tremor_ov_read
+#define ov_seekable muse_tremor_ov_seekable
+#define ov_serialnumber muse_tremor_ov_serialnumber
+#define ov_streams muse_tremor_ov_streams
+#define ov_test muse_tremor_ov_test
+#define ov_test_callbacks muse_tremor_ov_test_callbacks
+#define ov_test_open muse_tremor_ov_test_open
+#define ov_time_seek muse_tremor_ov_time_seek
+#define ov_time_seek_page muse_tremor_ov_time_seek_page
+#define ov_time_tell muse_tremor_ov_time_tell
+#define ov_time_total muse_tremor_ov_time_total
+
+#ifndef __cplusplus
+#define _book_maptype1_quantvals muse_tremor__book_maptype1_quantvals
+#define _ilog muse_tremor__ilog
+#define _VDBG_dump muse_tremor__VDBG_dump
+#define _VDBG_free muse_tremor__VDBG_free
+#define _VDBG_malloc muse_tremor__VDBG_malloc
+#define decode_map muse_tremor_decode_map
+#define FLOOR_fromdB_LOOKUP muse_tremor_FLOOR_fromdB_LOOKUP
+#define floor0_free_info muse_tremor_floor0_free_info
+#define floor0_info_unpack muse_tremor_floor0_info_unpack
+#define floor0_inverse1 muse_tremor_floor0_inverse1
+#define floor0_inverse2 muse_tremor_floor0_inverse2
+#define floor0_memosize muse_tremor_floor0_memosize
+#define floor1_free_info muse_tremor_floor1_free_info
+#define floor1_info_unpack muse_tremor_floor1_info_unpack
+#define floor1_inverse1 muse_tremor_floor1_inverse1
+#define floor1_inverse2 muse_tremor_floor1_inverse2
+#define floor1_memosize muse_tremor_floor1_memosize
+#define global_bytes muse_tremor_global_bytes
+#define mapping_clear_info muse_tremor_mapping_clear_info
+#define mapping_info_unpack muse_tremor_mapping_info_unpack
+#define mapping_inverse muse_tremor_mapping_inverse
+#define mdct_backward muse_tremor_mdct_backward
+#define mdct_shift_right muse_tremor_mdct_shift_right
+#define mdct_unroll_lap muse_tremor_mdct_unroll_lap
+#define ogg_buffer_dup muse_tremor_ogg_buffer_dup
+#define res_clear_info muse_tremor_res_clear_info
+#define res_inverse muse_tremor_res_inverse
+#define res_unpack muse_tremor_res_unpack
+#define start_time muse_tremor_start_time
+#define vorbis_book_clear muse_tremor_vorbis_book_clear
+#define vorbis_book_decode muse_tremor_vorbis_book_decode
+#define vorbis_book_decodev_add muse_tremor_vorbis_book_decodev_add
+#define vorbis_book_decodev_set muse_tremor_vorbis_book_decodev_set
+#define vorbis_book_decodevs_add muse_tremor_vorbis_book_decodevs_add
+#define vorbis_book_decodevv_add muse_tremor_vorbis_book_decodevv_add
+#define vorbis_book_unpack muse_tremor_vorbis_book_unpack
+#define vorbis_comment_clear muse_tremor_vorbis_comment_clear
+#define vorbis_comment_init muse_tremor_vorbis_comment_init
+#define vorbis_comment_query muse_tremor_vorbis_comment_query
+#define vorbis_comment_query_count muse_tremor_vorbis_comment_query_count
+#define vorbis_dsp_create muse_tremor_vorbis_dsp_create
+#define vorbis_dsp_destroy muse_tremor_vorbis_dsp_destroy
+#define vorbis_dsp_headerin muse_tremor_vorbis_dsp_headerin
+#define vorbis_dsp_pcmout muse_tremor_vorbis_dsp_pcmout
+#define vorbis_dsp_read muse_tremor_vorbis_dsp_read
+#define vorbis_dsp_restart muse_tremor_vorbis_dsp_restart
+#define vorbis_dsp_synthesis muse_tremor_vorbis_dsp_synthesis
+#define vorbis_info_blocksize muse_tremor_vorbis_info_blocksize
+#define vorbis_info_clear muse_tremor_vorbis_info_clear
+#define vorbis_info_init muse_tremor_vorbis_info_init
+#define vorbis_lsp_to_curve muse_tremor_vorbis_lsp_to_curve
+#define vorbis_packet_blocksize muse_tremor_vorbis_packet_blocksize
+#endif

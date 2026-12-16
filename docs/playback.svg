@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="216" viewBox="0 0 1040 216" role="img" aria-labelledby="title desc">
+<title id="title">Muse Radio S3 playback handover</title>
+<desc id="desc">The PC keeps sending USB audio. AirPlay 2 or Sendspin takes over the speaker temporarily, then live USB playback resumes.</desc>
+<defs>
+ <linearGradient id="bg" x2="1" y2=".25"><stop stop-color="#0b1628"/><stop offset="1" stop-color="#102742"/></linearGradient>
+ <linearGradient id="signal"><stop stop-color="#46e0c3"/><stop offset=".27" stop-color="#46e0c3"/><stop offset=".32" stop-color="#5abaff"/><stop offset=".68" stop-color="#5abaff"/><stop offset=".73" stop-color="#46e0c3"/><stop offset="1" stop-color="#46e0c3"/></linearGradient>
+</defs>
+<rect width="1040" height="216" rx="20" fill="url(#bg)"/>
+<g fill="none" stroke="#30455d" stroke-width="1"><path d="M321 24v168M719 24v168" stroke-dasharray="4 5"/><path d="M36 112h968"/></g>
+<g text-anchor="middle" font-family="Segoe UI, sans-serif">
+ <g font-size="15" font-weight="700" letter-spacing="2"><text x="164" y="40" fill="#61ead0">01   ·   USB</text><text x="520" y="40" fill="#78c9ff">02   ·   WIRELESS</text><text x="876" y="40" fill="#61ead0">03   ·   USB</text></g>
+ <g fill="#f3f7fc" font-size="23" font-weight="600"><text x="164" y="72">PC audio</text><text x="520" y="72">AirPlay 2 or Sendspin</text><text x="876" y="72">PC audio resumes</text></g>
+ <g fill="#c6d6e8" font-size="17"><text x="164" y="183">Play from the computer</text><text x="520" y="183">Start a track from another device</text><text x="876" y="183">Return to the live stream</text></g>
+</g>
+<path stroke="url(#signal)" stroke-width="4" stroke-linecap="round" fill="none" d="M40 102v20 M48 102v20 M56 105v14 M64 101v22 M72 93v38 M80 95v34 M88 102v20 M96 101v22 M104 95v34 M112 97v30 M120 104v16 M128 106v12 M136 105v14 M144 106v12 M152 109v6 M160 110v4 M168 110v4 M176 110v4 M184 109v6 M192 109v6 M200 106v12 M208 101v22 M216 100v24 M224 104v16 M232 102v20 M240 93v38 M248 93v38 M256 101v22 M264 103v18 M272 97v30 M280 97v30 M288 104v16 M296 107v10 M304 106v12 M312 107v10 M320 109v6 M328 110v4 M336 110v4 M344 109v6 M352 107v10 M360 107v10 M368 104v16 M376 95v34 M384 92v40 M392 99v26 M400 99v26 M408 87v50 M416 83v58 M424 95v34 M432 101v22 M440 94v36 M448 92v40 M456 101v22 M464 107v10 M472 107v10 M480 107v10 M488 109v6 M496 110v4 M504 110v4 M512 108v8 M520 105v14 M528 106v12 M536 104v16 M544 95v34 M552 89v46 M560 96v32 M568 100v24 M576 89v46 M584 82v60 M592 93v38 M600 102v20 M608 98v28 M616 94v36 M624 101v22 M632 107v10 M640 108v8 M648 109v6 M656 110v4 M664 110v4 M672 109v6 M680 107v10 M688 103v18 M696 104v16 M704 104v16 M712 95v34 M720 94v36 M728 98v28 M736 103v18 M744 98v28 M752 92v40 M760 97v30 M768 104v16 M776 104v16 M784 101v22 M792 104v16 M800 108v8 M808 109v6 M816 110v4 M824 110v4 M832 110v4 M840 109v6 M848 107v10 M856 104v16 M864 104v16 M872 106v12 M880 101v22 M888 93v38 M896 96v32 M904 103v18 M912 100v24 M920 93v38 M928 96v32 M936 104v16 M944 105v14 M952 103v18 M960 105v14 M968 108v8 M976 110v4 M984 110v4 M992 110v4 M1000 109v6"/>
+<g fill="#10243c" stroke="#96d7ff" stroke-width="1.5"><circle cx="321" cy="112" r="15"/><circle cx="719" cy="112" r="15"/></g>
+<path d="M315 112h12m-5-5 5 5-5 5m391-5h12m-5-5 5 5-5 5" stroke="#bce9ff" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

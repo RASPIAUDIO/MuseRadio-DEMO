@@ -4,6 +4,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#if ENABLE_MUSE_NETWORK_AUDIO && ENABLE_USB_DEBUG_CDC
+#include "MuseImprovSerial.h"
+#endif
+
 #if ENABLE_USB_DEBUG_CDC
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
@@ -104,6 +108,9 @@ int debugPrintf(const char* fmt, ...)
 void debugLogService()
 {
 #if ENABLE_USB_DEBUG_CDC
+#if ENABLE_MUSE_NETWORK_AUDIO
+  if (museImprovQuiet()) return;
+#endif
   if (!uac_device_debug_cdc_connected()) return;
 
   uint8_t chunk[128];

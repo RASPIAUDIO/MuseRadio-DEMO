@@ -1,5 +1,8 @@
 #include "UsbAudioService.h"
 #include "AudioModeController.h"
+#if ENABLE_MUSE_NETWORK_AUDIO
+#include "NetworkAudioService.h"
+#endif
 
 #ifndef ENABLE_USB_AUDIO
 #define ENABLE_USB_AUDIO 0
@@ -18,6 +21,7 @@
 #include "esp_err.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "usb_device_uac.h"
@@ -75,7 +79,7 @@ std::atomic<uint32_t> s_micShortReads(0);
 std::atomic<uint32_t> s_micGateFrames(0);
 std::atomic<uint32_t> s_i2sWriteMaxUs(0);
 std::atomic<uint32_t> s_hostVolume(100);
-std::atomic<bool> s_micNoiseGateEnabled(true);
+std::atomic<bool> s_micNoiseGateEnabled(false);
 std::atomic<uint32_t> s_micNoiseGateOpenThreshold(500);
 std::atomic<uint32_t> s_micNoiseGateCloseThreshold(220);
 uint8_t* s_pcmBlocks = nullptr;
@@ -407,6 +411,18 @@ void pcmOutputTask(void*)
       continue;
     }
 
+    if (!audioModeAllows(AudioMode::UsbAudio)) {
+      // Keep consuming live host packets, without touching the producer's
+      // partial block. A new USB lease starts with a fresh prebuffer.
+      s_prebufferReady = false;
+      PcmBlockRef skipped = {};
+      if (xQueueReceive(s_pcmFillQueue, &skipped, pdMS_TO_TICKS(10)) == pdTRUE) {
+        removeBufferedBytes(skipped.len);
+        xQueueSend(s_pcmFreeQueue, &skipped.index, 0);
+      }
+      continue;
+    }
+
     if (!s_prebufferReady.load()) {
       if (s_bufferedBytes.load() < PCM_PREBUFFER_BYTES) {
         vTaskDelay(2 / portTICK_PERIOD_MS);
@@ -438,21 +454,28 @@ void pcmOutputTask(void*)
       xQueueSend(s_pcmFreeQueue, &item.index, 0);
     }
 
+    if (!audioModeAllows(AudioMode::UsbAudio)) {
+      s_prebufferReady = false;
+      continue;
+    }
     if (writeLen == 0) {
       addUnderrun();
       s_prebufferReady = false;
       continue;
     }
 
-    if (!audioModeAllows(AudioMode::UsbAudio)) continue;
-
     if (s_audio) {
       size_t offset = 0;
-      while (offset < writeLen) {
+      while (offset < writeLen && audioModeAllows(AudioMode::UsbAudio)) {
         const uint32_t writeStartUs = micros();
+#if ENABLE_MUSE_NETWORK_AUDIO
+        const size_t written = networkAudioWriteUsbPCM(*s_audio, s_pcmWriteBuffer + offset,
+                                                       writeLen - offset, SAMPLE_RATE, CHANNELS);
+#else
         const size_t written = s_audio->writeRawPCM16(s_pcmWriteBuffer + offset,
                                                       writeLen - offset,
-                                                      SAMPLE_RATE, CHANNELS);
+                                                      SAMPLE_RATE, CHANNELS, static_cast<uint8_t>(AudioMode::UsbAudio));
+#endif
         updateMaxUs((uint32_t)(micros() - writeStartUs));
         if (written == 0) {
           addUnderrun();
@@ -478,9 +501,16 @@ bool startPcmOutputTask()
   if (s_pcmTask) return true;
   if (!ensurePcmQueue()) return false;
 
+#if ENABLE_MUSE_NETWORK_AUDIO
+  // This long-lived worker only moves PCM between the USB queue and I2S.
+  const BaseType_t rc = xTaskCreatePinnedToCoreWithCaps(pcmOutputTask, "usb_audio_pcm", 8192,
+      nullptr, PCM_OUTPUT_TASK_PRIORITY, &s_pcmTask, PCM_OUTPUT_TASK_CORE,
+      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
   const BaseType_t rc = xTaskCreatePinnedToCore(pcmOutputTask, "usb_audio_pcm", 8192,
                                                 nullptr, PCM_OUTPUT_TASK_PRIORITY,
                                                 &s_pcmTask, PCM_OUTPUT_TASK_CORE);
+#endif
   if (rc != pdPASS) {
     debugPrintf("[usb-audio] PCM task create failed rc=%ld\n", (long)rc);
     s_pcmTask = nullptr;
@@ -713,9 +743,14 @@ uint32_t usbAudioBufferedMs()
   return bufferedMsFromBytes(s_bufferedBytes.load());
 }
 
+uint32_t usbAudioUnderruns()
+{
+  return s_underrunCount.load();
+}
+
 bool usbAudioBufferHealthy()
 {
-  return !s_active.load() || usbAudioBufferedMs() >= PCM_DISPLAY_SAFE_BUFFER_MS;
+  return !s_active.load() || !audioModeAllows(AudioMode::UsbAudio) || usbAudioBufferedMs() >= PCM_DISPLAY_SAFE_BUFFER_MS;
 }
 
 const char* usbAudioDeviceName()
@@ -753,6 +788,7 @@ void usbAudioSendHostVolumeDelta(int8_t steps)
   if (count > 16) count = 16;
   while (count--) {
     const esp_err_t err = uac_device_send_hid_consumer_control(usage);
+    if (err == ESP_ERR_NOT_SUPPORTED) return;
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE && err != ESP_ERR_TIMEOUT) {
       debugPrintf("[usb-audio] HID volume sync failed err=%d\n", (int)err);
       break;
@@ -764,7 +800,7 @@ void usbAudioSendHostVolumeDelta(int8_t steps)
 void usbAudioSendHostMuteToggle()
 {
   const esp_err_t err = uac_device_send_hid_consumer_control(HID_USAGE_CONSUMER_MUTE);
-  if (err != ESP_OK && err != ESP_ERR_INVALID_STATE && err != ESP_ERR_TIMEOUT) {
+  if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED && err != ESP_ERR_INVALID_STATE && err != ESP_ERR_TIMEOUT) {
     debugPrintf("[usb-audio] HID mute sync failed err=%d\n", (int)err);
   }
 }
@@ -811,6 +847,11 @@ bool usbAudioActive()
 }
 
 uint32_t usbAudioBufferedMs()
+{
+  return 0;
+}
+
+uint32_t usbAudioUnderruns()
 {
   return 0;
 }

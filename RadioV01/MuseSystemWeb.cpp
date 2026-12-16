@@ -1,0 +1,230 @@
+#if ENABLE_MUSE_NETWORK_AUDIO
+
+#include "MuseSystemWeb.h"
+
+#include <Arduino.h>
+#include <WebServer.h>
+#include <WiFi.h>
+#include <atomic>
+#include <cstdlib>
+#include <memory>
+#include "AudioPlaybackMonitor.h"
+#include "AirPlayService.h"
+#include "MuseEqualizer.h"
+#include "MuseSystemPage.h"
+#include "NetworkAudioService.h"
+#include "UsbAudioService.h"
+#include "cJSON.h"
+#include "mdns.h"
+#include "sendspin_sink.h"
+
+extern WebServer captiveServer;
+namespace {
+WebServer& web = captiveServer;
+bool listening = false;
+std::atomic<uint32_t> restartAt{0};
+String localHost;
+
+bool allow(bool modification = false) {
+  if (web.client().remoteIP() == IPAddress(127, 0, 0, 1)) {
+    web.sendHeader("Cache-Control", "no-store");
+    return true;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    web.send(503, "text/plain", "Connect the radio to Wi-Fi first.");
+    return false;
+  }
+  String host = web.hostHeader();
+  if (host.endsWith(":80")) host.remove(host.length() - 3);
+  if (host != WiFi.localIP().toString() && (localHost.isEmpty() || !host.equalsIgnoreCase(localHost))) {
+    web.send(403, "text/plain", "Open the radio's local address.");
+    return false;
+  }
+  if (modification && web.header("X-Muse-Settings") != "1") {
+    web.send(403, "text/plain", "Open System to make this change.");
+    return false;
+  }
+  web.sendHeader("Cache-Control", "no-store");
+  return true;
+}
+
+void json(cJSON* document) {
+  char* data = document ? cJSON_PrintUnformatted(document) : nullptr;
+  cJSON_Delete(document);
+  if (data) {
+    web.send(200, "application/json", data);
+    free(data);
+  } else {
+    web.send(503, "text/plain", "Settings are temporarily unavailable.");
+  }
+}
+
+void saved(bool success) {
+  if (success) web.send(200, "application/json", "{\"ok\":true}");
+  else web.send(500, "text/plain", "Could not save settings.");
+}
+
+bool parseSwitch(const char* key, uint8_t& value) {
+  const String input = web.arg(key);
+  if (input != "0" && input != "1") return false;
+  value = input[0] == '1';
+  return true;
+}
+
+void audioStatus(cJSON* output) {
+  const auto source = audioModeCurrent();
+  const auto pcm = audioPlaybackSnapshot(source, millis());
+  NetworkAudioDiagnostics d{pcm.codec, nullptr, nullptr, 0};
+  if (source == AudioMode::AirPlay && !networkAudioAirPlay2Running()) {
+    d = {airPlayStreamCodec(), airPlayTimingLocked() ? "Locked" : airPlayActive() ? "Acquiring" : nullptr,
+         "AirPlay queue drops", airPlayQueueDrops()};
+  } else if (source == AudioMode::UsbAudio) {
+    d = {pcm.receivingPcm ? "PCM" : nullptr, nullptr, "USB underruns", usbAudioUnderruns()};
+  } else if (source == AudioMode::Spotify && pcm.receivingPcm) {
+    d.codec = "Vorbis";
+  } else {
+    networkAudioDiagnostics(source, d);
+  }
+  cJSON_AddStringToObject(output, "source", audioModeName(source));
+  if (d.codec) cJSON_AddStringToObject(output, "codec", d.codec);
+  if (d.sync) cJSON_AddStringToObject(output, "sync", d.sync);
+  cJSON_AddNumberToObject(output, "input_rate", pcm.inputRate);
+  cJSON_AddNumberToObject(output, "output_rate", pcm.outputRate);
+  cJSON_AddNumberToObject(output, "short_writes", pcm.shortWrites);
+  if (d.counter) cJSON_AddStringToObject(output, "buffer_label", d.counter);
+  cJSON_AddNumberToObject(output, "buffer_events", d.events);
+}
+
+void status() {
+  if (!allow()) return;
+  cJSON* root = cJSON_CreateObject();
+  const std::unique_ptr<char, decltype(&free)> data(mn_sendspin_status_json(), &free);
+  cJSON* sendspin = data ? cJSON_Parse(data.get()) : nullptr;
+  cJSON_AddItemToObject(root, "sendspin", sendspin ? sendspin : cJSON_CreateObject());
+  cJSON_AddBoolToObject(root, "airplay2_enabled", networkAudioAirPlay2Enabled());
+  audioStatus(cJSON_AddObjectToObject(root, "audio"));
+  const auto eq = museEqualizerSettings();
+  auto* dsp = cJSON_AddObjectToObject(root, "dsp");
+  cJSON_AddBoolToObject(dsp, "enabled", eq.enabled);
+  cJSON_AddBoolToObject(dsp, "loudness", eq.loudness);
+  auto* bands = cJSON_AddArrayToObject(dsp, "bands");
+  for (const int gain : eq.bands) cJSON_AddItemToArray(bands, cJSON_CreateNumber(gain));
+  json(root);
+}
+
+void saveAirPlay() {
+  if (!allow(true)) return;
+  uint8_t enabled;
+  if (!parseSwitch("enabled", enabled)) {
+    web.send(400, "text/plain", "Invalid AirPlay setting.");
+    return;
+  }
+  saved(networkAudioSetEnabled(AudioMode::AirPlay, enabled));
+}
+
+void saveSendspin() {
+  if (!allow(true)) return;
+  uint8_t enabled;
+  const String name = web.arg("name");
+  if (!parseSwitch("enabled", enabled) || !name.length() || name.length() > 63) {
+    web.send(400, "text/plain", "Enter a Sendspin name of 1–63 bytes.");
+    return;
+  }
+  saved(mn_sendspin_web_config(enabled, name.c_str(), false));
+}
+
+void pairingToken() {
+  if (!allow(true)) return;
+  const std::unique_ptr<char, decltype(&free)> token(networkAudioSendspinToken(), &free);
+  if (!token) {
+    web.send(409, "text/plain", "Enable Sendspin and restart the radio first.");
+    return;
+  }
+  auto* result = cJSON_CreateObject();
+  cJSON_AddStringToObject(result, "token", token.get());
+  json(result);
+}
+
+void forgetPairings() {
+  if (!allow(true)) return;
+  const std::unique_ptr<char, decltype(&free)> info(mn_sendspin_status_json(), &free);
+  auto* document = info ? cJSON_Parse(info.get()) : nullptr;
+  const char* name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(document, "name"));
+  const bool enabled = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(document, "enabled"));
+  const bool success = name && mn_sendspin_web_config(enabled, name, true);
+  cJSON_Delete(document);
+  saved(success);
+}
+
+void saveSound() {
+  if (!allow(true)) return;
+  MuseEqualizerSettings settings{};
+  if (!parseSwitch("enabled", settings.enabled) || !parseSwitch("loudness", settings.loudness)) {
+    web.send(400, "text/plain", "Invalid sound settings.");
+    return;
+  }
+  for (size_t i = 0; i < settings.bands.size(); ++i) {
+    const String gain = web.arg(String("b") + i);
+    char* end;
+    const long db = strtol(gain.c_str(), &end, 10);
+    if (!gain.length() || *end || db < -12 || db > 12) {
+      web.send(400, "text/plain", "Band gains must be integers between -12 and 12 dB.");
+      return;
+    }
+    settings.bands[i] = static_cast<int8_t>(db);
+  }
+  saved(museEqualizerSave(settings));
+}
+}
+
+bool museAllowPresetChange() { return allow(true); }
+
+void museSystemWebPage() {
+  if (!allow()) return;
+  if (web.arg("presets") == "1") return serveRadioPresets();
+  web.send_P(200, PSTR("text/html; charset=utf-8"), museSystemPage);
+}
+
+void museSystemWebRegister() {
+  static bool registered = false;
+  if (!registered) {
+    const char* headers[] = {"X-Muse-Settings"};
+    web.collectHeaders(headers, 1);
+    web.on("/system", HTTP_GET, museSystemWebPage);
+    web.on("/api/system", HTTP_GET, status);
+    web.on("/api/airplay", HTTP_POST, saveAirPlay);
+    web.on("/api/sendspin", HTTP_POST, saveSendspin);
+    web.on("/api/sendspin/token", HTTP_POST, pairingToken);
+    web.on("/api/sendspin/forget", HTTP_POST, forgetPairings);
+    web.on("/api/sound", HTTP_POST, saveSound);
+    web.on("/api/restart", HTTP_POST, [] {
+      if (!allow(true)) return;
+      saved(true);
+      restartAt = millis() + 500;
+    });
+    registered = true;
+  }
+}
+
+void museSystemWebBegin() {
+  if (listening) return;
+  museSystemWebRegister();
+  char name[MDNS_NAME_BUF_LEN]{};
+  if (mdns_hostname_get(name) == ESP_OK && name[0]) localHost = String(name) + ".local";
+  web.begin();
+  listening = true;
+}
+
+void museSystemWebStop() {
+  if (!listening) return;
+  web.stop();
+  listening = false;
+}
+
+void museSystemWebService() {
+  if (listening) web.handleClient();
+  const uint32_t due = restartAt.load();
+  if (due && static_cast<int32_t>(millis() - due) >= 0) ESP.restart();
+}
+
+#endif

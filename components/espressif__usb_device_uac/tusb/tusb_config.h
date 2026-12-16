@@ -116,7 +116,7 @@ extern "C" {
 #define CFG_TUD_VENDOR            0
 #endif
 
-#define CFG_TUD_HID               1
+#define CFG_TUD_HID               ENABLE_USB_MEDIA_KEYS
 #define CFG_TUD_HID_EP_BUFSIZE    16
 
 #if ENABLE_USB_DEBUG_CDC

@@ -608,7 +608,7 @@ static bool handle_rtsp(raop_ctx_t *ctx, int sock)
 
 		if (ctx->rtp) rtp_record(ctx->rtp, seqno, rtptime);
 
-		success = ctx->cmd_cb(RAOP_STREAM);
+		success = ctx->cmd_cb(RAOP_STREAM, (int)ctx->rtsp.raw_pcm);
 
 	}  else if (!strcmp(method, "FLUSH")) {
 		unsigned short seqno = 0;

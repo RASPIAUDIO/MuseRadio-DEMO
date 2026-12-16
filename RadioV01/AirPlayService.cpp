@@ -43,6 +43,9 @@ TaskHandle_t s_pcmTask = nullptr;
 std::atomic<bool> s_started(false);
 std::atomic<bool> s_active(false);
 std::atomic<bool> s_pcmOutputEnabled(false);
+std::atomic<const char*> s_streamCodec(nullptr);
+std::atomic<uint32_t> s_lastTimingMs(0);
+std::atomic<uint32_t> s_queueDrops(0);
 struct raop_ctx_s* s_raop = nullptr;
 uint8_t* s_buffer = nullptr;
 size_t s_bufferSize = 0;
@@ -223,7 +226,7 @@ void pcmOutputTask(void*)
     if (s_audio && len > 0 && item.index < PCM_BLOCK_COUNT) {
       const uint8_t* block = s_pcmBlocks + ((size_t)item.index * PCM_BLOCK_BYTES);
       const size_t written = audioModeAllows(AudioMode::AirPlay)
-        ? s_audio->writeRawPCM16(block, len, SAMPLE_RATE, CHANNELS)
+        ? s_audio->writeRawPCM16(block, len, SAMPLE_RATE, CHANNELS, static_cast<uint8_t>(AudioMode::AirPlay))
         : len;
       if (written != len) {
         static uint32_t lastWarnMs = 0;
@@ -263,6 +266,7 @@ void queuePcmBlock(const u8_t* data, size_t len)
   while (offset < len) {
     uint16_t index = 0;
     if (xQueueReceive(s_pcmFreeQueue, &index, 0) != pdTRUE) {
+      s_queueDrops.fetch_add(1);
       static uint32_t lastWarnMs = 0;
       const uint32_t nowMs = millis();
       if ((int32_t)(nowMs - lastWarnMs) > 1000) {
@@ -283,6 +287,7 @@ void queuePcmBlock(const u8_t* data, size_t len)
 
     PcmBlockRef item = { index, (uint16_t)payload };
     if (xQueueSend(s_pcmFillQueue, &item, 0) != pdTRUE) {
+      s_queueDrops.fetch_add(1);
       xQueueSend(s_pcmFreeQueue, &index, 0);
       return;
     }
@@ -305,6 +310,8 @@ bool handleRaopCommand(raop_event_t event, ...)
 
   switch (event) {
     case RAOP_SETUP: {
+      s_streamCodec = nullptr;
+      s_lastTimingMs = 0;
       uint8_t** buffer = va_arg(args, uint8_t**);
       size_t* size = va_arg(args, size_t*);
       success = ensureBuffer(buffer, size) && startPcmOutputTask();
@@ -313,6 +320,7 @@ bool handleRaopCommand(raop_event_t event, ...)
       break;
     }
     case RAOP_STREAM:
+      s_streamCodec = va_arg(args, int) ? "PCM" : "ALAC";
       setPcmOutput(true);
       emitActive("AirPlay");
       break;
@@ -326,14 +334,19 @@ bool handleRaopCommand(raop_event_t event, ...)
       emitActive("AirPlay paused");
       break;
     case RAOP_STOP:
+      s_lastTimingMs = 0;
       setPcmOutput(false);
       emitInactive("Radio resumes");
       break;
     case RAOP_STALLED:
+      s_lastTimingMs = 0;
       Serial.println("[airplay] stalled, aborting session");
       if (s_raop) raop_abort(s_raop);
       setPcmOutput(false);
       emitInactive("AirPlay stalled");
+      break;
+    case RAOP_TIMING:
+      s_lastTimingMs = millis();
       break;
     case RAOP_VOLUME: {
       const double normalized = va_arg(args, double);
@@ -462,6 +475,22 @@ bool airPlayActive()
   return s_active.load();
 }
 
+bool airPlayTimingLocked()
+{
+  const uint32_t lastTiming = s_lastTimingMs.load();
+  return lastTiming && millis() - lastTiming <= 4000;
+}
+
+const char* airPlayStreamCodec()
+{
+  return s_streamCodec.load();
+}
+
+uint32_t airPlayQueueDrops()
+{
+  return s_queueDrops.load();
+}
+
 void airPlaySetLocalVolume(uint8_t volume, uint8_t maxVolume)
 {
   if (!s_raop || maxVolume == 0) return;
@@ -497,6 +526,10 @@ bool airPlayActive()
 {
   return false;
 }
+
+bool airPlayTimingLocked() { return false; }
+const char* airPlayStreamCodec() { return nullptr; }
+uint32_t airPlayQueueDrops() { return 0; }
 
 void airPlaySetLocalVolume(uint8_t, uint8_t) {}
 

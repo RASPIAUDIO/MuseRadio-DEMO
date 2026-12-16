@@ -10,6 +10,8 @@ idf_dir = join(packages_dir, "framework-espidf")
 
 env.Append(
     CPPPATH=[
+        # Qualify the Arduino HTTP client separately from cspot/bell.
+        join(arduino_dir, "libraries"),
         join(arduino_dir, "libraries", "FS", "src"),
         join(arduino_dir, "libraries", "Network", "src"),
         join(arduino_libs_dir, "esp32s3", "include", "soc", "esp32s3", "register"),
@@ -25,6 +27,7 @@ env.Append(
 
 if env.subst("$PIOENV") in {
     "muse_radio_radio_and_more",
+    "muse_radio_network_preview",
     "muse_radio_spotify_poc",
     "muse_radio_usb_display_poc",
 }:

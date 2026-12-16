@@ -354,7 +354,12 @@ struct audioItems_t {
     bool     mute = false;
 };
 
-#define DMA_DESC_NUM  32  // number of I2S DMA buffer
+#if ENABLE_MUSE_NETWORK_AUDIO
+// Leave internal DMA memory for Wi-Fi and both network audio tasks.
+#define DMA_DESC_NUM  8
+#else
+#define DMA_DESC_NUM  32
+#endif
 #define DMA_FRAME_NUM 192 // number of frames in one DMA buffer
 struct i2s_items_t {
     uint16_t DESC_NUM = DMA_DESC_NUM;

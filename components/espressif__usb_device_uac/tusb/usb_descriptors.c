@@ -111,10 +111,6 @@ uint8_t const *tud_descriptor_device_cb(void)
 #define EPNUM_CDC_NOTIF   0x85
 #define EPNUM_CDC_OUT     0x03
 #define EPNUM_CDC_IN      0x86
-#define STR_INDEX_VENDOR  4
-#define STR_INDEX_HID     5
-#define STR_INDEX_CDC     6
-#define STR_INDEX_AUDIO   (ENABLE_USB_DEBUG_CDC ? 7 : 6)
 #else
 #define EPNUM_AUDIO_OUT   0x01
 #define EPNUM_AUDIO_FB    0x81
@@ -122,12 +118,29 @@ uint8_t const *tud_descriptor_device_cb(void)
 #define EPNUM_HID         0x83
 #define EPNUM_CDC_NOTIF   0x84
 #define EPNUM_CDC_OUT     0x02
+#if CFG_TUD_HID
 #define EPNUM_CDC_IN      0x85
-#define STR_INDEX_HID     4
-#define STR_INDEX_CDC     5
-#define STR_INDEX_AUDIO   (ENABLE_USB_DEBUG_CDC ? 6 : 5)
+#else
+// The ESP32-S3 DWC2 driver maps each IN endpoint to the TX FIFO of the same number.
+#define EPNUM_CDC_IN      0x83
+#endif
 #endif
 
+enum {
+    STR_INDEX_SERIAL = 3,
+#if ENABLE_USB_DISPLAY
+    STR_INDEX_VENDOR,
+#endif
+#if CFG_TUD_HID
+    STR_INDEX_HID,
+#endif
+#if ENABLE_USB_DEBUG_CDC
+    STR_INDEX_CDC,
+#endif
+    STR_INDEX_AUDIO,
+};
+
+#if CFG_TUD_HID
 uint8_t const desc_hid_report[] = {
     TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(REPORT_ID_CONSUMER_CONTROL))
 };
@@ -137,6 +150,7 @@ uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance)
     (void)instance;
     return desc_hid_report;
 }
+#endif
 
 uint8_t const desc_configuration[] = {
     // Config number, interface count, string index, total length, attribute, power in mA
@@ -145,8 +159,9 @@ uint8_t const desc_configuration[] = {
     // Interface number, string index, EP Out & EP In address, EP size
     TUD_VENDOR_DESCRIPTOR(ITF_NUM_VENDOR, STR_INDEX_VENDOR, EPNUM_VENDOR, 0x80 | EPNUM_VENDOR, CFG_TUD_VENDOR_EPSIZE),
 #endif
-    // Interface number, string index, protocol, report descriptor length, EP In address, EP size, interval
+#if CFG_TUD_HID
     TUD_HID_DESCRIPTOR(ITF_NUM_HID, STR_INDEX_HID, HID_ITF_PROTOCOL_NONE, sizeof(desc_hid_report), EPNUM_HID, CFG_TUD_HID_EP_BUFSIZE, 5),
+#endif
 #if ENABLE_USB_DEBUG_CDC
     // Interface number, string index, EP notification address and size, EP data out, EP data in, EP size
     TUD_CDC_DESCRIPTOR(ITF_NUM_CDC, STR_INDEX_CDC, EPNUM_CDC_NOTIF, 8, EPNUM_CDC_OUT, EPNUM_CDC_IN, 64),
@@ -177,25 +192,17 @@ char const *string_desc_arr [] = {
 #else
     CONFIG_UAC_TUSB_PRODUCT,            // 2: Product
 #endif
-    CONFIG_UAC_TUSB_SERIAL_NUM,         // 3: Serials, should use chip ID
+    [STR_INDEX_SERIAL] = CONFIG_UAC_TUSB_SERIAL_NUM,
 #if ENABLE_USB_DISPLAY
-    USB_DISPLAY_VENDOR_STR,             // 4: USB display vendor Interface
-    "media keys",                       // 5: HID consumer controls
+    [STR_INDEX_VENDOR] = USB_DISPLAY_VENDOR_STR,
+#endif
+#if CFG_TUD_HID
+    [STR_INDEX_HID] = "media keys",
+#endif
 #if ENABLE_USB_DEBUG_CDC
-    "Muse Radio Debug",                 // 6: CDC debug console
-    "Muse Radio",                       // 7: UAC control Interface
-#else
-    "Muse Radio",                       // 6: UAC control Interface
+    [STR_INDEX_CDC] = "Muse Radio Debug",
 #endif
-#else
-    "media keys",                   // 4: HID consumer controls
-#if ENABLE_USB_DEBUG_CDC
-    "Muse Radio Debug",             // 5: CDC debug console
-    "Muse Radio",                   // 6: UAC control Interface
-#else
-    "Muse Radio",                   // 5: UAC control Interface
-#endif
-#endif
+    [STR_INDEX_AUDIO] = "Muse Radio",
 #if SPEAK_CHANNEL_NUM
     "Muse Radio",                  // Speaker streaming interface
 #endif
@@ -204,6 +211,7 @@ char const *string_desc_arr [] = {
 #endif
 };
 
+#if CFG_TUD_HID
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id,
                                hid_report_type_t report_type, uint8_t* buffer,
                                uint16_t reqlen)
@@ -226,6 +234,7 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
     (void)buffer;
     (void)bufsize;
 }
+#endif
 
 static uint16_t _desc_str[32];
 
