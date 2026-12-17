@@ -3,6 +3,7 @@
 #include "MuseSystemWeb.h"
 #if ENABLE_MUSE_LMS
 #include "muse_lms.h"
+#include "LmsBrowserService.h"
 #include "esp_heap_caps.h"
 #endif
 
@@ -164,6 +165,9 @@ void playerStatus(cJSON* obj) {
   cJSON_AddStringToObject(obj, "name", cfg.name);
   cJSON_AddStringToObject(obj, "server", cfg.server);
   cJSON_AddBoolToObject(obj, "connected", muse_lms_connected());
+  cJSON_AddBoolToObject(obj, "browser_available", lmsBrowserAvailable());
+  cJSON_AddBoolToObject(obj, "page", lmsPageVisible());
+  cJSON_AddBoolToObject(obj, "browsing", lmsBrowserIsOpen());
   cJSON_AddBoolToObject(obj, "paused", muse_lms_paused());
   cJSON_AddNumberToObject(obj, "underruns", muse_lms_underruns());
   cJSON_AddNumberToObject(obj, "mic_blocks", usbMicSignalBlocks());

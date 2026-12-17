@@ -117,7 +117,7 @@
       "label": "Muse Radio S3 - Squeezelite Edition beta",
       "family": "muse-s3",
       "build_profile": "muse_radio_squeezelite",
-      "ui_version": "2.0-squeezelite-beta19",
+      "ui_version": "2.0-squeezelite-beta21",
       "released_layout": false,
       "hardware": {
         "codec": "ES8388",

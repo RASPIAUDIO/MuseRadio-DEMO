@@ -205,12 +205,21 @@ def reference_peaks(path, frequency):
     return np.max(np.abs(ref[frequency*3//2:frequency*5//2]),axis=0)
 
 
-def verify(path, targets, frequency, depth, exercise, seconds, peaks):
+def verify(path, targets, frequency, depth, exercise, seconds, peaks, codec):
     with wave.open(str(path),'rb') as f:
         print(f.getparams())
         nch,bits,rate=f.getnchannels(),f.getsampwidth(),f.getframerate()
         assert nch==2 and bits==4 and rate==frequency
         buf=np.frombuffer(f.readframes(f.getnframes()),dtype='<i'+str(bits)).reshape((-1,2))
+    if codec in ('pcm', 'wav', 'aiff') and not exercise:
+        # The uncompressed fixture starts with a single zero frame. An EOF
+        # at a split frame can still pass both FFT and signal-count checks.
+        active = np.flatnonzero(np.any(np.abs(buf.astype(np.int64)) > 8, axis=1))
+        assert active.size, 'no PCM output'
+        frames = int(active[-1] - active[0]) + 2
+        print('PCM frames including initial zero', frames, 'expected', seconds * frequency)
+        assert frames == seconds * frequency, ('wrong PCM duration', frames, seconds * frequency)
+        assert np.diff(active).max() <= 2, 'unexpected silence in PCM output'
     for ch,hz in enumerate(targets):
         v=buf[:,ch].astype(float)
         idx=np.flatnonzero(abs(v)>8)
@@ -241,6 +250,8 @@ def main():
     parser.add_argument('--exercise',action='store_true')
     parser.add_argument('--mp3-vbr',action='store_true',help='Use variable bitrate instead of 192 kb/s CBR')
     parser.add_argument('--seconds',type=int,default=5,choices=range(5,31),metavar='5..30')
+    parser.add_argument('--output-dir', type=Path, default=ROOT/'build/bench',
+                        help='Directory for emulator images and I2S captures')
     args=parser.parse_args()
     if args.codec in ('mp3','aac','m4a','opus','ogg') and (args.depth != 16 or args.rate > 48000):
         parser.error('test compressed lossy sources at 16 bit and up to 48 kHz')
@@ -249,7 +260,7 @@ def main():
     if args.codec == 'opus' and args.rate != 48000:
         parser.error('Opus output is 48 kHz, use --rate 48000')
     lab=args.lab
-    out=ROOT/'build/bench'/f'muse-edition-{args.codec}-{args.rate}-{args.depth}'
+    out=args.output_dir/f'muse-edition-{args.codec}-{args.rate}-{args.depth}'
     if args.mp3_vbr:
         out = out.with_name(out.name + '-vbr')
     if args.seconds != 5:
@@ -308,5 +319,5 @@ def main():
                 except subprocess.TimeoutExpired:
                     monitor.terminate()
                     monitor.wait(timeout=3)
-    verify(target,targets,args.rate,args.depth,args.exercise,args.seconds,peaks)
+    verify(target,targets,args.rate,args.depth,args.exercise,args.seconds,peaks,args.codec)
 if __name__=='__main__':main()

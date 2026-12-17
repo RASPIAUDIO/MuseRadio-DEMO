@@ -1,0 +1,16 @@
+# Muse Radio LMS list test
+
+Run from the repository root in WSL with g++ installed. This uses the portable browser and drawing code from the firmware, Font 2 from TFT_eSPI, and a synthetic artist list. It compares all 320 × 240 pixels on each step. The PPM files contain only the menu area below the status icons. This test covers list navigation, scrolling, text fitting and changes in selection. It does not simulate SPI timing or the physical panel.
+
+```sh
+d="$PWD/targets/muse-radio"
+r="$d/RadioV01"
+t="$PWD/tools/lms-view-sim"
+mkdir -p build/bench/lms-view
+cd build/bench/lms-view
+g++ -std=c++17 -I"$t" -I"$r" -I"$d/libraries/TFT_eSPI/Fonts" -I"$d/libraries/ArduinoJson/src" \
+  "$t/check.cpp" "$r/LmsBrowser.cpp" "$r/LmsBrowserDraw.cpp" -o check-screen
+./check-screen
+```
+
+For the firmware test with GPIO, ADC and a private network, see ../bench-muse-browser.py.

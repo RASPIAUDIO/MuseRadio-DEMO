@@ -34,8 +34,29 @@ Extract the kit. From its folder run `python -m http.server 8767 --bind 127.0.0.
 | Stop LMS or lose the server | Return to the previous local source and reconnect in the background |
 | Start AirPlay or Sendspin during LMS | AirPlay has first priority, followed by Sendspin and LMS. The previous network stream is discarded |
 | Press CHECK during network playback | Leave the network stream and restore local playback |
-| Press CHECK locally | Switch between station playback and USB, including USB standby |
-| Press 1, 2 or 3 | Recall the corresponding preset outside the setup portal |
+| Press CHECK locally | Radio → USB → Squeezelite → Radio. Without a connected LMS the cycle is simply Radio ↔ USB. |
+| Press 1, 2 or 3 | Recall the corresponding preset outside setup and the LMS browser |
+
+## Beta 21 · Browse LMS on the radio
+
+Connect the Muse to Wi-Fi and select it in LMS. On the radio, tap **CHECK** until **Squeezelite** appears. This page is offered when the player is connected to LMS and knows its HTTP endpoint. Turning the station knob also opens the menu during LMS playback.
+
+| Control | While browsing |
+| --- | --- |
+| Turn the station knob | Scroll through items |
+| Press the station knob | Open a folder, play a track or choose **Play all** |
+| 1 | Go to the menu root |
+| 2 | Return to Now Playing |
+| 3 | Go back one level |
+| CHECK | Exit the selected Squeezelite page and return to radio |
+
+![Simulated home menu and artist list](docs/muse-edition/browser-beta21.png)
+
+*Simulated menu area with sample artists. The radio keeps the Wi-Fi and battery icons above this area.*
+
+The root contains Now Playing, Favorites, Radio, Artists, Albums and Playlists. In Now Playing, press the station knob to pause or resume an active LMS stream. After 30 seconds without input the menu closes. If the player disconnects from LMS, the menu closes and the station controls return to local use. An incoming LMS stream can still interrupt a local source without visiting this page.
+
+Adapted from [maito78’s Muse Radio LMS browser](https://github.com/maito78/MuseRadio-DEMO/commit/9a1af6b9ed847c6e911a90ed63d77d04bdb42219).
 
 ## Volume on the Squeezelite Edition
 
@@ -78,9 +99,11 @@ The cover and source icon share the right column. The title scrolls within the l
 4. Choose the FIP preset. Wait for network time and the station feed. Check the title, artist, image and LIVE label. Press the check button to return to USB.
 5. For repeatability the serial console accepts `volume +`, `volume -`, `volume mute`, `preset 1` through `preset 3` and `source toggle`. Close the configurator before using the same port for console commands. These commands exercise the input handlers and do not test physical contacts.
 
-## Native LMS playback in beta 19
+## Native LMS playback in beta 20
 
-The [MP3 report](https://forum.raspiaudio.com/t/muse-radio-squeezelite/1099/63) concerns playback from Lyrion. Beta 18 announced only `ogf,flc,aif,pcm` to the server. Beta 18 needs a separate conversion rule or a preconverted file. The stock Lyrion configuration checked here has no MP3-to-FLAC rule. On beta 19, let the player reconnect so LMS reads the new codec list. In **Settings → Advanced → File Types**, leave MP3 native playback enabled. A synchronized group can still require conversion when another player lacks a codec.
+The [MP3 report](https://forum.raspiaudio.com/t/muse-radio-squeezelite/1099/63) concerns playback from Lyrion. Beta 18 announced only `ogf,flc,aif,pcm` to the server. Beta 18 needs a separate conversion rule or a preconverted file. The stock Lyrion configuration checked here has no MP3-to-FLAC rule. On beta 19 or later, let the player reconnect so LMS reads the new codec list. In **Settings → Advanced → File Types**, leave MP3 native playback enabled. A synchronized group can still require conversion when another player lacks a codec.
+
+Beta 20 fixes early WAV and AIFF endings when a stereo frame spans the input buffer boundary. With Lyrion 9.0.3, both native MP3 variants played directly. The server converted the AAC-in-M4A fixture to FLAC.
 
 Native inputs include **MP3, AAC (ADTS or M4A), Apple Lossless (ALAC), Ogg Vorbis, Ogg Opus, FLAC, Ogg FLAC, WAV, AIFF and raw PCM**. See [the emulator results](MUSE-RESULTS.md) for tested rates and containers.
 

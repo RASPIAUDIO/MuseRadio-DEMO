@@ -2,6 +2,81 @@
 
 [Setup and rollback](MUSE-SQUEEZELITE.md) · [Linked component sizes](docs/muse-edition/components.csv) · [Hardware samples](docs/muse-edition/measurements.csv)
 
+## Beta 21 · LMS browser and audio regression tests
+
+**Muse Radio S3 · esp-emu · Lyrion Music Server 9.0.3**
+
+Application size 4,145,312 bytes. Space left in the 4 MiB app partition 48,992 bytes.
+
+Application SHA-256 `0b716d753825525bb02a7d3e92647c7264307c7171d9af9c30ef9dca54e95d68`
+
+### Front panel
+
+- The final image passed a simulated front-panel run using an isolated SlimProto and JSON-RPC endpoint. CHECK skipped Squeezelite offline. With a connection, the knob opened the browser, traversed artists, albums and tracks and requested the second song. The first Back press after the playback notice returned to the album list.
+- Disconnecting with a menu open closed it. Key 3 then recalled the local FIP preset. The page became available on reconnection without rebooting.
+- A separate run during integration used a live LMS library with the emulated radio. It exercised the empty Favorites view, Radio, Artists, Albums, Playlists, the second page of albums, MP3 selection, pause, resume, the inactivity timeout and a network interruption. Listing a third-party service does not guarantee playback from it. One Deezer selection did not deliver audio. The local test MP3 played successfully.
+- The host renderer matched a clean redraw in 43 list navigation states. This checks pixel placement and scroll gutters, not physical SPI timing, sound quality or button feel.
+
+- The headless Chrome checks passed for the r35 preset editor, System, saving and reading LMS settings, and the desktop and mobile Advanced layouts with simulated data.
+
+### Playback through LMS
+
+Each source contains 11 seconds of stereo audio with 997 Hz on the left and 1543 Hz on the right. All files reached the stopped state. The PCM comparison counts stereo frames that differ from the decoded reference, including missing frames at the end. A dash means no sample comparison was made.
+
+| Input | Decoder | I²S Hz | Signal (s) | Underruns | Different frames |
+| --- | --- | ---: | ---: | ---: | ---: |
+| WAV 16-bit | PCM | 48000 | 11.000 | 0 | 0 |
+| AIFF 16-bit | PCM | 44100 | 11.000 | 0 | 0 |
+| MP3 CBR 192 kb/s | MP3 | 44100 | 11.000 | 0 | — |
+| MP3 VBR | MP3 | 48000 | 11.000 | 0 | — |
+| AAC ADTS | AAC | 44100 | 11.000 | 0 | — |
+| AAC in M4A | FLAC | 44100 | 11.000 | 0 | — |
+| ALAC 24-bit | ALAC | 96000 | 11.000 | 0 | 0 |
+| Ogg Vorbis | Vorbis | 44100 | 10.996 | 0 | — |
+| Ogg Opus | Opus | 48000 | 11.006 | 0 | — |
+| FLAC 24-bit | FLAC | 96000 | 11.000 | 0 | 0 |
+| Ogg FLAC | FLAC | 48000 | 11.000 | 0 | 0 |
+| AIFF 24-bit | PCM | 96000 | 11.000 | 0 | 0 |
+| WAV 24-bit | PCM | 96000 | 11.000 | 0 | 0 |
+
+LMS sent both MP3 files natively. This server converted AAC in M4A to FLAC. Direct M4A decoding was tested separately. The independent 20-case SlimProto suite also passed, including raw PCM, direct WAV/AIFF, VBR, ALAC up to 96 kHz, Ogg FLAC and transport controls.
+
+Reproduce the firmware tests from the source checkout using `tools/bench-muse-browser.py` and `tools/bench-muse-edition.py` in isolated network namespaces. See `tools/lms-view-sim/README.md` for the rendering checks. Physical radio, USB audio, IR remote and third-party online playback remain bench checks.
+
+## Beta 20 · PCM end of stream
+
+Lyrion Music Server 9.0.3 on Windows served 11-second stereo files to the actual Muse Radio S3 application running in esp-emu. Durations below measure the signal on digital I²S, rounded to milliseconds. The left and right tones were 997 and 1543 Hz throughout the test set. No physical listening test or hardware flash was performed.
+
+| Source | LMS stream | I²S (Hz) | Signal (s) | Reported underruns |
+| --- | --- | ---: | ---: | ---: |
+| WAV 16-bit | PCM | 48000 | 11.000 | 0 |
+| AIFF 16-bit | PCM | 44100 | 11.000 | 0 |
+| MP3 CBR 192 kb/s | MP3 | 44100 | 11.000 | 0 |
+| MP3 VBR | MP3 | 48000 | 11.000 | 0 |
+| AAC ADTS | AAC | 44100 | 11.000 | 0 |
+| AAC M4A | FLAC (LMS conversion) | 44100 | 11.000 | 0 |
+| ALAC 24-bit | ALAC | 96000 | 11.000 | 0 |
+| Ogg Vorbis | Vorbis | 44100 | 10.996 | 0 |
+| Ogg Opus | Opus | 48000 | 11.006 | 0 |
+| FLAC 24-bit | FLAC | 96000 | 11.000 | 0 |
+| Ogg FLAC 24-bit | Ogg FLAC | 48000 | 11.000 | 0 |
+| WAV 24-bit | PCM | 96000 | 11.000 | 0 |
+| AIFF 24-bit | PCM | 96000 | 11.000 | 0 |
+
+The published Beta 19 binary reproduced both short endings with the same LMS server. WAV stopped at 10.239 s and AIFF at 8.916 s. Their 102-byte and 78-byte headers both left two bytes of a four-byte frame at the 384 KiB ring boundary. After the HTTP connection closed, the old decoder checked only the contiguous part of the buffer. Beta 20 checks the total unread data and rebuilds the split frame before draining the rest.
+
+For both 16-bit tracks, all 528,000 WAV frames and 485,100 AIFF frames matched the source on both channels. A clean emulator restart with reversed playback order gave the same result. Both 24-bit files at 96 kHz matched all 1,056,000 frames per file. The FLAC, ALAC and Ogg FLAC outputs also matched their decoded sources frame for frame. Constant and variable bitrate MP3 played directly. LMS transcoded AAC in M4A to FLAC in this setup.
+
+All 20 direct SlimProto tests listed in the Beta 19 section passed again with Beta 20. The previous five-second PCM test could pass a truncated signal. The new duration check rejects the old WAV and AIFF captures and requires the complete frame count on the new ones. To repeat the focused tests in the WSL emulator lab, run
+
+```sh
+PY=/mnt/d/muse-s3-emulation/net-venv/bin/python
+unshare -Urn "$PY" tools/bench-muse-edition.py --codec wav --rate 48000 --seconds 11
+unshare -Urn "$PY" tools/bench-muse-edition.py --codec aiff --rate 44100 --seconds 11
+```
+
+Application SHA-256 `b5a6e26a5517ad886c4c8238b3048de27be65d37c130d243a1f02fdf1e22d86c`, 4,125,456 bytes in app0, 68,848 bytes free.
+
 ## Lyrion 9.0.3 integration test
 
 A real Lyrion Music Server sent 11-second stereo files to the Beta 19 application in the ESP32-S3 emulator. Each signal had 997 Hz on the left and 1543 Hz on the right. We checked the format requested by LMS and measured both channels on the emulated digital output. No physical Beta 19 playback has been verified.

@@ -11,17 +11,16 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 *Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-**Beta 19** · [Install in Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Compare editions](#lms-is-optional) · [Get the USB update kit](edition/releases/beta19/Muse-Radio-Squeezelite-beta19.zip) · [Install](#install-beta-19) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Test results](edition/MUSE-RESULTS.md)
+**Beta 21** · [Install in Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Compare editions](#lms-is-optional) · [Get the USB update kit](edition/releases/beta21/Muse-Radio-Squeezelite-beta21.zip) · [Install](#install-beta-21) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
 
 > **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The downloadable application-only kit requires the r35 partition layout.
 
-### What changed in Beta 19
+### What changed in Beta 21
 
-MP3 files can play directly from Lyrion Music Server (LMS). Beta 18 did not announce an MP3 decoder to LMS, so a library without a conversion rule could fail to start a track. The standalone radio presets already supported MP3.
+- **Browse LMS from the front panel.** Pick an album, playlist, favorite or radio service with the [station dial and buttons](#browse-lms-on-the-radio). Thanks to [maito78 for the original browser](https://github.com/maito78/MuseRadio-DEMO/commit/9a1af6b9ed847c6e911a90ed63d77d04bdb42219).
+- **WAV and AIFF play through to the end.** This release includes the Beta 20 fix for incomplete stereo frames at a buffer boundary. Native MP3 playback is still available.
 
-**Test status.** Lyrion 9.0.3 sent both constant and variable bitrate MP3s to the emulated player without conversion. We reproduced the original issue on a physical Muse running Beta 18. Hardware testing of Beta 19 is pending.
-
-**Known limitations.** WAV and AIFF ended early in two emulator runs. LMS converted AAC in M4A to FLAC in our setup. [See the measured results](edition/MUSE-RESULTS.md#lyrion-903-integration-test) or [download the previous release](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/v2.0-squeezelite-beta18).
+**Test status** · All 13 playback cases passed with Lyrion 9.0.3 and an emulated Muse. WAV and AIFF matched the reference through the final frame at both 16 and 24 bits. LMS converted AAC in M4A to FLAC in our setup. Physical testing is still pending. [See the results](edition/MUSE-RESULTS.md).
 
 ## Why a Squeezelite Edition?
 
@@ -36,7 +35,7 @@ Internet radio, USB audio and AirPlay work without a home server. Add Lyrion Mus
 | On Muse Radio S3 | Standard Squeezelite | Radio Squeezelite Edition |
 | --- | --- | --- |
 | Listen without LMS | ✓ AirPlay 1 | ✓ Internet radio, USB audio and AirPlay 1 or 2 |
-| LMS library and multiroom | ✓ | ✓ Background discovery over Wi-Fi |
+| LMS library and multiroom | ✓ | ✓ Wi-Fi discovery and library browsing on the radio |
 | Internet radio | Via LMS | ✓ Direct MP3 and AAC streams, 99 presets and 3 quick buttons |
 | Sendspin | — | ✓ Music Assistant |
 | Audio outputs | ✓ Speakers and headphone jack | ✓ Speakers and headphone jack |
@@ -78,11 +77,32 @@ If two network sources compete, **AirPlay** has first priority, followed by **Se
 | --- | --- |
 | **Volume** · upper dial | Turn for level, press to mute or unmute. Hold for about 1.2 seconds and release to view audio diagnostics. Repeat to close. |
 | **Stations** · lower dial | Turn to browse saved stations and press to play the highlighted one. |
-| **1 · 2 · 3** | Jump to a station, even during USB playback. The defaults are RFI, France Culture and FIP. You can replace all three. |
-| **CHECK** · short press | Switch between the last station and USB, including USB standby. During a network stream, return to the local source. |
+| **1 · 2 · 3** | Outside the LMS menu, jump to a station even during USB playback. The defaults are RFI, France Culture and FIP. You can replace all three. |
+| **CHECK** · short press | Cycle through Radio → USB → Squeezelite → Radio. Squeezelite appears only while LMS is connected. During an incoming network stream, return to the local source. |
 | **CHECK** · hold 5 seconds | Open the Wi-Fi setup portal. Press again to leave setup. |
 
-## Install Beta 19
+## Browse LMS on the radio
+
+**Enter** · [Connect to LMS](#connect-lyrion-music-server). From Internet radio, tap **✓ CHECK** twice, first for USB and then for **Squeezelite**. From USB, tap it once. Turn the **lower dial** to open the menu. If LMS is already playing, just turn the lower dial.
+
+![Simulated home menu with Artists selected and a scrolling artist list](edition/docs/muse-edition/browser-beta21.png)
+
+*Simulated menu area. The home screen is on the left and a sample artist list is on the right.*
+
+| While the menu is open | What happens |
+| --- | --- |
+| Turn the lower dial | Move the highlight |
+| Press the lower dial | Open a folder, play a track or select **Play all** |
+| **1** | Return to the top menu |
+| **2** | Close the menu and show **Now Playing**. Music keeps playing. |
+| **3** | Go back one level |
+| **✓ CHECK** · short press | Leave the selected Squeezelite mode and return to Internet radio |
+
+**Try it** · Choose **Artists**, press the dial, pick an artist, then an album and a track. Press **2** to see the artwork. Press the lower dial to pause or resume. Turn it to browse again.
+
+After 30 seconds without input, the menu closes and playback continues. Outside the menu, **1**, **2** and **3** recall stations. If LMS disconnects, the menu closes and **CHECK** switches only between radio and USB. Hold **CHECK** for five seconds only when you want Wi-Fi setup.
+
+## Install Beta 21
 
 Already running this edition? Skip to [the settings guide](#which-interface-should-i-open).
 
@@ -97,7 +117,7 @@ Compatible Radio Stable and r35 storage keeps its station list. A blank chip or 
 
 ### Use the downloadable kit on r35
 
-1. Confirm the r35 layout and keep a private full-flash backup. Download the [update kit](edition/releases/beta19/Muse-Radio-Squeezelite-beta19.zip), extract it and open a terminal in the folder containing `web`.
+1. Confirm the r35 layout and keep a private full-flash backup. Download the [update kit](edition/releases/beta21/Muse-Radio-Squeezelite-beta21.zip), extract it and open a terminal in the folder containing `web`.
 2. Run the following command and leave the terminal open.
 
    ```sh
@@ -110,7 +130,7 @@ Compatible Radio Stable and r35 storage keeps its station list. A blank chip or 
 
 ![Local installer with the Squeezelite Edition selected and the separate Open settings over USB button](edition/docs/guide/installer.png)
 
-**Keep your presets.** The kit writes the application partition only. Leave flash erase off. To go back, select **Muse Radio S3 - Restore official r35** and repeat the update procedure. Both images leave the settings partition in place. [Verify the SHA-256 checksums](edition/releases/beta19/SHA256SUMS).
+**Keep your presets.** The kit writes the application partition only. Leave flash erase off. To go back, select **Muse Radio S3 - Restore official r35** and repeat the update procedure. Both images leave the settings partition in place. [Verify the SHA-256 checksums](edition/releases/beta21/SHA256SUMS).
 
 ## Which interface should I open?
 
@@ -218,6 +238,6 @@ python firmware.py build muse-radio-s3-squeezelite
 python firmware.py verify muse-radio-s3-squeezelite
 ```
 
-[Application image](edition/releases/beta19/application-d90ced3260de770c.bin) · 4,128,224 bytes · offset `0x400000` on a verified r35 layout.
+[Application image](edition/releases/beta21/application-0b716d753825525b.bin) · 4,145,312 bytes · offset `0x400000` on a verified r35 layout.
 
 [Radio source](edition/targets/muse-radio/) · [Shared S31 player](edition/targets/squeezelite-s31/components/squeezelite/) · [USB transport](edition/common/serial/) · [Technical guide and community contributions](edition/MUSE-SQUEEZELITE.md) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)

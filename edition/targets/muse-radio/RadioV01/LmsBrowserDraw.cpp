@@ -28,7 +28,7 @@ void drawFitted(TFT_eSPI& tft, const char* text, int x, int y, int width)
   if (tft.textWidth(buf, font) > width) {
     const int dots = tft.textWidth("...", font);
     size_t n = strlen(buf);
-    while (n > 0 && tft.textWidth(buf, font) + dots > width) buf[--n] = 0;
+    while (n > 0 && (n + 4 > sizeof buf || tft.textWidth(buf, font) + dots > width)) buf[--n] = 0;
     strcat(buf, "...");
   }
   tft.drawString(buf, x, y, font);
@@ -84,7 +84,9 @@ void drawScrollbar(TFT_eSPI& tft, const BrowserView& v)
   const int span = v.listSize - kBrowserRows > 0 ? v.listSize - kBrowserRows : 1;
   int y = top + titleH + 2 + (track - thumb) * v.listTop / span;
   if (y + thumb > H - 2) y = H - 2 - thumb;
-  tft.fillRect(x, top + titleH, scrollW, H - top - titleH, TFT_BLACK);
+  // Erase the two-pixel gutter as well when leaving a full-width selection.
+  const int left = textRight(v);
+  tft.fillRect(left, top + titleH, W - left, H - top - titleH, TFT_BLACK);
   tft.fillRect(x + 1, top + titleH + 2, scrollW - 2, track, dark);
   tft.fillRect(x + 1, y, scrollW - 2, thumb, grey);
 }

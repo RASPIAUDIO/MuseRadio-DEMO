@@ -55,6 +55,7 @@ class LmsBrowser {
  public:
   ~LmsBrowser();
   void begin(BrowserTransport transport, BrowserProgress progress, void* context, const char* playerId);
+  void resume() { if (message_[0]) setMessage(nullptr, nullptr, 0xFFFF); }
   void home();                     // reset to the Home menu
   BrowserResult key(BrowserKey key);
   void snapshot(BrowserView& out) const;

@@ -1,4 +1,5 @@
 #include "Arduino.h"
+#include <atomic>
 #include <PubSubClient.h>
 #include <Audio.h>
 #include <LittleFS.h>
@@ -48,13 +49,12 @@
 #include "LmsBrowserService.h"
 // The Squeezelite page, third in the CHECK cycle (Radio -> USB -> Squeezelite).
 // It shows the LMS playback screen; the lower knob opens the browser over it.
-static bool lmsPageSelected = false;
+static std::atomic<bool> lmsPageSelected{false};
 #endif
 #include "usb_device_uac.h"
 #include <memory>
 #include <mutex>
 #endif
-#include <atomic>
 #include "esp32s3/rom/tjpgd.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
@@ -113,8 +113,8 @@ PNG png;
 #undef MUSE_FIRMWARE_VERSION
 #undef MUSE_IMPROV_VERSION
 #if ENABLE_MUSE_LMS
-#define MUSE_FIRMWARE_VERSION "Squeeze-beta19"
-#define MUSE_IMPROV_VERSION "2.0-squeezelite-beta19"
+#define MUSE_FIRMWARE_VERSION "Squeeze-beta21"
+#define MUSE_IMPROV_VERSION "2.0-squeezelite-beta21"
 #else
 #undef MUSE_FIRMWARE_VERSION
 #undef MUSE_IMPROV_VERSION
@@ -3372,7 +3372,7 @@ static void servicePlaybackDisplay(bool canDraw)
   if (source == AudioMode::Lms && muse_lms_paused()) data.showPlay = true;
   if (lmsIdle) {
     data.title = "Squeezelite";
-    data.subtitle = muse_lms_connected() ? "Turn the knob to browse" : "Waiting for the music server";
+    data.subtitle = "Turn the knob to browse";
     data.codec = nullptr;
     data.progressKnown = false;
     data.hasCover = false;   // the LMS logo square
@@ -4098,6 +4098,10 @@ static void selectRadioPresetDirect(int presetIndex)
     if (currentMode == AudioMode::AirPlay && !networkAudioAirPlay2Running()) airPlayDisconnect();
     else networkAudioCancelPlayback(currentMode);
   }
+#endif
+#if ENABLE_MUSE_LMS
+  lmsBrowserClose();
+  lmsPageSelected = false;
 #endif
   station = presetIndex;
   selectUsbOrRadio(true);
@@ -5080,6 +5084,9 @@ void setup() {
 
 
 #if ENABLE_MUSE_LMS
+bool lmsPageVisible() {
+  return lmsBrowserAvailable() && (lmsPageSelected || audioModeCurrent() == AudioMode::Lms);
+}
 static bool radioAfterLms = false;
 
 // The LMS page is the browser, or LMS's playback screen while LMS plays.
@@ -5098,7 +5105,7 @@ static bool serviceLmsPageInput()
     lmsBrowserClose();   // another receiver took over
     lmsPageSelected = false;
   }
-  const bool page = lmsPageSelected || lmsBrowserIsOpen() || mode == AudioMode::Lms;
+  const bool page = lmsPageVisible() && !BSettings && !captivePortalApReady;
   if (!page) {
     if (wasPage) {
       // Give the knob back to the station list where it was.
@@ -5126,7 +5133,10 @@ static bool serviceLmsPageInput()
   if (!lmsBrowserIsOpen()) {
     // Turning the knob opens the browser where the listener left off. A click
     // toggles play/pause while LMS plays, otherwise it opens the browser too.
-    if (steps || (click && mode != AudioMode::Lms)) lmsBrowserOpen(false);
+    if (steps || (click && mode != AudioMode::Lms)) {
+      lmsPageSelected = true;
+      lmsBrowserOpen(false);
+    }
     else if (click) lmsBrowserPauseToggle();
     return true;
   }
@@ -5150,6 +5160,14 @@ void loop() {
 #endif
 #endif
 
+#if ENABLE_MUSE_LMS
+  // Check before consuming buttons so presets work on the first offline tap.
+  if (!lmsBrowserAvailable()) {
+    lmsPageSelected = false;
+    radioAfterLms = false;
+    lmsBrowserOffline();
+  }
+#endif
   if (!captivePortalApReady) {
 #if ENABLE_MUSE_LMS
     const int presetFromUsb=serialPreset.exchange(0);
@@ -5176,7 +5194,10 @@ void loop() {
     // underlying source, so do not toggle the local source on the same tap.
     const auto selected = audioModeCurrent();
 #if ENABLE_MUSE_LMS
-    if (lmsPageSelected || lmsBrowserIsOpen() || selected == AudioMode::Lms) {
+    if (selected == AudioMode::Lms && !lmsPageSelected && !lmsBrowserIsOpen()) {
+      // Unsolicited LMS playback still restores the interrupted local source.
+      networkAudioCancelPlayback(selected);
+    } else if (lmsPageSelected || lmsBrowserIsOpen() || selected == AudioMode::Lms) {
       // Squeezelite -> radio. Stopping LMS restores the previous local source
       // first; the radio is selected once LMS has released the speaker.
       lmsPageSelected = false;
@@ -5188,7 +5209,8 @@ void loop() {
         selectUsbOrRadio(true);
       }
       toDisplay = 2;
-    } else if (selected == AudioMode::UsbAudio) {
+    } else if (selected == AudioMode::UsbAudio && lmsBrowserAvailable()) {
+      modSta = false;
       lmsPageSelected = true;   // USB -> Squeezelite page; the knob opens the browser
       displayON();
     } else
@@ -5536,12 +5558,6 @@ void loop() {
     }
   }
   if (emptyPresetAt && millis() - emptyPresetAt >= 1500) emptyPresetAt = 0;
-  servicePlaybackDisplay(!captivePortalApReady && !BSettings && !Bdonate &&
-                         !modSta && !usbDisplayBusy && !emptyPresetAt
-#if ENABLE_MUSE_LMS
-                         && !lmsBrowserIsOpen()
-#endif
-                         );
 #if ENABLE_MUSE_LMS
   if (!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy) {
     static bool browserShown = false;
@@ -5559,6 +5575,12 @@ void loop() {
     browserShown = shown;
   }
 #endif
+  servicePlaybackDisplay(!captivePortalApReady && !BSettings && !Bdonate &&
+                         !modSta && !usbDisplayBusy && !emptyPresetAt
+#if ENABLE_MUSE_LMS
+                         && !lmsBrowserIsOpen()
+#endif
+                         );
   delay(100);
 }
 

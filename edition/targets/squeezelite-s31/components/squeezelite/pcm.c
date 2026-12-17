@@ -198,9 +198,14 @@ static decode_state pcm_decode(void) {
 		}
 	}
 
+	if (decode.new_stream) bytes_per_frame = channels * sample_size;
+
 	LOCK_O_direct;
 
-	bytes = min(_buf_used(streambuf), _buf_cont_read(streambuf));
+	// EOF applies to the whole ring. WAV/AIFF headers can leave a PCM
+	// frame split across the wrap even after the HTTP socket has closed.
+	const unsigned available = _buf_used(streambuf);
+	bytes = min(available, _buf_cont_read(streambuf));
 
 	IF_DIRECT(
 		out = min(_buf_space(outputbuf), _buf_cont_write(outputbuf)) / BYTES_PER_FRAME;
@@ -209,7 +214,7 @@ static decode_state pcm_decode(void) {
 		out = process.max_in_frames;
 	);
 
-	if ((stream.state <= DISCONNECT && bytes < bytes_per_frame) || (limit && audio_left == 0)) {
+	if ((stream.state <= DISCONNECT && available < bytes_per_frame) || (limit && audio_left == 0)) {
 		UNLOCK_O_direct;
 		UNLOCK_S;
 		return DECODE_COMPLETE;
@@ -245,7 +250,6 @@ static decode_state pcm_decode(void) {
 		IF_PROCESS(
 			out = process.max_in_frames;
 		);
-		bytes_per_frame = channels * sample_size;
 	}
 
 	IF_DIRECT(
@@ -260,7 +264,7 @@ static decode_state pcm_decode(void) {
 
 	//  handle frame wrapping round end of streambuf
 	//  - only need if resizing of streambuf does not avoid this, could occur in localfile case
-	if (in == 0 && bytes > 0 && _buf_used(streambuf) >= bytes_per_frame) {
+	if (in == 0 && bytes > 0 && available >= bytes_per_frame) {
 		memcpy(tmp, iptr, bytes);
 		memcpy(tmp + bytes, streambuf->buf, bytes_per_frame - bytes);
 		iptr = tmp;

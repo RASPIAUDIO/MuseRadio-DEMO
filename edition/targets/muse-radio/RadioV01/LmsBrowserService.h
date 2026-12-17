@@ -5,6 +5,9 @@
 
 class TFT_eSPI;
 
+bool lmsBrowserAvailable();
+bool lmsPageVisible();
+void lmsBrowserOffline();
 bool lmsBrowserIsOpen();
 // home: start at the Home menu; otherwise reopen where the listener left off.
 void lmsBrowserOpen(bool home);

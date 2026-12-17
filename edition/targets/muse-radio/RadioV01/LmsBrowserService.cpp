@@ -1,5 +1,6 @@
 #if defined(ENABLE_MUSE_LMS) && ENABLE_MUSE_LMS
 #include <Arduino.h>
+#include <WiFi.h>
 // MuseHTTPClient.h picks Arduino's HTTPClient: cspot's bell ships a header with the same name.
 #include "MuseHTTPClient.h"
 #include <TFT_eSPI.h>
@@ -18,6 +19,7 @@ enum Command : uint8_t { C_KEY, C_HOME, C_RESUME, C_PAUSE };
 struct Message {
   Command command;
   BrowserKey key;
+  uint32_t generation;
 };
 
 constexpr uint32_t kIdleCloseMs = 30000;
@@ -27,6 +29,9 @@ constexpr size_t kMaxReply = 256 * 1024;
 QueueHandle_t queue = nullptr;
 TaskHandle_t task = nullptr;
 LmsBrowser browser;
+std::atomic<uint32_t> generation{0};
+bool started = false;  // loop only
+uint32_t activeGeneration = 0;  // browser task only
 char playerId[18] = "";
 
 std::atomic<bool> browserOpen{false};
@@ -45,7 +50,7 @@ void publish()
   BrowserView view;
   browser.snapshot(view);
   std::lock_guard<std::mutex> lock(viewMutex);
-  published = view;
+  if (activeGeneration == generation.load()) published = view;
 }
 
 void progress(void*) { publish(); }
@@ -53,6 +58,7 @@ void progress(void*) { publish(); }
 // One JSON-RPC POST to the LMS the player is connected to. The reply goes to PSRAM.
 char* transport(const char* body, void*)
 {
+  if (activeGeneration != generation.load()) return nullptr;
   const uint32_t ip = muse_lms_host();
   const uint16_t port = muse_lms_http();
   char addr[INET_ADDRSTRLEN];
@@ -92,11 +98,16 @@ void run(void*)
   Message message;
   for (;;) {
     if (xQueueReceive(queue, &message, portMAX_DELAY) != pdTRUE) continue;
+    if (message.generation != generation.load()) continue;
+    activeGeneration = message.generation;
     switch (message.command) {
       case C_HOME:
         browser.home();
         break;
-      case C_RESUME:   // republish what was shown before
+      case C_RESUME:
+        // The Playing notification timed out on the previous screen. Reopen
+        // the saved selection without consuming the next click.
+        browser.resume();
         break;
       case C_PAUSE: {
         char body[128];
@@ -107,7 +118,9 @@ void run(void*)
       }
       case C_KEY: {
         const BrowserResult result = browser.key(message.key);
-        if (result != BrowserResult::None) pendingResult = (uint8_t)result;
+        std::lock_guard<std::mutex> lock(viewMutex);
+        if (activeGeneration == generation.load() && result != BrowserResult::None)
+          pendingResult = (uint8_t)result;
         break;
       }
     }
@@ -125,6 +138,8 @@ bool ensureTask()
   // HTTP and JSON parsing need a larger stack than the peripheral tasks.
   if (!queue || xTaskCreatePinnedToCore(run, "lms_browser", 8192, nullptr, 1, &task, 0) != pdPASS) {
     printf("LMS browser: task start failed\n");
+    if (queue) vQueueDelete(queue);
+    queue = nullptr;
     task = nullptr;
     return false;
   }
@@ -134,15 +149,30 @@ bool ensureTask()
 void send(Command command, BrowserKey key = BrowserKey::Up)
 {
   if (!ensureTask()) return;
-  Message message{command, key};
+  Message message{command, key, generation.load()};
   xQueueSend(queue, &message, 0);
 }
 }  // namespace
+
+bool lmsBrowserAvailable()
+{
+  return muse_lms_connected() && muse_lms_host() && muse_lms_http() && WiFi.status() == WL_CONNECTED;
+}
+
+void lmsBrowserOffline()
+{
+  if (!started) return;
+  lmsBrowserClose();
+  started = false;
+  // Drop cached lists and deferred commands when a different server may follow.
+  send(C_HOME);
+}
 
 bool lmsBrowserIsOpen() { return browserOpen.load(); }
 
 void lmsBrowserOpen(bool home)
 {
+  if (!lmsBrowserAvailable() || !ensureTask()) return;
   lastInputMs = millis();
   displayON();
   const bool wasOpen = browserOpen.exchange(true);
@@ -151,14 +181,21 @@ void lmsBrowserOpen(bool home)
     printf("LMS browser opened\n");
   }
   // The model belongs to the browser task: even a reopen only queues work.
-  static bool started = false;
   send(home || !started ? C_HOME : C_RESUME);
   started = true;
 }
 
 void lmsBrowserClose()
 {
-  if (browserOpen.exchange(false)) printf("LMS browser closed\n");
+  if (!browserOpen.exchange(false)) return;
+  {
+    std::lock_guard<std::mutex> lock(viewMutex);
+    ++generation;
+    pendingResult = (uint8_t)BrowserResult::None;
+    published = BrowserView{};
+  }
+  xQueueReset(queue);
+  printf("LMS browser closed\n");
   closeAtMs = 0;
 }
 
@@ -208,6 +245,8 @@ bool lmsBrowserService(TFT_eSPI& tft)
   const bool full = repaint.exchange(false) || !shownValid;
   if (full || view.serial != shown.serial) {
     drawBrowserView(tft, view, full ? nullptr : &shown);
+    printf("LMS view rows=%d selected=%d total=%d message=%d\n",
+           view.rows, view.selected, view.listSize, view.message[0] != 0);
     shown = view;
     shownValid = true;
   }
