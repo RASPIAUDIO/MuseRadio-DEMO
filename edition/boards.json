@@ -1,0 +1,145 @@
+{
+  "families": {
+    "wrover": {
+      "source": "squeezelite-legacy",
+      "toolchain": "legacy",
+      "target": "esp32",
+      "chip_family": "ESP32",
+      "chip_id": 0,
+      "flash_size": 4194304,
+      "partition_csv": "partitions.csv",
+      "partition_binary": "partition_table/partition-table.bin",
+      "application": "squeezelite.bin",
+      "application_slot": "ota_0",
+      "serial_profile": "esp32-wrover",
+      "serial_page": "/",
+      "improv_wait_seconds": 25,
+      "released_layout": true,
+      "layout": {"nvs": [36864, 16384], "otadata": [53248, 8192], "phy_init": [61440, 4096], "recovery": [65536, 1310720], "ota_0": [1376256, 2752512], "settings": [4128768, 65536]}
+    },
+    "muse-s3": {
+      "source": "muse-radio",
+      "toolchain": "platformio",
+      "target": "esp32s3",
+      "chip_family": "ESP32-S3",
+      "chip_id": 9,
+      "flash_size": 8388608,
+      "partition_csv": "partitions-network-preview.csv",
+      "partition_binary": "partitions.bin",
+      "application": "firmware.bin",
+      "application_slot": "app0",
+      "serial_profile": "muse-s3",
+      "serial_page": "/system",
+      "improv_wait_seconds": 25,
+      "released_layout": true,
+      "ui_version": "2.0-network-preview-r35",
+      "layout": {"nvs": [36864, 20480], "otadata": [57344, 8192], "spiffs": [3211264, 917504], "coredump": [4128768, 65536], "app0": [4194304, 4194304]}
+    },
+    "s31": {
+      "source": "squeezelite-s31",
+      "toolchain": "s31",
+      "target": "esp32s31",
+      "chip_family": "ESP32-S31",
+      "chip_id": 32,
+      "flash_size": 16777216,
+      "partition_csv": "partitions-s31.csv",
+      "partition_binary": "partition_table/partition-table.bin",
+      "application": "squeezelite.bin",
+      "application_slot": "ota_0",
+      "serial_profile": "mncast-s31",
+      "serial_page": "/",
+      "improv_wait_seconds": 60,
+      "released_layout": true,
+      "layout": {"nvs": [36864, 16384], "otadata": [53248, 8192], "phy_init": [61440, 4096], "recovery": [65536, 4194304], "ota_0": [4259840, 5242880], "ota_1": [9502720, 5242880], "settings": [14745600, 16384]}
+    }
+  },
+  "boards": {
+    "muse-luxe": {
+      "label": "Muse Luxe · ESP32-WROVER",
+      "family": "wrover",
+      "build_profile": "Muse",
+      "audio_depth": 16,
+      "hardware": {
+        "i2s": {"bclk": 5, "lrclk": 25, "data_out": 26, "data_in": 35},
+        "i2c": {"sda": 18, "scl": 23},
+        "amplifier_enable": 21,
+        "jack_detect": 34,
+        "buttons": [32, 19, 12]
+      },
+      "settings": {"target": "muse"}
+    },
+    "muse-proto": {
+      "label": "Muse Proto · ESP32-WROVER",
+      "family": "wrover",
+      "build_profile": "I2S-4MFlash",
+      "audio_depth": 16,
+      "hardware": {"i2s": {"bclk": 5, "lrclk": 25, "data_out": 26}, "mute": 21},
+      "settings": {"dac_config": "model=I2S,bck=5,ws=25,do=26,mute=21:0"}
+    },
+    "mangacast-wrover": {
+      "label": "MangaCast · ESP32-WROVER",
+      "family": "wrover",
+      "build_profile": "I2S-4MFlash",
+      "audio_depth": 16,
+      "hardware": {
+        "i2s": {"bclk": 5, "lrclk": 25, "data_out": 26},
+        "i2c": {"sda": 18, "scl": 23},
+        "mute": 33,
+        "spdif_out": 4,
+        "ir": 21,
+        "encoder": {"a": 32, "b": 19, "switch": 0},
+        "display": {"driver": "SH1106", "width": 128, "height": 64, "address": 60}
+      },
+      "settings": {
+        "dac_config": "model=I2S,bck=5,ws=25,do=26,mute=33:0,sda=18,scl=23",
+        "spdif_config": "bck=5,ws=25,do=4",
+        "i2c_config": "scl=23,sda=18,speed=800000,port=0",
+        "display_config": "I2C,width=128,height=64,address=60,driver=SH1106,HFlip,VFlip",
+        "rotary_config": "A=32,B=19,SW=0,volume,longpress",
+        "set_GPIO": "21=ir"
+      }
+    },
+    "muse-radio-s3": {
+      "label": "Muse Radio · ESP32-S3",
+      "family": "muse-s3",
+      "build_profile": "muse_radio_network_preview",
+      "hardware": {
+        "codec": "ES8388",
+        "i2s": {"bclk": 5, "lrclk": 16, "data_out": 17, "data_in": 4, "mclk": 0},
+        "i2c": {"sda": 18, "scl": 11},
+        "amplifier_enable": 46,
+        "display": {"mosi": 8, "clock": 12, "cs": 40, "dc": 39, "reset": 9, "backlight": 41},
+        "jack_detect": 10,
+        "ir": 47
+      }
+    },
+    "muse-radio-s3-squeezelite": {
+      "label": "Muse Radio S3 - Squeezelite Edition beta",
+      "family": "muse-s3",
+      "build_profile": "muse_radio_squeezelite",
+      "ui_version": "2.0-squeezelite-beta18",
+      "released_layout": false,
+      "hardware": {
+        "codec": "ES8388",
+        "i2s": {"bclk": 5, "lrclk": 16, "data_out": 17, "data_in": 4, "mclk": 0},
+        "i2c": {"sda": 18, "scl": 11},
+        "amplifier_enable": 46,
+        "display": {"mosi": 8, "clock": 12, "cs": 40, "dc": 39, "reset": 9, "backlight": 41},
+        "jack_detect": 10,
+        "ir": 47
+      }
+    },
+    "mncast-s31": {
+      "label": "MnCast · ESP32-S31",
+      "family": "s31",
+      "build_profile": "sdkconfig.sendspin",
+      "audio_depth": 32,
+      "hardware": {
+        "codec": "ES8311",
+        "i2s": {"bclk": 53, "lrclk": 55, "data_out": 56, "mclk": 52},
+        "i2c": {"sda": 51, "scl": 50},
+        "amplifier_enable": 57
+      }
+    }
+  }
+}

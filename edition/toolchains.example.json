@@ -1,0 +1,16 @@
+{
+  "legacy": {
+    "wsl_distribution": "Ubuntu",
+    "idf": "/absolute/wsl/path/esp-idf-v4.4.8",
+    "python": "/absolute/wsl/path/python-env/bin/python",
+    "tools": ["/absolute/wsl/path/esp-idf-tools"]
+  },
+  "platformio": {
+    "python": "C:/path/to/python.exe"
+  },
+  "s31": {
+    "idf": "C:/Espressif/frameworks/esp-idf-v6.1",
+    "tools": "C:/Espressif",
+    "python": "C:/Espressif/python_env/idf6.1_py3.12_env/Scripts/python.exe"
+  }
+}

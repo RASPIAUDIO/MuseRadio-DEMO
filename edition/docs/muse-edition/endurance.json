@@ -1,0 +1,43 @@
+{
+  "samples": 2878,
+  "seconds": 28802.21,
+  "playback_ms": 28803189,
+  "difference_ms": -978,
+  "resets": 0,
+  "worst_delay_ms": 691,
+  "ram": {
+    "min": 53919,
+    "median": 55095.0,
+    "max": 55131,
+    "median_change": 0.0
+  },
+  "psram": {
+    "min": 3086628,
+    "median": 3104392.0,
+    "max": 3111468,
+    "median_change": -16.0
+  },
+  "cpu0": {
+    "min": 26,
+    "median": 29.0,
+    "max": 33
+  },
+  "cpu1": {
+    "min": 12,
+    "median": 17.0,
+    "max": 32
+  },
+  "rssi": {
+    "min": -38,
+    "median": -35.0,
+    "max": -31
+  },
+  "query_ms": {
+    "min": 15,
+    "median": 156.0,
+    "max": 1485
+  },
+  "underruns": 0,
+  "short_writes": 0,
+  "missed_requests": 3
+}

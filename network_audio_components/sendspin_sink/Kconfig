@@ -1,9 +1,0 @@
-menu "Muse Radio Sendspin integration"
-    config MNCAST_SENDSPIN
-        bool "Build native Sendspin receiver"
-        depends on IDF_TARGET_ESP32S3
-        select WS_TRANSPORT
-        default y
-        help
-            The Muse Radio settings can disable Sendspin without changing firmware.
-endmenu

@@ -1,0 +1,14 @@
+cmake_minimum_required(VERSION 3.16.0)
+if(CMAKE_BINARY_DIR MATCHES "/muse_radio_(network_preview|squeezelite)$")
+  list(APPEND EXTRA_COMPONENT_DIRS
+    "${CMAKE_CURRENT_SOURCE_DIR}/network_audio_components/airplay2"
+    "${CMAKE_CURRENT_SOURCE_DIR}/network_audio_components/muse_noise_c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/network_audio_components/sendspin_lib"
+    "${CMAKE_CURRENT_SOURCE_DIR}/network_audio_components/sendspin_sink")
+  set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.network-preview.defaults")
+endif()
+if(CMAKE_BINARY_DIR MATCHES "/muse_radio_squeezelite$")
+  list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/network_audio_components/muse_lms")
+endif()
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(MuseRadio-DEMO)

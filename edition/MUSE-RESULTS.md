@@ -1,0 +1,151 @@
+# Muse Radio S3 · local qualification
+
+[Setup and rollback](MUSE-SQUEEZELITE.md) · [Linked component sizes](docs/muse-edition/components.csv) · [Hardware samples](docs/muse-edition/measurements.csv)
+
+## Beta 18 · 17 December 2026 · Direct FIP playback
+
+[Bench samples](docs/muse-edition/fip-dma.csv) from the physical Muse Radio S3 on FIP preset 3, 35% volume, AAC at 48 kHz. Beta 17 added I²S transmit queue overflow measurement to the previous radio scheduling. Beta 18 moves the radio decoder from core 0 to core 1, raises its priority from 2 to 6 and caps each web stream read at 2 KiB. No change to the stream format, DMA size or station URL.
+
+| Measured while playing | Beta 17 | Beta 18 |
+| --- | ---: | ---: |
+| Active observation span | 205.6 s | 303.8 s |
+| Write intervals with missed DMA buffers | 18 | 0 |
+| Missed DMA buffers (4 ms per block) | 34 | 0 |
+| Longest interval between writes | 46 ms | 26 ms |
+| Short writes | 0 | 0 |
+
+Counters include the initial fill. Beta 17 missed 21 blocks during startup and 13 later. Several later events clustered about 27 seconds apart as the input ring filled. The corrected run included title changes and an artwork transfer. The two live broadcasts had different input buffer occupancy. This combined test cannot isolate each change or prove long-term acoustic continuity. No microphone recording was made.
+
+The application-only flash was verified on the device. Image size 4,038,592 bytes, SHA-256 `08f65dfcfcf614e149775bd6d5dcdd58239dc09c0c1994c4c3fcbf2fc03e7486`.
+
+## Beta 16 · 17 December 2026 · Larger artwork and a clear pause button
+
+The artwork and source tile grew from 88 × 88 to 120 × 120 pixels. The elapsed time used to erase the top of the pause icon. The timer, transport button and artwork now have separate drawing areas.
+
+| USB audio | LMS playback |
+| --- | --- |
+| ![USB with the full pause icon](docs/muse-edition/usb-beta16.png) | ![LMS with the larger artwork](docs/muse-edition/artwork-beta16.png) |
+
+These are emulator captures, with the device name scrolling on the USB screen. The 35 × 35 pause region is pixel-identical in both captures. The emulator fetched 120 × 120 artwork from the test LMS server. A separate 24-bit FLAC test at 44.1 kHz confirmed 997 Hz on the left and 1543 Hz on the right, with all 256 low-byte values present on each channel.
+
+On the physical Muse Radio, FIP (48 kHz AAC) switched to USB (44.1 kHz PCM) and back at 35% volume. The firmware reported artwork sent to the display on FIP, cleared it on USB and restored it on return, with zero short writes and underruns. Visual confirmation on the physical panel is pending.
+
+The application-only update preserved settings. The 4,036,944-byte image leaves 157,360 bytes in app0. Flash verification passed and the running firmware reported `2.0-squeezelite-beta16`. SHA-256 `829530dcd7e97d773ec148c4bee25277c39b8e7d98c4c07bd1ded476ec1993b3`.
+
+## Beta 15 · 17 December 2026 · USB controls and artwork
+
+The 4,034,144-byte S3 application leaves 160,160 bytes in app0. The bootloader readback matched SHA-256 `47d4215d47d141532f40d93e176174376379e647d63dc482505f0fd7e2635f2f`. The running application reported `2.0-squeezelite-beta15` over the USB serial interface. Only the application partition was updated.
+
+### USB playback, microphone and settings
+
+Windows enumerated a new adaptive speaker, a microphone and the serial interface. The old Windows profile cached the former 1 dB volume range. The new USB revision and serial suffix gave the master control its own endpoint settings, with 0.125 dB resolution. No companion app is installed or needed.
+
+- During simultaneous WASAPI playback and capture, 403,074 speaker frames and 435,360 microphone frames passed through the test callbacks. 327 microphone blocks contained a nonzero signal. No recording was saved. No host audio errors, short writes or USB underruns were observed.
+- Seven checks passed. The PC set 32. The encoder path stepped to 31 and back to 32. Mute and unmute worked from both sides. All four device notifications completed. System, setup and presets were read over the same USB connection. The real computer and radio were used with serial commands exercising the encoder and button handlers. Physical detents and contacts still need a hand check.
+- With LMS playing at 35, Windows moved to 12. LMS stayed at 35. USB resumed at 12 and was set back to 35. Host tests verified all 101 values, including zero. The low-volume sweep on the preceding USB build also verified 0, 1, 2, 3, 5 and 10 on the Windows endpoint.
+- System and Advanced loaded over Wi-Fi in headless Chrome at 390 and 1200 pixels. The Wi-Fi editor stayed restricted to the captive portal and USB.
+
+### Physical Muse test matrix
+
+| Input | Data observed on the radio | Handover |
+| --- | --- | --- |
+| AirPlay 1 | PCM 44.1 kHz, Muse Air, Radio Test, PNG | USB resumed with the correct device name |
+| AirPlay 2 | PCM 44.1 kHz, Muse Air, Radio Test, PNG | USB resumed |
+| Sendspin | PCM 48 kHz, Muse Spin, Radio Test, artwork and metadata roles on a local test server | USB resumed |
+| LMS | FLAC 44.1 kHz, Stereo check, RaspiAudio Lab, LMS JPEG | USB resumed after the 12-second file |
+| FIP preset 3 | AAC 48 kHz, Seratina, artist list and Radio France image | CHECK command returned to USB |
+
+Each row produced a nonempty title, an artist, decoded pixels and a completed TFT push call. The USB return cleared both picture flags. This verifies the firmware display path. Panel appearance and listening quality were not assessed by a person during this run. The two AirPlay modes were tested separately with one deliberate restart to switch versions. The initial PNG crash in beta 13 was reproduced twice. Moving the fallback decoder to a dedicated PSRAM stack and keeping PNG out of the ROM JPEG path resolved the reproducer on beta 14 and beta 15.
+
+FIP can take several seconds after first boot to synchronize time and retrieve artwork. Other stations depend on ICY data and supported same-origin logos. USB audio exposes signal information only. Spotify playback and artwork remain unverified. These short tests do not certify multiroom clock accuracy or long-term stability. AirPlay 2, Sendspin and automatic LMS discovery were restored after testing.
+
+## Beta 10 · 17 December 2026 · Volume
+
+The 3,930,992-byte image leaves 263,312 bytes in app0. Flash readback and the running USB identity both passed. SHA-256 `cda62c6ecf739289c0e098d75b7d9a3592221becccef7a982a56f8b84a3f55fa`.
+
+| Check | Result |
+|---|---|
+| Identical FLAC 24/48 input at LMS 50 in esp-emu | I²S peak/input peak was 0.05859375 on beta 9 and 1.0 on beta 10, both channels. The ES8388 now handles the common volume. |
+| FLAC 24/96 in esp-emu | Both peaks at 1.0, all 256 lower-byte values present, pause, mute, disconnect and source restore passed |
+| Physical Muse, USB 44.1 kHz at 90 | AirPlay 2, Sendspin and LMS each returned to USB at 90. No additional buffer alerts or short writes observed. |
+| Controller comparison | AirPlay 2, Sendspin and LMS each reported an output setting of 33 for the same requested level. Restored Sendspin to 100 and LMS to 50. |
+| Real Lyrion, FLAC 24/48 | Idle volume commands left USB unchanged. A request for 100 started at 90. Tested mute and restore, 1, 12, 25, 33, 40, 42, 44, 47 and 50. |
+| Host tests | All 100 mixer levels, stereo balance, 10,201 handover combinations, EQ, loudness, mic conversion and nested source transitions passed. |
+| Status | System page and level accessible via Wi-Fi and USB. Advanced page is Wi-Fi only. |
+
+These measurements cover digital signals and firmware commands to the codec. They do not measure analog output or perceived loudness. The endurance results below apply to beta 9.
+
+## Beta 9 · 16–17 December 2026
+
+| Application | Bytes | Free in the 4 MiB slot | LMS |
+|---|---:|---:|---|
+| Published r35 | 3,690,800 | 503,504 | No |
+| Squeezelite Edition beta 9 | 3,932,848 | 261,456 | Yes |
+
+The installed application was verified against SHA-256 `b6bb2986efc47022fc04a0d8adc51b041d576ec0424fddf31d77c75aac759b01`. The update used only app0 at `0x400000`. The virtual ROM update also preserved every byte outside the update sectors. Static RAM use from the build report was 118,972 bytes.
+
+A clean build from the source ZIP succeeded in a separate directory. Its 3,934,720-byte application differs by 1,872 bytes from the image tested on the Muse. The generated SDK settings and partition table matched. This confirms buildability. Bit-for-bit reproducibility remains unproven. The installer uses the verified hardware image above and the original r35 application. The r35 and S31 profiles also compiled separately. All six profiles passed chip ID, checksum and layout checks.
+
+### Physical Muse, 24-bit stereo FLAC via LMS
+
+| Rate | Samples | CPU 0 median | CPU 1 median | Minimum free internal RAM | Minimum free PSRAM | LMS underruns / short writes |
+|---|---:|---:|---:|---:|---:|---:|
+| 44.1 kHz | 14 | 21.5% | 20.5% | 54,791 B | 3,070,040 B | 0 / 0 |
+| 48 kHz | 14 | 38% | 27% | 54,947 B | 3,061,808 B | 0 / 0 |
+| 96 kHz | 14 | 41% | 27% | 54,319 B | 3,052,140 B | 0 / 0 |
+
+15-second test files with 997 Hz on the left and 1,543 Hz on the right. Samples exclude the first second and final half-second. Load is estimated by counting non-idle ticks per core. The first run included pause, stationary elapsed time and resume. Each run ended on the local source and microphone blocks kept advancing. These results cover the player and digital output counters.
+
+### Source changes and USB
+
+| Check | Observation |
+|---|---|
+| USB → LMS → USB | PC playback recovered, LMS stopped |
+| USB → LMS → Sendspin → USB | Paired test server, timed stereo FLAC 24/48, clock locked, LMS stopped |
+| USB → LMS → AirPlay 2 → USB | 815 packets decoded, 614 playback blocks, no reported drops, underruns or late packets |
+| Simultaneous native USB | Speaker at 44.1 kHz, host mic input at 48 kHz, active mic blocks and serial System, Wi-Fi and preset requests. No WASAPI errors during the run. No microphone recording saved |
+| Reconnect stress | 40 settings opens and five Improv device-info reads passed on the physical port. Chrome replayed real serial replies through two reconnects |
+| Wi-Fi web interface | System and Advanced opened in headless Chrome. Wi-Fi setup restricted to USB or the captive portal |
+| Isolated firmware emulation | PCM and FLAC 24-bit stereo at 44.1, 48, 88.2 and 96 kHz. Both FFT peaks and 256 distinct low-byte values in the 24-bit signal at each rate. Boot without LMS, pause, disconnect, reconnect and NVS readback passed |
+
+The USB speaker counter increased once per Windows stream closure, twice in total across the beta 9 tests. It was stable during the measured playback intervals. Short mic reads were logged around transitions. No claim is made about glitch-free analog audio or microphone continuity through all transitions.
+
+### Endurance
+
+The eight-hour test started at 23:54 CET on 16 December, using a local stereo 24-bit / 48 kHz FLAC streamed by Lyrion over Wi-Fi. Two low-amplitude tones keep the speakers quiet. This exercises the decoder, output, network session and metadata polling at a low compressed data rate. It does not saturate the network or measure acoustic output. Telemetry is sampled every 10 seconds, with no microphone recording.
+
+**8 h 00 min 02 s completed.** The player resumed 48 kHz AAC radio automatically after the host stopped the test track. The web and USB interfaces both responded afterwards. The player was set back to LMS auto-discovery for the next boot.
+
+| Metric | Observation |
+|---|---|
+| Playback | No resets, LMS underruns or short output writes recorded |
+| CPU 0 / CPU 1 | Median 29% / 17%, maximum 33% / 32% |
+| Internal RAM | Median 55,095 B free, minimum 53,919 B, unchanged median between the reference and final windows |
+| PSRAM | Median 3,104,392 B free, minimum 3,086,628 B, median change −16 B |
+| HTTP diagnostics | 2,878 valid replies from 2,881 attempts. Median response 156 ms |
+| Timing | Player elapsed counter advanced 28,803.189 s in 28,802.21 s of wall time, about 34 ppm ahead |
+
+The strict monitor flagged three HTTP timeouts for review and exited with a nonzero status after the full duration. At 1:36:40 one sample was missed. Playback advanced 19.962 s across a 19.977 s gap. At 7:18:42 two adjacent requests timed out. Playback advanced 29.931 s across 29.961 s. On both sides of each gap, the device uptime advanced and both error counters remained at zero. There was no progressive memory loss visible in the samples. A telemetry-only test cannot exclude every audible glitch.
+
+[All samples including timeouts](docs/muse-edition/endurance.csv) · [Monitor summary](docs/muse-edition/endurance.json)
+
+The internal and external memory changes compare the median over minutes 5–15 with the final ten minutes. CPU and memory describe this particular stream and the enabled network services.
+
+## Scope
+
+One 8 MiB / 8 MiB ESP32-S3 Muse Radio with ES8388, Wi-Fi and USB, Windows, Lyrion Music Server 9.0.3. The pre-test readback of the application matched the published r35 binary. The original 8 MiB backup was verified against the device and is kept out of the web directory and update kit.
+
+The initial 16-bit image fit in 3,929,040 bytes. Its emulator output passed separate left and right frequency checks at 44.1 and 48 kHz. The current build uses Q31 stereo samples, 32-bit I²S slots and a 24-bit converter input. r35 uses the original Muse audio path. The board limits this test to 96 kHz. The [ES8388 data sheet](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1141/ES8388.pdf) specifies a double-speed sampling range up to 100 kHz. No 192 kHz playback or analog dynamic range is claimed.
+
+## Controls and audio
+
+- Host tests ran 100 iterations per source combination, including USB and radio, LMS interruption by AirPlay or Sendspin, local recovery and stale session teardown. These are control tests, separate from the short hardware runs.
+- The ten EQ centers and loudness were checked at 44.1, 48, 88.2 and 96 kHz. The mic adapter preserved a 440 Hz tone across six input rates. Volume checks covered 100 steps, mute, limits and conversion from 31 legacy steps.
+- On the physical board, beta 9 started legacy AirPlay on five consecutive boots. It reported 44.1 kHz PCM and timing lock with zero queue drops during the test, then resumed a 48 kHz AAC station. AirPlay 2 was re-enabled afterwards.
+- The LMS 120 × 120 JPEG and track data reached the display code. A second cover returned as PNG did not decode in that test. Pressing CHECK was exercised via its serial command. Screen appearance, physical button contacts, rotary controls and analog output need a hands-on check.
+- Chrome tested both page sizes and the r35 preset editor. The advanced view is a Muse-specific settings page. Hardware and NVS are read-only diagnostics and the console shows recent status changes. There is no unrestricted NVS editor.
+- Spotify Connect includes the playback state changes from upstream. A listening session with an account and a successful audio-key exchange remain unverified.
+
+## Build choices
+
+The Muse keeps its station decoders, Sendspin's micro-FLAC and LMS libFLAC. Each owns a different streaming or timing interface. Replacing them with one backend would change the standalone radio and interrupt the baseline comparison. The map attributes their sizes separately. The S31 and the three WROVER builds share no new Muse-only runtime code.

@@ -1,0 +1,13 @@
+#pragma once
+#include <stdint.h>
+#if ENABLE_MUSE_LMS
+uint8_t museOutputVolume();
+#endif
+
+void museSystemWebBegin();
+void museSystemWebRegister();
+void museSystemWebPage();
+void serveRadioPresets();
+bool museAllowPresetChange();
+void museSystemWebStop();
+void museSystemWebService();

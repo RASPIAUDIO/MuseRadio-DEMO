@@ -1,0 +1,24 @@
+{
+  "squeezelite-legacy": {
+    "upstream": "https://github.com/sle118/squeezelite-esp32.git",
+    "base_commit": "b2b8840e0556c960846cf0e51ee27fc57653f855",
+    "import": "working-tree snapshot with locally validated changes",
+    "submodules": {
+      "components/esp-dsp": "8b082c1071497d49346ee6ed55351470c1cb4264",
+      "components/telnet/libtelnet": "4218ce9c01f6edb7d219b7a3590d9b3f75e12a74",
+      "components/wifi-manager/UML-State-Machine-in-C": "96264241ad7a247ee143acbf81005ba82802d1fa"
+    }
+  },
+  "squeezelite-s31": {
+    "upstream": "https://github.com/RASPIAUDIO/squeezelite-esp32.git",
+    "base_commit": "8bcff9b99a46448fda27150234b760aec4704803",
+    "import": "working-tree snapshot with locally validated changes",
+    "submodules": {}
+  },
+  "muse-radio": {
+    "upstream": "https://github.com/RASPIAUDIO/MuseRadio-DEMO.git",
+    "base_commit": "60f196d17d4dcee26b8f3cc9f0039e0f26a57563",
+    "import": "working-tree snapshot with locally validated changes",
+    "submodules": {}
+  }
+}

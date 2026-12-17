@@ -1,0 +1,7 @@
+/build/
+/dist/
+/toolchains.local.json
+**/__pycache__/
+**/.pio/
+**/managed_components/
+**/sdkconfig.old

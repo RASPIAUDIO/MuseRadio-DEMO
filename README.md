@@ -1,185 +1,194 @@
-<div align="center">
+# Muse Radio S3 · Squeezelite Edition
 
-# Muse Radio S3
+**We brought our ESP32-S31 Squeezelite player to the Muse Radio S3.** Keep your Lyrion Music Server (LMS) library and multiroom setup, or use the radio on its own. No server is required for Internet radio, USB audio or AirPlay.
 
-**Internet radio, USB audio and wireless playback on one ESP32-S3.**
+Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in LMS. Stop the network stream and the Muse returns to the previous station or USB.
 
-[Install r35](#install-r35) · [Controls](#controls) · [Screen tour](#screen-tour) · [Setup walkthrough](#setup-walkthrough) · [USB configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35-auto) · [Build](#build-from-source) · [Test notes](docs/network-audio-preview.md)
+<p align="center">
+  <img src="edition/docs/guide/palm-fm.png" width="47%" alt="Internet Radio playing Daybreak on Palm FM, with a palm tree logo, live spectrum and LIVE indicator">
+  <img src="edition/docs/guide/night-ferry.png" width="47%" alt="Squeezelite playing Night Ferry by Mira Cove with album art, a spectrum and elapsed time">
+</p>
 
-</div>
+*Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-![Front view of the Muse Radio. The top dial adjusts volume, the bottom dial selects stations, CHECK switches sources and buttons 1 to 3 play saved stations.](docs/guide/front.svg)
+**Beta 18** · [Install in Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=beta18) · [Get the USB update kit](edition/releases/beta18/Muse-Radio-Squeezelite-beta18.zip) · [Install](#install-beta-18) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Test results](edition/MUSE-RESULTS.md)
 
-Play a station with a button, use the [Muse Radio](https://raspiaudio.com/product/muse-radio/) as your computer’s speaker and microphone, or send a track from Music Assistant. **Network preview r35** keeps the USB connection open while a wireless stream plays. When the stream ends, you hear what the computer is playing now. If you were listening to radio, the station reconnects.
+> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The downloadable application-only kit requires the r35 partition layout.
 
-## What's in r35
+## Why a Squeezelite Edition?
 
-| Feature | What you can do |
-| :--- | :--- |
-| **AirPlay 2** | Start playback from a compatible sender. If the stream drops, playback returns to USB or radio after five seconds without new packets or buffered audio. |
-| **Sendspin** | Pair with Music Assistant, play music and check the connection, current track and stream format in **System**. |
-| **Internet radio** | Save up to 99 presets from the local catalog or your own URLs. Buttons **1**, **2** and **3** work even while the PC is playing. |
-| **USB audio** | Use the stereo speaker and microphone at 16-bit / 44.1 kHz while the serial configurator stays available. |
-| **Quiet listening** | Choose from 100 audible levels plus mute. The first 94 levels are spaced by 0.5 dB. The first step is 10.5 dB quieter than before, with the same maximum. |
-| **Sound and display** | Adjust ten EQ bands and loudness at 44.1 or 48 kHz. The TFT shows an eight-band spectrum, track information and artwork when available. |
-| **Diagnostics** | Check the active source, codec, input and output rates, synchronization and buffer events on the local web page. |
+For years, the [Squeezelite-ESP32 community](https://github.com/sle118/squeezelite-esp32) has made it possible to build small network players that fit into an existing Squeezebox system. We wanted to keep that investment in libraries, plugins and multiroom setups while making the first listen as simple as pressing a station button.
 
-## Controls
+This edition brings the **Squeezelite player core we developed for the upcoming [ESP32-S31 project](https://github.com/RASPIAUDIO/squeezelite-esp32)** to the Muse Radio’s **ESP32-S3**. The S31 code handles the LMS connection, stream buffering, decoding and playback timing. The Muse keeps its own r35 front panel, station player, display, USB audio and ES8388 audio hardware.
 
-**Try it first.** With Wi-Fi connected and music playing over USB, tap **3** to hear FIP on a factory setup. Tap **CHECK** (✓) to hear your computer again.
+**LMS is optional.** With Squeezelite enabled, the Muse looks for a server over Wi-Fi in the background. You can listen to a station or use USB while it looks. If you already run LMS, the Muse appears as a player and can join your existing groups.
 
-| On the radio | While listening |
-| :--- | :--- |
-| **Tap CHECK** | Switch between the last station and USB. If the computer is silent, the screen shows *Waiting for USB audio*. |
-| **Tap CHECK during AirPlay or Sendspin** | End the wireless session and return to the previous local source. |
-| **Hold CHECK for 5 seconds** | Open Wi-Fi setup. |
-| **Tap 1, 2 or 3** | Play the matching preset. The factory list starts with RFI, France Culture and FIP. |
-| **Turn the volume knob** | Adjust listening level. The last six steps retain the original 1.5 dB spacing. |
-| **Press the volume knob** | Tap to mute or unmute. Hold for at least 1.2 seconds and release to open or close diagnostics. |
-| **Turn the station knob** | Browse the preset list. Press the same knob to play the highlighted station. |
+## What you can play
 
-A sender can keep a paused session open. Stop playback or tap **CHECK** to switch back. Silent audio still counts as a live stream.
+| Source | How to start | What the Muse displays |
+| --- | --- | --- |
+| **Internet radio** | Choose a preset or save a direct MP3 or AAC stream. Requires Wi-Fi and Internet access. | Station, live title, logo and **LIVE** when available. The built-in FIP preset can also show the current track’s cover. |
+| **USB Audio 2.0** | Select **Muse Radio** as the computer’s audio output. The USB microphone and serial settings remain available. | Device name, PCM rate and stereo activity, or a waiting screen when the PC is idle. |
+| **AirPlay 1 or 2** | Choose the Muse in the sender’s audio output menu. Select the AirPlay version in **Services**. | Title, artist, artwork and time when the sender supplies them. |
+| **Sendspin** | Pair the Muse with Music Assistant, including installations managed through Home Assistant. | Title, artist, cover and elapsed time or **LIVE**. |
+| **Squeezelite / LMS** | Select the Muse in Lyrion Music Server and play your library, a playlist or a plugin stream. | Track, artist, cover and playback position or **LIVE** from LMS. |
 
-## Screen tour
+The display scrolls long titles beside a **120 × 120** cover and an animated spectrum. It accepts JPEG and PNG images within the player’s memory limits. A source icon takes the place of missing artwork. Standard USB audio provides no song title or cover from the PC.
 
-| Internet radio | USB speaker | USB waiting |
-| :--- | :--- | :--- |
-| ![FIP playing with eight spectrum bars](docs/guide/radio.png) | ![USB Audio receiving PCM](docs/guide/usb.png) | ![Waiting for USB audio](docs/guide/waiting.png) |
+### What happens when someone starts streaming?
 
-If you see **Waiting for USB audio**, select Muse Radio as the computer’s audio output and start playback.
+Start a station or play USB audio, then start a track from LMS, Sendspin or AirPlay. The network player takes the speakers. **Stop** the network stream to restore the previous local source and its volume. **Pause** in LMS keeps the player selected. Tap **CHECK** to return locally without reaching for the sender.
 
-| AirPlay 2 | Sendspin track | Sendspin radio |
-| :--- | :--- | :--- |
-| ![AirPlay with track title and fallback logo](docs/guide/airplay.png) | ![Sendspin with example artwork and elapsed time](docs/guide/sendspin.png) | ![Sendspin with LIVE in place of elapsed time](docs/guide/live.png) |
+If two network sources compete, **AirPlay** has first priority, followed by **Sendspin**, then **LMS**. A displaced network track is discarded. The automatic return target is the previous station or USB.
 
-AirPlay 2 appears as **AirPlay**. A source logo takes the place of missing artwork. Sendspin shows elapsed time when available and **LIVE** when the sender supplies no track position.
+## Front panel
 
-![Playback example. USB audio gives way to AirPlay 2 or Sendspin. When the stream ends, the radio switches back to live USB audio.](docs/playback.svg)
+![Muse Radio front view showing the volume and station dials, CHECK button and three preset buttons](edition/docs/guide/front.svg)
+
+| Control | Everyday use |
+| --- | --- |
+| **Volume** · upper dial | Turn for level, press to mute or unmute. Hold for about 1.2 seconds and release to view audio diagnostics. Repeat to close. |
+| **Stations** · lower dial | Turn to browse saved stations and press to play the highlighted one. |
+| **1 · 2 · 3** | Jump to a station, even during USB playback. The defaults are RFI, France Culture and FIP. You can replace all three. |
+| **CHECK** · short press | Switch between the last station and USB, including USB standby. During a network stream, return to the local source. |
+| **CHECK** · hold 5 seconds | Open the Wi-Fi setup portal. Press again to leave setup. |
+
+## Install Beta 18
+
+Already running this edition? Skip to [the settings guide](#which-interface-should-i-open).
+
+### Install directly in Chrome
+
+1. Open [RaspiAudio Apps → Muse Radio S3](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=beta18) in desktop Chrome. Connect a USB data cable.
+2. Hold the BOOT button inside the headphone jack while powering on, then release it. Leave **Erase all** off. Click **Install Beta 18** and choose the ESP32-S3 bootloader port.
+3. Wait for verification. Restart normally, click **Open settings over USB**, then select the running Muse Radio. Its port name can change after the update.
+4. To roll back, use [Return to r35](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35-auto) and click **Install r35**.
+
+Compatible Radio Stable and r35 storage keeps its station list. A blank chip or empty station storage gets factory presets. An unknown layout stops the normal installation. **Erase all permanently deletes presets, Wi-Fi networks, pairings and other settings.**
+
+### Use the downloadable kit on r35
+
+1. Confirm the r35 layout and keep a private full-flash backup. Download the [update kit](edition/releases/beta18/Muse-Radio-Squeezelite-beta18.zip), extract it and open a terminal in the folder containing `web`.
+2. Run the following command and leave the terminal open.
+
+   ```sh
+   python -m http.server 8767 --bind 127.0.0.1 --directory web
+   ```
+
+3. Open the [local USB Configurator](http://127.0.0.1:8767/SerialConfig/) in desktop Chrome. Select **Muse Radio S3 - Squeezelite Edition beta**.
+4. Connect a USB data cable. Hold the BOOT button inside the headphone jack while powering on, then release it. Click **Update firmware**, choose the ESP32-S3 bootloader port and wait for verification.
+5. Restart normally. Click **Open settings over USB** and select the running Muse Radio. The serial port can change after flashing. Close any serial monitor that has the port open.
+
+![Local installer with the Squeezelite Edition selected and the separate Open settings over USB button](edition/docs/guide/installer.png)
+
+**Keep your presets.** The kit writes the application partition only. Leave flash erase off. To go back, select **Muse Radio S3 - Restore official r35** and repeat the update procedure. Both images leave the settings partition in place. [Verify the SHA-256 checksums](edition/releases/beta18/SHA256SUMS).
+
+## Which interface should I open?
+
+| I want to… | Open | Connection |
+| --- | --- | --- |
+| Set up Wi-Fi before the radio is online | **Open settings over USB → Wi-Fi**, or the on-screen QR portal | USB or the Muse setup hotspot |
+| Change presets, services, player settings or sound | **System** in the USB Configurator, or `http://<radio-ip>/system` | USB or Wi-Fi |
+| Inspect the Squeezelite player in detail | **Advanced Squeezelite** or `http://<radio-ip>/advanced` | Wi-Fi |
+| Browse albums, manage queues and group players | The LMS web interface, usually `http://<server-ip>:9000/` | Local network |
+
+**The Muse runs the player. Your computer, NAS or other server runs LMS.** USB can configure the player even before Wi-Fi is ready. LMS streams audio over the network. The **Advanced Squeezelite** shortcut opens the Muse’s Wi-Fi address even when you click it inside USB settings.
+
+*The browser screenshots below use the actual installer and firmware pages with simulated device responses. Replace the example addresses with your own.*
+
+### Connect to Wi-Fi
+
+**From your computer** — Choose **Open settings over USB → Wi-Fi**. Pick a scanned network or enter a hidden SSID, type the password and click **Save network**. Use **Scan again** if needed. The eye button shows or hides your entry. **Quick Wi-Fi setup** offers a shorter Improv Serial path.
 
 <details>
-<summary><strong>More screens · Wi-Fi setup, station selection and audio diagnostics</strong></summary>
+<summary>Show the USB Wi-Fi editor</summary>
 
-| Hold CHECK for 5 s | Turn the station dial | Hold volume for 1.2 s, then release |
-| :--- | :--- | :--- |
-| ![Settings portal with a demonstration QR code](docs/guide/portal.png) | ![Radio select with France Culture highlighted](docs/guide/choose.png) | ![USB audio diagnostics showing PCM at 44.1 kHz](docs/guide/info.png) |
-
-Scan the QR on **your radio**. The example uses a fictional network. In the station list, press the dial to confirm. In diagnostics, hold the volume knob and release to close.
+![USB Wi-Fi tab showing a scanned example network, manual SSID, password visibility and Save network](edition/docs/guide/wifi-setup.png)
 
 </details>
 
-*The 320 × 240 screens are simulations using the [r35 playback renderer](RadioV01/PlaybackDisplay.cpp), [setup and selection routines](RadioV01/RadioV01.ino) and TFT fonts. Track names, artwork and audio levels are examples. The front drawing follows the [Muse Radio controls](https://raspiaudio.com/product/muse-radio/).*
+**From your phone** — Hold **CHECK** for five seconds and scan the QR code on **your Muse**. Join its temporary network. If the portal does not open, visit [192.168.4.1](http://192.168.4.1/) while connected to that network. Save your home network, then reconnect your phone to it.
 
-## Install r35
+<p align="center"><img src="edition/docs/guide/portal.png" width="320" alt="Example setup screen with a fictional MuseRadio-DEMO hotspot and QR code"></p>
 
-**[Open the r35 web installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35-auto)** in desktop Chrome or Edge with a USB data cable. If r35 is already running, skip the flash and go straight to [setup](#setup-walkthrough).
+*Example setup screen from the shared r35 interface. Each radio shows its own network name.*
 
-![Muse Radio installer with one Install r35 button and Erase all unchecked](docs/guide/connect.png)
+### Save a station to a button
 
-1. Leave **Erase all** unchecked. Hold the BOOT button inside the headphone jack while powering on.
-2. Click **Install r35**, select the ESP32-S3 bootloader port and wait for verification. The installer checks the flash layout before writing.
-3. Restart the radio if needed and choose **Open settings over USB**. The serial port can change after reboot.
+1. Open **System → Radio Settings** over USB or Wi-Fi. Click **3** to edit the third button.
+2. Search for **FIP**, optionally filter by **Theme**, then select **FIP Jazz** in the local catalog.
+3. Click **Put selected radio in preset**. Press **3** on the Muse to listen. To restore FIP, repeat with **FIP - Music (FR)**.
 
-**What happens to my stations?** Compatible Radio Stable and Radio & more installations keep their existing station storage and Wi-Fi settings. A blank chip or an empty station partition on a recognized layout gets the factory defaults. If existing data is unrecognized, installation stops before writing.
-
-> [!WARNING]
-> **Erase all** wipes the entire flash, including Wi-Fi networks, custom presets, pairings and local settings. Select it only for a deliberate factory reset. A second confirmation is required.
+For a station outside the catalog, use **Manual radio**. Choose a slot from **1 to 99**, enter a name and a direct stream URL, then click **Save manual radio**. Open **All presets** to review the list. The lower dial reaches slots beyond the three front buttons.
 
 <details>
-<summary><strong>Manual installation · application binary, SHA-256 and partition layout</strong></summary>
+<summary>Show the station search and preset buttons</summary>
 
-
-> [!IMPORTANT]
-> The standalone download below is an **application update** for an 8 MB Muse Radio S3 already using the [network preview partition table](partitions-network-preview.csv). Its app starts at `0x400000`. The older Radio & more layout starts at `0x10000`. **Do not flash this file at the old address or at zero.**
-
-**[Download the r35 application](bin/MuseRadio-S3-r35-app.bin)** · [SHA-256](bin/MuseRadio-S3-r35-SHA256SUMS.txt) · [Installation and layout check](docs/install-r35.md)
-
-For an existing preview radio, the app-only update keeps the stored networks, station list and pairing data. Old volume settings are converted to the same output gain. For a first installation, follow the [build and installation guide](docs/install-r35.md) before changing the partition layout.
+![Radio Settings with button 3 selected and the FIP family of stations listed](edition/docs/guide/presets.png)
 
 </details>
 
-## Setup walkthrough
+### Connect Lyrion Music Server
 
-### 1 · Connect over USB or Wi-Fi
+1. Connect the Muse to the same local network as your LMS server. Open **System → Squeezelite / LMS**.
+2. Check **Enable Squeezelite** and choose a recognizable player name. Leave **Lyrion Music Server** empty for discovery, or type the server hostname or IPv4 address.
+3. Click **Save player settings**, then **Restart radio**. Reopen System and look for **Connected** and **Active server**.
+4. Open the address shown under **Active server** in a browser. In LMS, choose your player and play an album. Stop the track to return to USB or radio.
 
-**USB.** Start the radio normally. In the [configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35-auto), click **Open settings over USB** and select the radio’s serial port. Use **Wi-Fi** for networks and **System** for stations, streaming and sound.
+![USB System tab with Squeezelite enabled, Muse Radio connected to a sample LMS server and the Advanced Squeezelite link](edition/docs/guide/usb-settings.png)
 
-![USB settings toolbar showing the System and Wi-Fi tabs](docs/guide/toolbar.png)
+**Waiting for LMS** is expected if you have no server running. The other sources remain usable. You can disable Squeezelite and restart if you prefer.
 
-**Already on Wi-Fi?** Open `http://<radio-ip>/system` from the same network. Replace `<radio-ip>` with the address your router assigned. This opens the same System settings. To change networks, use USB or the setup portal.
+### Open Advanced Squeezelite over Wi-Fi
 
-### 2 · Save a network
+On a computer or phone on the same network, open the Muse’s IP address in a browser and select **Advanced Squeezelite →**. If you are connected by USB, the web installer shows **Advanced Squeezelite · Wi-Fi** above System when the Muse has a private LAN address. You can also type the address directly. You can also find the radio in your router’s connected-device list.
 
-Select your network or type its exact name in **Manual SSID / hidden network**. Enter the password and use the eye icon to check it. Click **Save network**. The radio restarts and connects automatically.
+- **Player** and **Audio** share the player settings and sound controls with System. Check the source, codec, input and I²S rates, sync status, short writes and buffer events.
+- **Network** and **Hardware** show the Muse’s address, Wi-Fi signal, CPU load and free memory.
+- **NVS** shows saved player settings in read-only form. **Console** records playback changes during this visit. Use **← Muse Radio** to return to System.
 
-![Wi-Fi tab showing a sample network, masked password, visibility button and Save network](docs/guide/wifi.png)
+<p align="center"><img src="edition/docs/guide/advanced.png" width="660" alt="Advanced Squeezelite over Wi-Fi with navigation, ten-band equalizer, loudness and FLAC diagnostics"></p>
 
-**Using a phone?** Hold **CHECK** for five seconds and scan the QR code on the radio. Alternatively, join `MuseRadio-XXXX` with the factory password `museradio`. If the portal does not open, visit [192.168.4.1](http://192.168.4.1/) while connected to that network.
+### Set up AirPlay and Sendspin
 
-### 3 · Put a station on button 3
+In **System → Services**, check **Enable AirPlay 2** for AirPlay 2 or clear it for legacy AirPlay. Click **Save AirPlay settings**. For Music Assistant, enable Sendspin, name the player and click **Save Sendspin settings**. Restart the radio after changing services.
 
-1. Open **System → Radio Settings** and select **3**. On a factory setup this replaces FIP.
-2. Type **FIP** in **Search**, select **FIP Jazz** and click **Put selected radio in preset**.
-3. Tap **3** on the radio to listen. To restore FIP, repeat with **FIP** selected.
-
-![Radio Settings showing preset 3 selected, a search for FIP and FIP Jazz selected before saving](docs/guide/presets.png)
-
-For a station outside the catalog, use **Manual radio**. Enter a preset number, name and direct audio stream URL, then click **Save manual radio**.
+When Music Assistant requests pairing, use **Show pairing token** and enter it in Music Assistant. Keep the token private. **Sendspin status** shows the connection, current server, stream and track. **Forget pairings** clears saved authorizations on restart.
 
 <details>
-<summary><strong>4 · Enable AirPlay 2 or pair Sendspin with Music Assistant</strong></summary>
+<summary>Show the AirPlay and Sendspin controls</summary>
 
-In **System → Services**, enable the service you want, save its settings and click **Restart radio**. Reconnect after startup.
-
-![Services panel with AirPlay 2 and Sendspin enabled and the Sendspin player name field](docs/guide/services.png)
-
-- **AirPlay 2** — Select the Muse Radio from the sender’s AirPlay output list and start a track.
-- **Sendspin** — Choose **Show pairing token** and paste the token into the Music Assistant pairing dialog for this player. Keep it private. Check **Sendspin status** for the connection and start playback in Music Assistant.
-
-Tap **CHECK** during playback to return to the previous radio or USB source.
+![Services panel with AirPlay 2, Sendspin, pairing controls and Restart radio](edition/docs/guide/services.png)
 
 </details>
 
-<details>
-<summary><strong>5 · Adjust the EQ and check the audio path</strong></summary>
+## Volume and sound
 
-Under **System → Sound**, enable the ten-band equalizer, enter gain values in dB and choose **Save sound settings**. Try **Loudness compensation** at low volume. **Reset bands** returns the bands to zero. Save again to keep the change.
+<img align="right" width="30%" src="edition/docs/guide/usb-audio.png" alt="Emulated USB playback screen showing 44.1 kHz stereo PCM">
 
-![Ten EQ bands from 31 Hz to 16 kHz, loudness compensation and save controls](docs/guide/sound.png)
+**One USB volume control.** Turn the dial and the Windows device slider follows. Change the PC level or mute and the Muse follows. No companion app is needed. The microphone and individual application mixers keep their own levels.
 
-Under **Audio diagnostics**, check the source, codec and input/output sample rates. If you hear gaps, watch whether **I²S short writes** or **Buffer events** increase during playback.
+**Fine control at low levels.** The Muse uses a shared 0–100 scale. Zero mutes, steps 1–94 use 0.5 dB increments and the final six use 1.5 dB. A network stream starts at the lower of the local and incoming levels. Stop it to recover the previous local volume.
 
-![USB audio diagnostics showing PCM at 44.1 kHz and zero USB underruns](docs/guide/diagnostics.png)
+**Ten-band EQ and loudness.** In **System → Sound**, adjust 31 Hz through 16 kHz, enable loudness compensation if desired and click **Save sound settings**. The processor supports 44.1, 48, 88.2 and 96 kHz. To go back to flat, click **Reset bands** and save again. The animated spectrum on the screen is independent of the EQ.
 
-</details>
+## Audio support and beta limits
 
-*Chrome screenshots use the r35 configurator with settings pages read from a Muse Radio over USB and replayed locally with example data. No pairing token is shown.*
+- **LMS playback** supports PCM, AIFF, FLAC and Ogg FLAC. LMS can transcode other formats when configured. The S3 player uses 32-bit processing and I²S slots with a 24-bit ES8388 input. This edition targets up to **24-bit / 96 kHz** for LMS. Rates depend on the source.
+- **Beta 18 radio playback** moves decoding to the second core and limits each network read to 2 KiB. On a physical Muse playing FIP, the firmware counted **0 missed DMA blocks in 304 seconds**, down from 34 in 206 seconds on Beta 17. This measures delivery to the audio hardware during a short run. [See the comparison and test limits](edition/MUSE-RESULTS.md).
+- **Spotify Connect** remains experimental. The cspot audio-key problem is unresolved. Bluetooth Classic audio is unavailable on the ESP32-S3.
+- **Advanced Squeezelite** is tailored to the Muse. It exposes the controls listed above and keeps raw flash editing and cross-board updates unavailable.
 
-## Build from source
+## Build and project history
 
-Use PlatformIO Core with Python and Git. The [build profile](platformio.ini) pins Arduino ESP32 3.3.8 and uses ESP-IDF 5.5.4. Select the network profile explicitly.
+The release sources are in [edition/](edition/). In that folder, copy `toolchains.example.json` to `toolchains.local.json` and set `platformio.python` to an interpreter with PlatformIO installed. Use a short checkout path on Windows.
 
-```sh
-git clone --branch radio-and-more --single-branch https://github.com/RASPIAUDIO/MuseRadio-DEMO.git
-cd MuseRadio-DEMO
-python -m platformio run -e muse_radio_network_preview
+```powershell
+cd edition
+python firmware.py build muse-radio-s3-squeezelite
+python firmware.py verify muse-radio-s3-squeezelite
 ```
 
-The application is written to `.pio/build/muse_radio_network_preview/firmware.bin`. The repository includes the USB serial protocol sources in [common/serial](common/serial). See [network audio notes](docs/network-audio-preview.md) for the gain curve, handover rules and test procedure.
+[Application image](edition/releases/beta18/application-08f65dfcfcf614e1.bin) · 4,038,592 bytes · offset `0x400000` on a verified r35 layout.
 
-## What we tested
-
-| Firmware | Checks on a physical Muse Radio S3 |
-| :--- | :--- |
-| **r35** | Original Chrome web installer update, flash readback, boot, ES8388 initialization and USB enumeration. The System page and preset editor matched byte for byte over USB and Wi-Fi. The volume curve and migration were checked in software. |
-| **r34** | Five normal AirPlay 2 streams, one forced interruption and one Sendspin FLAC stream. All seven returned to USB, with 95 successful HTTP checks and no reboot during the run. |
-
-The [automatic web installer](https://github.com/RASPIAUDIO/raspiaudio.github.io/tree/main/SerialConfig) was tested with simulated flash, including Radio Stable and r35 images, blank storage, failed verification and explicit erase. Physical installation results above refer to the earlier installer.
-
-The [bench log summary](docs/network-audio-preview.md#hardware-check-on-16-december-2026) includes dropped packets and test limits. The r34 run used test senders. A listening check of the new low-volume range is still welcome. Spotify Connect remains experimental and is outside these results.
-
-## Project and credits
-
-- [Muse Radio discussion](https://forum.raspiaudio.com/t/muse-radio-demo-app-fo-internet-radio-update/1214) · [Report an issue](https://github.com/RASPIAUDIO/MuseRadio-DEMO/issues) · [Changelog](CHANGELOG.md)
-- [Radio-only branch](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-only-stable) · [Earlier builds and USB display experiments](docs/earlier-builds.md)
-- AirPlay support is an independent implementation based on [airplay-esp32](https://github.com/rbouteiller/airplay-esp32). It is not Apple-certified. Review the [upstream notices](network_audio_components/airplay2/UPSTREAM.md), including the [non-commercial terms](network_audio_components/airplay2/LICENSE), [v0.3.0 license](network_audio_components/airplay2/LICENSE-v0.3.0) and [exception](network_audio_components/airplay2/LICENSE-EXCEPTION-v0.3.0).
-- [Sendspin library](network_audio_components/sendspin_lib) · [Noise-C](network_audio_components/muse_noise_c/LICENSE) · [ESP32-audioI2S](libraries/ESP32-audioI2S) · [cspot](third_party/cspot)
+[Radio source](edition/targets/muse-radio/) · [Shared S31 player](edition/targets/squeezelite-s31/components/squeezelite/) · [USB transport](edition/common/serial/) · [Technical guide and community contributions](edition/MUSE-SQUEEZELITE.md) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
