@@ -11,7 +11,7 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 *Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-**Beta 18** · [Install in Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=beta18) · [Get the USB update kit](edition/releases/beta18/Muse-Radio-Squeezelite-beta18.zip) · [Install](#install-beta-18) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Test results](edition/MUSE-RESULTS.md)
+**Beta 18** · [Install in Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Compare editions](#lms-is-optional) · [Get the USB update kit](edition/releases/beta18/Muse-Radio-Squeezelite-beta18.zip) · [Install](#install-beta-18) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Test results](edition/MUSE-RESULTS.md)
 
 > **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The downloadable application-only kit requires the r35 partition layout.
 
@@ -21,7 +21,28 @@ For years, the [Squeezelite-ESP32 community](https://github.com/sle118/squeezeli
 
 This edition brings the **Squeezelite player core we developed for the upcoming [ESP32-S31 project](https://github.com/RASPIAUDIO/squeezelite-esp32)** to the Muse Radio’s **ESP32-S3**. The S31 code handles the LMS connection, stream buffering, decoding and playback timing. The Muse keeps its own r35 front panel, station player, display, USB audio and ES8388 audio hardware.
 
-**LMS is optional.** With Squeezelite enabled, the Muse looks for a server over Wi-Fi in the background. You can listen to a station or use USB while it looks. If you already run LMS, the Muse appears as a player and can join your existing groups.
+## LMS is optional
+
+Internet radio, USB audio and AirPlay work without a home server. Add Lyrion Music Server (LMS) for your library, plugins and synchronized rooms. Sendspin uses a compatible server such as Music Assistant.
+
+| On Muse Radio S3 | Standard Squeezelite | Radio Squeezelite Edition |
+| --- | --- | --- |
+| Listen without LMS | ✓ AirPlay 1 | ✓ Internet radio, USB audio and AirPlay 1 or 2 |
+| LMS library and multiroom | ✓ | ✓ Background discovery over Wi-Fi |
+| Internet radio | Via LMS | ✓ Direct MP3 and AAC streams, 99 presets and 3 quick buttons |
+| Sendspin | — | ✓ Music Assistant |
+| Audio outputs | ✓ Speakers and headphone jack | ✓ Speakers and headphone jack |
+| USB audio | — | ✓ Stereo playback and mic over one cable |
+| Volume control | Local dial | ✓ Dial and Windows volume stay in sync, including mute |
+| Auto-return to radio or USB | — | ✓ Restores the source and volume when streaming stops |
+| Color display | ✓ Configurable artwork and spectrum | ✓ Title, artist, 120 × 120 cover, spectrum and timer or LIVE |
+| FLAC via LMS | 16-bit player | ✓ Up to 24-bit / 96 kHz with 32-bit processing |
+| 10-band EQ and loudness | ✓ Up to 48 kHz | ✓ Up to 96 kHz, adjustable without LMS |
+| Setup and diagnostics | ✓ Wi-Fi settings | ✓ QR setup, USB and Wi-Fi settings, live audio diagnostics |
+
+*Standard refers to the Muse Radio S3 build under [Legacy](https://github.com/RASPIAUDIO/raspiaudio.github.io/tree/main/MuseRadio/Squeezelite). Other [Squeezelite builds](https://github.com/sle118/squeezelite-esp32#performances) vary. Artwork depends on the source. USB shows PCM status.*
+
+With Squeezelite enabled, the Muse looks for LMS over Wi-Fi in the background. You can listen to a station or use USB while it looks.
 
 ## What you can play
 
@@ -59,8 +80,8 @@ Already running this edition? Skip to [the settings guide](#which-interface-shou
 
 ### Install directly in Chrome
 
-1. Open [RaspiAudio Apps → Muse Radio S3](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=beta18) in desktop Chrome. Connect a USB data cable.
-2. Hold the BOOT button inside the headphone jack while powering on, then release it. Leave **Erase all** off. Click **Install Beta 18** and choose the ESP32-S3 bootloader port.
+1. Open [RaspiAudio Apps → Muse Radio S3](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) in desktop Chrome. Connect a USB data cable.
+2. Hold the BOOT button inside the headphone jack while powering on, then release it. Leave **Erase all** off. Click **Install Radio Squeezelite Edition** and choose the ESP32-S3 bootloader port.
 3. Wait for verification. Restart normally, click **Open settings over USB**, then select the running Muse Radio. Its port name can change after the update.
 4. To roll back, use [Return to r35](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35-auto) and click **Install r35**.
 
