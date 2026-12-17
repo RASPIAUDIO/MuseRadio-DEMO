@@ -11,6 +11,22 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT/'build/muse-s3-muse_radio_squeezelite/muse_radio_squeezelite'
 HOST = '10.89.0.1'
 
+# HELO type, SlimProto format + four parameters, ffmpeg options.
+# MP4 and ADTS share a decoder but use different container flags in LMS.
+FORMATS = {
+    'pcm': ('pcm', None, []),
+    'wav': ('wav', None, []),
+    'aiff': ('aif', None, []),
+    'flac': ('flc', b'f????', ['-c:a','flac']),
+    'ogf': ('ogf', b'fo???', ['-c:a','flac','-f','ogg']),
+    'mp3': ('mp3', b'm????', ['-c:a','libmp3lame','-b:a','192k']),
+    'aac': ('aac', b'a2???', ['-c:a','aac','-b:a','160k','-f','adts']),
+    'm4a': ('aac', b'a5???', ['-c:a','aac','-b:a','160k','-movflags','+faststart']),
+    'alac': ('alc', b'l????', ['-c:a','alac','-movflags','+faststart','-f','ipod']),
+    'opus': ('ops', b'u????', ['-c:a','libopus','-b:a','128k']),
+    'ogg': ('ogg', b'o????', ['-c:a','libvorbis','-q:a','5']),
+}
+
 def fixture(folder, lab):
     raw = bytearray((BUILD/'firmware.factory.bin').read_bytes())
     assert len(raw) <= 0x800000
@@ -94,6 +110,8 @@ def probe(s, http, payload, codec, rate, depth, exercise=False):
         assert b'Muse Radio' in data and b'flc' in data and b'pcm' in data, data[-180:]
         print('HELO', data[-156:])
         assert b'Depth=32' in data and b'MaxSampleRate=96000' in data
+        cap, header, _ = FORMATS[codec]
+        assert cap.encode() in data.split(b','), (cap, data[-180:])
         ip=client.getpeername()[0]
         if exercise:
             assert b'id="playerForm"' in call(ip,'/system')
@@ -113,8 +131,9 @@ def probe(s, http, payload, codec, rate, depth, exercise=False):
         result=[]
         thread=threading.Thread(target=serve,args=(http,payload,result),daemon=True)
         thread.start()
-        request=b'strms1'+(b'f????' if codec=='flac' else b'p'+str(depth//8-1).encode()+{44100:b'3',48000:b'4',88200:b':',96000:b'9'}[rate]+b'21')
-        request+=bytes([255,0,0,48,0,10,0])+struct.pack('>IHI',0,http.getsockname()[1],0)
+        params = b'p'+str(depth//8-1).encode()+{44100:b'3',48000:b'4',88200:b':',96000:b'9'}[rate]
+        request = b'strms1' + (header or params + (b'20' if codec == 'aiff' else b'21'))
+        request+=bytes([min(255, max(8,len(payload)//2048)),0,0,48,0,10,0])+struct.pack('>IHI',0,http.getsockname()[1],0)
         request+=b'GET /tone HTTP/1.0\r\nHost: lab\r\n\r\n'
         commands = [b'aude\x01\x01']
         if not exercise:
@@ -178,7 +197,15 @@ def probe(s, http, payload, codec, rate, depth, exercise=False):
             assert call(ip,'/api/system')['lms']['name']=='Lab Muse'
             print('NVS readback OK on emulated device')
 
-def verify(path, targets, frequency, depth, exercise):
+def reference_peaks(path, frequency):
+    # A lossy encoder can change the peak even at unity gain.
+    decoded = subprocess.check_output(['ffmpeg','-v','error','-i',str(path),'-ar',str(frequency),
+                                       '-ac','2','-f','s32le','-'])
+    ref = np.frombuffer(decoded,dtype='<i4').reshape(-1,2).astype(float)
+    return np.max(np.abs(ref[frequency*3//2:frequency*5//2]),axis=0)
+
+
+def verify(path, targets, frequency, depth, exercise, seconds, peaks):
     with wave.open(str(path),'rb') as f:
         print(f.getparams())
         nch,bits,rate=f.getnchannels(),f.getsampwidth(),f.getframerate()
@@ -187,7 +214,7 @@ def verify(path, targets, frequency, depth, exercise):
     for ch,hz in enumerate(targets):
         v=buf[:,ch].astype(float)
         idx=np.flatnonzero(abs(v)>8)
-        assert len(idx)>3*frequency, ('no signal',ch,len(idx))
+        assert len(idx)>(seconds-2)*frequency, ('insufficient signal',ch,len(idx))
         center=idx[0]+frequency*2
         clip=v[center-frequency//2:center+frequency//2]
         fft=abs(np.fft.rfft(clip*np.hanning(len(clip))))
@@ -197,8 +224,8 @@ def verify(path, targets, frequency, depth, exercise):
         if exercise:
             # At 50 the ES8388 already attenuates. The I2S bus must still
             # carry the original peak, not another -24.67 dB from audg.
-            ratio = np.max(np.abs(clip)) / (4800 * 65536)
-            print('I2S peak relative to input', round(ratio, 5))
+            ratio = np.max(np.abs(clip)) / peaks[ch]
+            print('I2S peak relative to decoded reference', round(ratio, 5))
             assert 0.99 < ratio < 1.01, 'unexpected software gain'
         if depth==24:
             bins=np.unique((clip.astype(np.int32)>>8)&255)
@@ -208,24 +235,47 @@ def verify(path, targets, frequency, depth, exercise):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--lab',type=Path, default=Path('/mnt/d/muse-s3-emulation'))
-    parser.add_argument('--codec',choices=['pcm','flac'],default='pcm')
+    parser.add_argument('--codec',choices=sorted(FORMATS),default='pcm')
     parser.add_argument('--rate',type=int,choices=[44100,48000,88200,96000],default=44100)
     parser.add_argument('--depth',type=int,choices=[16,24],default=16)
     parser.add_argument('--exercise',action='store_true')
+    parser.add_argument('--mp3-vbr',action='store_true',help='Use variable bitrate instead of 192 kb/s CBR')
+    parser.add_argument('--seconds',type=int,default=5,choices=range(5,31),metavar='5..30')
     args=parser.parse_args()
+    if args.codec in ('mp3','aac','m4a','opus','ogg') and (args.depth != 16 or args.rate > 48000):
+        parser.error('test compressed lossy sources at 16 bit and up to 48 kHz')
+    if args.mp3_vbr and args.codec != 'mp3':
+        parser.error('--mp3-vbr requires --codec mp3')
+    if args.codec == 'opus' and args.rate != 48000:
+        parser.error('Opus output is 48 kHz, use --rate 48000')
     lab=args.lab
     out=ROOT/'build/bench'/f'muse-edition-{args.codec}-{args.rate}-{args.depth}'
+    if args.mp3_vbr:
+        out = out.with_name(out.name + '-vbr')
+    if args.seconds != 5:
+        out = out.with_name(out.name + f'-{args.seconds}s')
     out.mkdir(parents=True,exist_ok=True)
     fixture(out,lab)
     targets=(997,1543)
-    t=np.arange(args.rate*5)/args.rate
+    t=np.arange(args.rate*args.seconds)/args.rate
     signal_data=np.stack([np.sin(2*np.pi*f*t) for f in targets],axis=1)
     if args.depth==24:
         values=(signal_data*(4800*256)).astype('<i4')
         data=values.view('u1').reshape(-1,4)[:,:3].tobytes()
     else:data=(signal_data*4800).astype('<i2').tobytes()
-    if args.codec=='flac':
-        data=subprocess.check_output(['ffmpeg','-loglevel','error','-f','s%dle'%args.depth,'-ar',str(args.rate),'-ac','2','-i','-','-f','flac','-'],input=data)
+    peaks = [4800 * 65536] * 2
+    if args.codec != 'pcm':
+        options = FORMATS[args.codec][2]
+        if args.mp3_vbr:
+            options = ['-c:a','libmp3lame','-q:a','2','-metadata','title=Muse VBR test']
+        if args.codec in ('wav', 'aiff'):
+            options = ['-c:a', 'pcm_s%d%s' % (args.depth, 'be' if args.codec == 'aiff' else 'le')]
+        path = out / ('source.' + args.codec)
+        subprocess.run(['ffmpeg','-y','-loglevel','error','-f','s%dle'%args.depth,'-ar',str(args.rate),
+                        '-ac','2','-i','-',*options,str(path)],input=data,check=True)
+        data = path.read_bytes()
+        if args.exercise and args.codec in ('mp3','aac','m4a','opus','ogg'):
+            peaks = reference_peaks(path, args.rate)
     for step in ['link set lo up','tuntap add dev muse-lab mode tap','addr add 10.89.0.1/24 dev muse-lab','link set muse-lab up']:
         subprocess.run(['ip',*step.split()],check=True)
     wav=out/'i2s.wav'
@@ -258,5 +308,5 @@ def main():
                 except subprocess.TimeoutExpired:
                     monitor.terminate()
                     monitor.wait(timeout=3)
-    verify(target,targets,args.rate,args.depth,args.exercise)
+    verify(target,targets,args.rate,args.depth,args.exercise,args.seconds,peaks)
 if __name__=='__main__':main()

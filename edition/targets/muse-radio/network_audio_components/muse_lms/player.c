@@ -66,7 +66,7 @@ void embedded_exit(int code) {
     muse_lms_connection(false);
     pthread_exit(NULL);
 }
-void register_external(void) { /* r35 owns the other receivers */ }
+
 void deregister_external(void) {}
 void decode_restore(int external) { (void)external; }
 void powering(bool on) { (void)on; } // Power commands only affect the virtual player.
@@ -88,6 +88,11 @@ const char *muse_lms_codec(void) {
     switch (atomic_load(&format_id)) {
         case 'f': return "FLAC";
         case 'p': return "PCM";
+        case 'm': return "MP3";
+        case 'a': return "AAC";
+        case 'l': return "ALAC";
+        case 'o': return "Vorbis";
+        case 'u': return "Opus";
         default: return "LMS";
     }
 }
@@ -235,6 +240,8 @@ static void *run(void *unused) {
     output.write_cb = stage;
     output.start_frames = 512;
     set_volume(FIXED_ONE, FIXED_ONE);
+    extern bool pcm_check_header;
+    pcm_check_header = true;
     decode_init(lWARN, "flac,pcm", "");
     if (!launch("lms-output", play, 6144)) return NULL;
     snprintf(player_id, sizeof player_id, MACSTR, MAC2STR(mac));

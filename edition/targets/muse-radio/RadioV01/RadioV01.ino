@@ -109,8 +109,8 @@ PNG png;
 #undef MUSE_FIRMWARE_VERSION
 #undef MUSE_IMPROV_VERSION
 #if ENABLE_MUSE_LMS
-#define MUSE_FIRMWARE_VERSION "Squeeze-beta18"
-#define MUSE_IMPROV_VERSION "2.0-squeezelite-beta18"
+#define MUSE_FIRMWARE_VERSION "Squeeze-beta19"
+#define MUSE_IMPROV_VERSION "2.0-squeezelite-beta19"
 #else
 #undef MUSE_FIRMWARE_VERSION
 #undef MUSE_IMPROV_VERSION

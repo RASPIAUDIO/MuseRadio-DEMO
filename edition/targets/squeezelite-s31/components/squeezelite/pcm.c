@@ -129,6 +129,7 @@ static void _check_header(void) {
 			if (format == AIFF && !memcmp(ptr, "SSND", 4) && bytes >= 16) {
 				unsigned offset = *(ptr+8) << 24 | *(ptr+9) << 16 | *(ptr+10) << 8 | *(ptr+11);
 				// following 4 bytes is blocksize - ignored
+				if (offset > bytes - 16) return;
 				ptr += 8 + 8;
 				_buf_inc_readp(streambuf, ptr + offset - streambuf->readp);
 				
@@ -166,7 +167,7 @@ static void _check_header(void) {
 				LOG_INFO("pcm size: %u rate: %u chan: %u bigendian: %u", sample_size, sample_rate, channels, bigendian);
 			}
 
-			if (bytes >= len + 8) {
+			if (len <= bytes - 8) {
 				ptr   += len + 8;
 				bytes -= (len + 8);
 			} else {
@@ -175,7 +176,7 @@ static void _check_header(void) {
 			}
 		}
 
-	} else {
+	} else if (!pcm_check_header) {
 		LOG_WARN("unknown format - can't parse header");
 	}
 }
@@ -191,6 +192,10 @@ static decode_state pcm_decode(void) {
 
 	if ( decode.new_stream && ( ( stream.state == STREAMING_FILE ) || pcm_check_header ) ) {
 		_check_header();
+		if (!sample_rate || !sample_size || sample_size > 4 || channels < 1 || channels > 2) {
+			UNLOCK_S;
+			return DECODE_ERROR;
+		}
 	}
 
 	LOCK_O_direct;
@@ -268,6 +273,7 @@ static decode_state pcm_decode(void) {
 	if (limit && frames * bytes_per_frame > audio_left) {
 		LOG_INFO("reached end of audio");
 		frames = audio_left / bytes_per_frame;
+		if (!frames) audio_left = 0;
 	}
 	
 	count = frames * channels;
@@ -439,13 +445,13 @@ static decode_state pcm_decode(void) {
 
 static void pcm_open(u8_t size, u8_t rate, u8_t chan, u8_t endianness) {
 	sample_size = size - '0' + 1;
-	sample_rate = sample_rates[rate - '0'];
+	sample_rate = (unsigned)(rate - '0') < sizeof(sample_rates) / sizeof(*sample_rates) ? sample_rates[rate - '0'] : 0;
 	channels    = chan - '0';
 	bigendian   = (endianness == '0');
 	limit       = false;
 
 	LOG_INFO("pcm size: %u rate: %u chan: %u bigendian: %u", sample_size, sample_rate, channels, bigendian);
-	buf_adjust(streambuf, sample_size * channels);
+	buf_adjust(streambuf, sample_size && sample_size <= 4 && channels && channels <= 2 ? sample_size * channels : 1);
 }
 
 static void pcm_close(void) {

@@ -78,9 +78,17 @@ The cover and source icon share the right column. The title scrolls within the l
 4. Choose the FIP preset. Wait for network time and the station feed. Check the title, artist, image and LIVE label. Press the check button to return to USB.
 5. For repeatability the serial console accepts `volume +`, `volume -`, `volume mute`, `preset 1` through `preset 3` and `source toggle`. Close the configurator before using the same port for console commands. These commands exercise the input handlers and do not test physical contacts.
 
-## Audio path
+## Native LMS playback in beta 19
 
-The actual S31 SlimProto, stream, decoder, PCM, FLAC, output and timing sources are compiled into the Muse build. They use the Muse output adapter and one shared I²S clock. The LMS client advertises FLAC, Ogg FLAC, AIFF and PCM. Other LMS formats require server-side conversion. The standalone r35 radio keeps its own decoders. This avoids changing its radio buffering and station handling before endurance testing.
+The [MP3 report](https://forum.raspiaudio.com/t/muse-radio-squeezelite/1099/63) concerns playback from Lyrion. Beta 18 announced only `ogf,flc,aif,pcm` to the server. Beta 18 needs a separate conversion rule or a preconverted file. The stock Lyrion configuration checked here has no MP3-to-FLAC rule. On beta 19, let the player reconnect so LMS reads the new codec list. In **Settings → Advanced → File Types**, leave MP3 native playback enabled. A synchronized group can still require conversion when another player lacks a codec.
+
+Native inputs include **MP3, AAC (ADTS or M4A), Apple Lossless (ALAC), Ogg Vorbis, Ogg Opus, FLAC, Ogg FLAC, WAV, AIFF and raw PCM**. See [the emulator results](MUSE-RESULTS.md) for tested rates and containers.
+
+The Muse shares the Squeezelite protocol, buffers, clock, PCM and FLAC paths with the S31. LMS uses the Espressif parser for MP3, AAC and Apple Lossless. Vorbis and Opus reuse the radio decoder code with independent state. All paths feed the same 32-bit stereo output. The original source determines the audio resolution. M4A files must have the movie index before the audio data (fast start). For other layouts, keep conversion available on the server.
+
+The standalone radio, USB audio, AirPlay and Sendspin keep their own playback paths. Enabling an LMS format does not add it to the station URL parser.
+
+## Audio path
 
 The 32-bit build carries stereo PCM into the shared DSP and uses 32-bit I²S slots with a 24-bit DAC word. The ES8388 switches both converters to double speed above 50 kHz. The USB microphone continues to use its host rate. See [ES8388 tables 1 and 2, registers 13, 23 and 24](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1141/ES8388.pdf). The 96 kHz target is a digital test point. An I²S capture alone cannot establish the converter's analog performance. This board has no Bluetooth Classic audio receiver.
 

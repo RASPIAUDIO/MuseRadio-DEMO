@@ -2,6 +2,56 @@
 
 [Setup and rollback](MUSE-SQUEEZELITE.md) · [Linked component sizes](docs/muse-edition/components.csv) · [Hardware samples](docs/muse-edition/measurements.csv)
 
+## Lyrion 9.0.3 integration test
+
+A real Lyrion Music Server sent 11-second stereo files to the Beta 19 application in the ESP32-S3 emulator. Each signal had 997 Hz on the left and 1543 Hz on the right. We checked the format requested by LMS and measured both channels on the emulated digital output. No physical Beta 19 playback has been verified.
+
+| File | Format sent by LMS | Output rate | Signal duration |
+| --- | --- | ---: | ---: |
+| MP3, 192 kb/s | MP3 | 44.1 kHz | 11.000 s |
+| MP3, VBR | MP3 | 48 kHz | 11.000 s |
+| AAC, ADTS | AAC | 44.1 kHz | 11.000 s |
+| AAC, M4A | FLAC (server conversion) | 44.1 kHz | 11.000 s |
+| ALAC, M4A | ALAC | 96 kHz | 11.000 s |
+| Ogg Vorbis | Vorbis | 44.1 kHz | 10.996 s |
+| Ogg Opus | Opus | 48 kHz | 11.006 s |
+| FLAC | FLAC | 96 kHz | 11.000 s |
+| Ogg FLAC | Ogg FLAC | 48 kHz | 11.000 s |
+| WAV | PCM | 48 kHz | **10.239 s** |
+| AIFF | PCM | 44.1 kHz | **8.916 s** |
+
+The WAV and AIFF results repeated after restarting the emulator and reversing the order. The 192 kb/s MP3 played in full both times. On the physical Beta 18 radio, LMS stopped before sending that same MP3 because it could not find a playback rule. The shorter synthetic tests below do not cover the early endings.
+
+## Beta 19 · Native LMS streams on the emulated Muse Radio S3
+
+The beta 18 application reported `ogf,flc,aif,pcm` in SlimProto HELO. Beta 19 reports `ogf,flc,wav,aif,pcm,mp3,aac,alc,ogg,ops`. The client now accepts MP3 directly. No change to the standalone station list or Wi-Fi radio decoder.
+
+Application SHA-256 `d90ced3260de770cae299e64d88f51b07ffb584af43367150115377650595e53`, 4,128,224 bytes in app0, 66,080 bytes free. The local update uses the existing 8 MiB board layout.
+
+| Encoded stream sent to the player | Verified stereo I²S rates | Test details |
+| --- | --- | --- |
+| MP3 | 44.1 and 48 kHz | 192 kb/s CBR, plus VBR with ID3 at 44.1 kHz |
+| AAC-LC | 44.1 kHz | ADTS and fast-start M4A, 160 kb/s |
+| Vorbis | 44.1 kHz | Ogg container |
+| Opus | 48 kHz | Ogg container, 128 kb/s |
+| ALAC | 44.1, 48, 88.2 and 96 kHz | Fast-start M4A, 24-bit at 48, 88.2 and 96 kHz |
+| FLAC | 96 kHz | 24-bit |
+| Ogg FLAC, WAV and AIFF | 44.1 and 96 kHz | 16 and 24-bit respectively |
+| Raw PCM | 48 kHz | 16-bit |
+
+All 20 runs used the packaged ESP32-S3 application in esp-emu with a simulated SlimProto server. HTTP supplied the encoded bytes directly. Each run checked HELO, stream start and end, the I²S rate and separate 997 Hz left and 1543 Hz right tones. All 24-bit runs measured 256 distinct values in bits 17–24 on both channels. The MP3 control run also checked pause, mute, resume, return to the previous source, reconnection and gain against an independently decoded reference. The longer MP3 sample ran for 20 seconds.
+
+These are short digital checks. A physical radio with a real LMS library, long playback, seeking and gapless transitions still need testing. For M4A files with the index at the end, use server-side conversion if direct playback fails.
+
+Reproduce the MP3 checks in the WSL emulator lab described in [the guide](MUSE-SQUEEZELITE.md).
+
+```bash
+PY=/mnt/d/muse-s3-emulation/net-venv/bin/python
+unshare -Urn "$PY" tools/bench-muse-edition.py --codec mp3 --exercise --seconds 7
+unshare -Urn "$PY" tools/bench-muse-edition.py --codec mp3 --mp3-vbr
+unshare -Urn "$PY" tools/bench-muse-edition.py --codec mp3 --rate 48000 --seconds 20
+```
+
 ## Beta 18 · 17 December 2026 · Direct FIP playback
 
 [Bench samples](docs/muse-edition/fip-dma.csv) from the physical Muse Radio S3 on FIP preset 3, 35% volume, AAC at 48 kHz. Beta 17 added I²S transmit queue overflow measurement to the previous radio scheduling. Beta 18 moves the radio decoder from core 0 to core 1, raises its priority from 2 to 6 and caps each web stream read at 2 KiB. No change to the stream format, DMA size or station URL.
