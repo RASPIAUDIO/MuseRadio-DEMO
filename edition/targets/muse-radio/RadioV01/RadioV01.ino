@@ -45,6 +45,10 @@
 #if ENABLE_MUSE_LMS
 #include "muse_lms.h"
 #include "cJSON.h"
+#include "LmsBrowserService.h"
+// The Squeezelite page, third in the CHECK cycle (Radio -> USB -> Squeezelite).
+// It shows the LMS playback screen; the lower knob opens the browser over it.
+static bool lmsPageSelected = false;
 #endif
 #include "usb_device_uac.h"
 #include <memory>
@@ -3254,7 +3258,15 @@ static void servicePlaybackDisplay(bool canDraw)
   }
 
   const uint32_t now = millis();
+#if ENABLE_MUSE_LMS
+  AudioMode source = audioModeCurrent();
+  // On the Squeezelite page with LMS stopped, the local source stays silent
+  // (USB standby) and the screen shows the Squeezelite source instead.
+  const bool lmsIdle = lmsPageSelected && (source == AudioMode::Radio || source == AudioMode::UsbAudio);
+  if (lmsIdle) source = AudioMode::Lms;
+#else
   const AudioMode source = audioModeCurrent();
+#endif
   portENTER_CRITICAL(&playbackLabelsLock);
   const PlaybackLabels labels = playbackSources[static_cast<size_t>(source)];
   portEXIT_CRITICAL(&playbackLabelsLock);
@@ -3358,6 +3370,14 @@ static void servicePlaybackDisplay(bool canDraw)
   data.showPlay = muteON;
 #if ENABLE_MUSE_LMS
   if (source == AudioMode::Lms && muse_lms_paused()) data.showPlay = true;
+  if (lmsIdle) {
+    data.title = "Squeezelite";
+    data.subtitle = muse_lms_connected() ? "Turn the knob to browse" : "Waiting for the music server";
+    data.codec = nullptr;
+    data.progressKnown = false;
+    data.hasCover = false;   // the LMS logo square
+    networkArt = false;
+  }
 #endif
   if (jaugeB) data.volumePercent = (vol * 100 + maxVol / 2) / maxVol;
   const bool refreshed = drawPlaybackDisplay(tft, data, now, repaint);
@@ -5059,6 +5079,64 @@ void setup() {
 }
 
 
+#if ENABLE_MUSE_LMS
+static bool radioAfterLms = false;
+
+// The LMS page is the browser, or LMS's playback screen while LMS plays.
+// There the lower knob and the remote arrows browse; a click selects, or
+// toggles play/pause on the playback screen. Returns true on the LMS page.
+static bool serviceLmsPageInput()
+{
+  static int64_t base = 0;
+  static bool wasPage = false;
+  const auto mode = audioModeCurrent();
+  if (radioAfterLms && mode != AudioMode::Lms) {
+    radioAfterLms = false;
+    if (started && WiFi.status() == WL_CONNECTED) selectUsbOrRadio(true);
+  }
+  if (mode == AudioMode::AirPlay || mode == AudioMode::Spotify || mode == AudioMode::Sendspin) {
+    lmsBrowserClose();   // another receiver took over
+    lmsPageSelected = false;
+  }
+  const bool page = lmsPageSelected || lmsBrowserIsOpen() || mode == AudioMode::Lms;
+  if (!page) {
+    if (wasPage) {
+      // Give the knob back to the station list where it was.
+      staEncoder.setCount(station * 2);
+      S = VS = station * 2;
+      CLICK2B = false;
+    }
+    wasPage = false;
+    return false;
+  }
+  const int64_t count = staEncoder.getCount();
+  if (!wasPage) {
+    base = count;
+    CLICK2B = false;
+  }
+  wasPage = true;
+  int steps = (int)((count - base) / 2);
+  base += (int64_t)steps * 2;
+  if (REMOTE_KEY == LEFT_rem || REMOTE_KEY == RIGHT_rem) {
+    steps += REMOTE_KEY == LEFT_rem ? -1 : 1;
+    REMOTE_KEY = 0;
+  }
+  const bool click = CLICK2B;
+  CLICK2B = false;
+  if (!lmsBrowserIsOpen()) {
+    // Turning the knob opens the browser where the listener left off. A click
+    // toggles play/pause while LMS plays, otherwise it opens the browser too.
+    if (steps || (click && mode != AudioMode::Lms)) lmsBrowserOpen(false);
+    else if (click) lmsBrowserPauseToggle();
+    return true;
+  }
+  for (; steps > 0; steps--) lmsBrowserKey(BrowserKey::Down);
+  for (; steps < 0; steps++) lmsBrowserKey(BrowserKey::Up);
+  if (click) lmsBrowserKey(BrowserKey::Select);
+  return true;
+}
+#endif
+
 void loop() {
 
   debugLogService();
@@ -5079,6 +5157,15 @@ void loop() {
 #endif
     for (int presetIndex = 0; presetIndex < 3; presetIndex++) {
       if (consumeAdcButtonEvent(presetIndex)) {
+#if ENABLE_MUSE_LMS
+        // In the LMS browser: 1 = Home, 2 = Now Playing, 3 = Back.
+        if (lmsBrowserIsOpen()) {
+          if (presetIndex == 0) lmsBrowserKey(BrowserKey::Home);
+          else if (presetIndex == 2) lmsBrowserKey(BrowserKey::Back);
+          else lmsBrowserClose();
+          continue;
+        }
+#endif
         selectRadioPresetDirect(presetIndex);
       }
     }
@@ -5089,8 +5176,21 @@ void loop() {
     // underlying source, so do not toggle the local source on the same tap.
     const auto selected = audioModeCurrent();
 #if ENABLE_MUSE_LMS
-    if (selected == AudioMode::Lms) {
-      networkAudioCancelPlayback(selected);
+    if (lmsPageSelected || lmsBrowserIsOpen() || selected == AudioMode::Lms) {
+      // Squeezelite -> radio. Stopping LMS restores the previous local source
+      // first; the radio is selected once LMS has released the speaker.
+      lmsPageSelected = false;
+      lmsBrowserClose();
+      if (selected == AudioMode::Lms) {
+        networkAudioCancelPlayback(selected);
+        radioAfterLms = true;
+      } else if (started && WiFi.status() == WL_CONNECTED) {
+        selectUsbOrRadio(true);
+      }
+      toDisplay = 2;
+    } else if (selected == AudioMode::UsbAudio) {
+      lmsPageSelected = true;   // USB -> Squeezelite page; the knob opens the browser
+      displayON();
     } else
 #endif
     if (selected == AudioMode::AirPlay || selected == AudioMode::Sendspin) {
@@ -5115,6 +5215,10 @@ void loop() {
       setLocalUiDisplayOverride(LOCAL_UI_CAPTIVE_PORTAL, true);
       drawCaptivePortalScreen();
     } else if (BSettings == false) {
+#if ENABLE_MUSE_LMS
+      lmsBrowserClose();
+      lmsPageSelected = false;
+#endif
       enterSettingsFromButton();
     } else {
       printf("ADC settings hold ignored: settings already active\n");
@@ -5278,7 +5382,14 @@ void loop() {
   }
 
 
-  if ((Bdonate == false) && !usbDisplayBusy && !captivePortalApReady)
+#if ENABLE_MUSE_LMS
+  const bool lmsPage = serviceLmsPageInput();
+#endif
+  if ((Bdonate == false) && !usbDisplayBusy && !captivePortalApReady
+#if ENABLE_MUSE_LMS
+      && !lmsPage
+#endif
+     )
   {
     ////////////////////////////////////////////////////////////////////////
     //  station search via encoder
@@ -5426,7 +5537,28 @@ void loop() {
   }
   if (emptyPresetAt && millis() - emptyPresetAt >= 1500) emptyPresetAt = 0;
   servicePlaybackDisplay(!captivePortalApReady && !BSettings && !Bdonate &&
-                         !modSta && !usbDisplayBusy && !emptyPresetAt);
+                         !modSta && !usbDisplayBusy && !emptyPresetAt
+#if ENABLE_MUSE_LMS
+                         && !lmsBrowserIsOpen()
+#endif
+                         );
+#if ENABLE_MUSE_LMS
+  if (!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy) {
+    static bool browserShown = false;
+    const bool shown = lmsBrowserService(tft);
+    if (browserShown && !shown) {
+      // The browser covered the body and the footer: clear them for the
+      // playback screen, which repaints its own parts on the next pass.
+      tft.setRotation(1);
+      tft.fillRect(0, PLAYBACK_ART_Y, 320, 240 - PLAYBACK_ART_Y, TFT_BLACK);
+      tft.setTextColor(TFT_GREY, TFT_BLACK);
+      tft.setTextDatum(TL_DATUM);
+      tft.drawString("Hold VOL: info   CHECK: setup", 12, 220, 2);
+      tft.drawString(version, 308 - tft.textWidth(version, 2), 220, 2);
+    }
+    browserShown = shown;
+  }
+#endif
   delay(100);
 }
 
