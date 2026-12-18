@@ -8,6 +8,7 @@
 struct PlaybackLabels {
   char title[192];
   char subtitle[96];
+  char station[96];  // Live LMS station, independent of track metadata.
   bool cover;
 };
 

@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="460" alt="Install Radio Squeezelite Edition in your browser"></a>
   <br>
-  Use Chrome on a computer and a USB data cable. <a href="#install-beta-21">Step-by-step guide</a>
+  Use Chrome on a computer and a USB data cable. <a href="#install-beta-22">Step-by-step guide</a>
 </p>
 
 **We brought our ESP32-S31 Squeezelite player to the Muse Radio S3.** Keep your Lyrion Music Server (LMS) library and multiroom setup, or use the radio on its own. No server is required for Internet radio, USB audio or AirPlay.
@@ -17,7 +17,7 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 *Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-**Beta 21** · [Compare editions](#lms-is-optional) · [Get the USB update kit](edition/releases/beta21/Muse-Radio-Squeezelite-beta21.zip) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
+**Beta 22** · [Compare editions](#lms-is-optional) · [Get the USB update kit](edition/releases/beta22/Muse-Radio-Squeezelite-beta22.zip) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
 
 > **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The downloadable application-only kit requires the r35 partition layout.
 
@@ -27,12 +27,22 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 The guide includes the [GPIO map](AGENTS.md#hardware-map), [ES8388 commands](AGENTS.md#es8388-field-guide), [build instructions](AGENTS.md#build-the-right-firmware) and [tests you can run without a radio](AGENTS.md#run-the-firmware-without-a-radio).
 
-### What changed in Beta 21
+### What changed in Beta 22
+
+- **Keep the station name on screen.** The title and artist scroll on a separate line. LMS radio streams use the station name when the server supplies it.
+- **Recover missing artwork.** If the small FIP image is unavailable, the radio tries the original. Other supported radio logos get another chance to load. LMS can supply an alternate cover through the server.
+- **Listen to RFI again.** The radio replaces the retired factory stream in saved presets and the station catalog on startup. It keeps custom URLs and preset order. For an old favorite saved in LMS itself, [update the stream there](#rfi-on-lyrion-music-server).
+
+#### RFI on Lyrion Music Server
+
+Use `http://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3`. If preset **1** plays on the Muse but the same stream fails in LMS, check the LMS server log for a DNS lookup failure. The direct radio and the server resolve the address independently.
+
+### Also included from Beta 21
 
 - **Browse LMS from the front panel.** Pick an album, playlist, favorite or radio service with the [station dial and buttons](#browse-lms-on-the-radio). Thanks to [maito78 for the original browser](https://github.com/maito78/MuseRadio-DEMO/commit/9a1af6b9ed847c6e911a90ed63d77d04bdb42219).
 - **WAV and AIFF play through to the end.** This release includes the Beta 20 fix for incomplete stereo frames at a buffer boundary. Native MP3 playback is still available.
 
-**Test status** · All 13 playback cases passed with Lyrion 9.0.3 and an emulated Muse. WAV and AIFF matched the reference through the final frame at both 16 and 24 bits. LMS converted AAC in M4A to FLAC in our setup. Physical testing is still pending. [See the results](edition/MUSE-RESULTS.md).
+**Beta 21 tests** · All 13 playback cases passed with Lyrion 9.0.3 and an emulated Muse. WAV and AIFF matched the reference through the final frame at both 16 and 24 bits. LMS converted AAC in M4A to FLAC in our setup. [See the results, including the Beta 22 hardware checks](edition/MUSE-RESULTS.md).
 
 ## Why a Squeezelite Edition?
 
@@ -114,7 +124,7 @@ If two network sources compete, **AirPlay** has first priority, followed by **Se
 
 After 30 seconds without input, the menu closes and playback continues. Outside the menu, **1**, **2** and **3** recall stations. If LMS disconnects, the menu closes and **CHECK** switches only between radio and USB. Hold **CHECK** for five seconds only when you want Wi-Fi setup.
 
-## Install Beta 21
+## Install Beta 22
 
 Already running this edition? Skip to [the settings guide](#which-interface-should-i-open).
 
@@ -129,7 +139,7 @@ Compatible Radio Stable and r35 storage keeps its station list. A blank chip or 
 
 ### Use the downloadable kit on r35
 
-1. Confirm the r35 layout and keep a private full-flash backup. Download the [update kit](edition/releases/beta21/Muse-Radio-Squeezelite-beta21.zip), extract it and open a terminal in the folder containing `web`.
+1. Confirm the r35 layout and keep a private full-flash backup. Download the [update kit](edition/releases/beta22/Muse-Radio-Squeezelite-beta22.zip), extract it and open a terminal in the folder containing `web`.
 2. Run the following command and leave the terminal open.
 
    ```sh
@@ -142,7 +152,7 @@ Compatible Radio Stable and r35 storage keeps its station list. A blank chip or 
 
 ![Local installer with the Squeezelite Edition selected and the separate Open settings over USB button](edition/docs/guide/installer.png)
 
-**Keep your presets.** The kit writes the application partition only. Leave flash erase off. To go back, select **Muse Radio S3 - Restore official r35** and repeat the update procedure. Both images leave the settings partition in place. [Verify the SHA-256 checksums](edition/releases/beta21/SHA256SUMS).
+**Keep your presets.** The kit writes the application partition only. Leave flash erase off. To go back, select **Muse Radio S3 - Restore official r35** and repeat the update procedure. Both images leave the settings partition in place. [Verify the SHA-256 checksums](edition/releases/beta22/SHA256SUMS).
 
 ## Which interface should I open?
 
@@ -250,6 +260,6 @@ python firmware.py build muse-radio-s3-squeezelite
 python firmware.py verify muse-radio-s3-squeezelite
 ```
 
-[Application image](edition/releases/beta21/application-0b716d753825525b.bin) · 4,145,312 bytes · offset `0x400000` on a verified r35 layout.
+[Application image](edition/releases/beta22/application-fcd6f280eafb9f99.bin) · 4,150,432 bytes · offset `0x400000` on a verified r35 layout.
 
 [Radio source](edition/targets/muse-radio/) · [Shared S31 player](edition/targets/squeezelite-s31/components/squeezelite/) · [USB transport](edition/common/serial/) · [Technical guide and community contributions](edition/MUSE-SQUEEZELITE.md) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)

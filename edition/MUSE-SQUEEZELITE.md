@@ -37,6 +37,14 @@ Extract the kit. From its folder run `python -m http.server 8767 --bind 127.0.0.
 | Press CHECK locally | Radio → USB → Squeezelite → Radio. Without a connected LMS the cycle is simply Radio ↔ USB. |
 | Press 1, 2 or 3 | Recall the corresponding preset outside setup and the LMS browser |
 
+## Beta 22 · Radio stations and artwork
+
+The large line shows the preset name. The smaller line scrolls the title and artist. For live LMS streams the station name depends on the information supplied by the server.
+
+FIP can fall back to the original image when a thumbnail fails. The player retries a failed radio image up to twice. A station that sends no usable artwork still shows the source icon.
+
+The first boot replaces the exact retired RFI URL in local presets and the catalog. For favorites stored separately in LMS, use `http://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3`. Check DNS on the LMS server if the station works only in direct radio mode.
+
 ## Beta 21 · Browse LMS on the radio
 
 Connect the Muse to Wi-Fi and select it in LMS. On the radio, tap **CHECK** until **Squeezelite** appears. This page is offered when the player is connected to LMS and knows its HTTP endpoint. Turning the station knob also opens the menu during LMS playback.

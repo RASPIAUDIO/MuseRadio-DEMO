@@ -38,7 +38,7 @@ void muse_lms_refresh(uint32_t token, uint32_t ip, uint16_t port, const char* ma
   if (!inet_ntop(AF_INET, &ip, addr, sizeof(addr))) return;
   const String root = String("http://") + addr + ":" + String(port);
   snprintf(query, sizeof(query),
-    "{\"id\":1,\"method\":\"slim.request\",\"params\":[\"%s\",[\"status\",\"-\",1,\"tags:alt\"]]}", mac);
+    "{\"id\":1,\"method\":\"slim.request\",\"params\":[\"%s\",[\"status\",\"-\",1,\"tags:altNKc\"]]}", mac);
   constexpr size_t limit = 12 * 1024;
   auto* json = static_cast<uint8_t*>(heap_caps_malloc(limit+1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (!json) return;
@@ -54,29 +54,53 @@ void muse_lms_refresh(uint32_t token, uint32_t ip, uint16_t port, const char* ma
     return cJSON_IsString(value) ? value->valuestring : "";
   };
   String title(field("title")), artist(field("artist")), album(field("album"));
+  String stationName(field("remote_title")), artwork(field("artwork_url")), coverId(field("coverid"));
   auto* duration=cJSON_GetObjectItemCaseSensitive(result,"duration");
   auto* remote=cJSON_GetObjectItemCaseSensitive(result,"remote");
   auto* current=cJSON_GetObjectItemCaseSensitive(result,"current_title");
   if (!title.length() && cJSON_IsString(current)) title=current->valuestring;
   const bool live=(cJSON_IsTrue(remote) || (cJSON_IsNumber(remote) && remote->valueint))
             && (!cJSON_IsNumber(duration) || duration->valuedouble<=0);
+  if (!live) stationName="";
+  if (live && !stationName.length() && cJSON_IsString(current) &&
+      title!=current->valuestring && !strstr(current->valuestring,"://"))
+    stationName=current->valuestring;
   cJSON_Delete(reply);
+  if (!title.length() && stationName.length()) title=stationName;
   if (!title.length() || !lms.owns(token)) return;
-  const String track = title + "\n" + artist + "\n" + album;
+  const String track = title + "\n" + artist + "\n" + album + "\n" + stationName +
+                       "\n" + artwork + "\n" + coverId;
   lmsLive=live;
   if (token == previousToken && previousTrack == track) {
     if (!retry || (int32_t)(millis()-retry)<0) return;
   } else {
     attempts=0;
-    lms.metadata(token,title.c_str(),artist.length()?artist.c_str():album.c_str());
+    lms.metadata(token,title.c_str(),artist.length()?artist.c_str():album.c_str(),stationName.c_str());
     lms.artwork(token,nullptr);
   }
   retry=++attempts<3 ? millis()+4500 : 0;
-  constexpr size_t maxArt = 64 * 1024;
+  constexpr size_t maxArt = 128 * 1024;
   auto* jpeg = static_cast<uint8_t*>(heap_caps_malloc(maxArt, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (!jpeg) return;
   size_t size = readLmsResponse(root+"/music/current/cover_120x120.jpg?player="+mac, nullptr, jpeg, maxArt);
   void* pixels = size && lms.owns(token) ? events.decodeArtwork(jpeg, size) : nullptr;
+  // Only accept relative, image-specific LMS paths. Never fetch an arbitrary
+  // stream-supplied host. The server handles external art via music/current.
+  if (!pixels && lms.owns(token)) {
+    String fallback;
+    if (coverId.length()==8 && strspn(coverId.c_str(),"0123456789abcdefABCDEF")==8)
+      fallback="/music/"+coverId+"/cover_120x120.jpg";
+    if (artwork.startsWith(root+"/")) artwork.remove(0,root.length());
+    if (artwork.length()<=768 && (artwork.startsWith("/imageproxy/") ||
+        artwork.startsWith("/music/") || artwork.startsWith("/plugins/")) &&
+        artwork.indexOf("..")<0 && artwork.indexOf('\\')<0 &&
+        artwork.indexOf('\r')<0 && artwork.indexOf('\n')<0) fallback=artwork;
+    if (!fallback.length() && live) fallback="/music/current/cover.jpg?player="+String(mac);
+    if (fallback.length()) {
+      size=readLmsResponse(root+fallback,nullptr,jpeg,maxArt);
+      if (size && lms.owns(token)) pixels=events.decodeArtwork(jpeg,size);
+    }
+  }
   free(jpeg);
   if (pixels) {
     if (lms.artwork(token, pixels)) retry=0;

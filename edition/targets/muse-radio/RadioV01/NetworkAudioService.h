@@ -10,7 +10,7 @@ struct NetworkAudioHooks {
   void (*begin)(AudioMode source);
   void (*end)(AudioMode source);
   void (*volume)(AudioMode source, uint8_t percent, bool muted);
-  void (*metadata)(AudioMode source, const char* title, const char* artist);
+  void (*metadata)(AudioMode source, const char* title, const char* artist, const char* station);
   void* (*decodeArtwork)(const uint8_t* jpeg, size_t length);
   void (*showArtwork)(AudioMode source, const void* image);
 };

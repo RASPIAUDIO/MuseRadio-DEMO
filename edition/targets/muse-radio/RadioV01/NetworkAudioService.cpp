@@ -206,9 +206,9 @@ class Stream {
     if (ownsLocked(id)) events.volume(source, percent, muted);
   }
 
-  void metadata(uint32_t id, const char* title, const char* artist) {
+  void metadata(uint32_t id, const char* title, const char* artist, const char* station = nullptr) {
     std::lock_guard<std::mutex> lock(networkSessionMutex);
-    if (ownsLocked(id)) events.metadata(source, title, artist);
+    if (ownsLocked(id)) events.metadata(source, title, artist, station);
   }
 
   void updateProgress(uint32_t id, bool known, uint32_t positionMs) {

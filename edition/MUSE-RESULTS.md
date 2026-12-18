@@ -2,6 +2,21 @@
 
 [Setup and rollback](MUSE-SQUEEZELITE.md) · [Linked component sizes](docs/muse-edition/components.csv) · [Hardware samples](docs/muse-edition/measurements.csv)
 
+## Beta 22 · Station names, artwork and RFI
+
+**Release image** · 4,150,432 bytes, with 43,872 bytes free in app0. SHA-256 `fcd6f280eafb9f99d3f7162c644f5cc1b7f2e223d2699dbb6d67c10c37a1303a`.
+
+| Check | Result |
+| --- | --- |
+| Release binary in esp-emu | Updated the retired RFI preset and preserved a custom URL. Lab FM kept its name and received the track and artist. The first logo request returned HTTP 404. The retry succeeded and the player sent the image to the display. |
+| Live LMS fixture in esp-emu | Received the station name independently of title and artist. After a 404 for the default thumbnail, the player loaded artwork from the LMS plugin path. |
+| Host tests | Passed source handover, microphone rate conversion, volume, USB range, EQ and all 43 LMS browser redraw comparisons. Chrome passed the desktop and mobile settings checks. |
+| Muse Radio S3 test build | The app passed flash readback. Direct RFI decoded MP3 at 44.1 kHz. FIP decoded AAC at 48 kHz and sent covers to the display across track changes. The final direct RFI and FIP check showed zero buffer events and zero short writes. |
+
+**Scope** · The hardware tests used the development build. Only the version identifiers changed for the release rebuild. Device counters and emulator output were checked. Listening and physical screen inspection remain unconfirmed.
+
+**LMS network caveat** · The local Lyrion 9.0.3 server failed two DNS lookups for the RFI host. A temporary IP test played the same MP3 stream through LMS for 16 seconds and returned to FIP. The direct radio resolved the hostname successfully. Keep the hostname in favorites because streaming IPs may change.
+
 ## Beta 21 · LMS browser and audio regression tests
 
 **Muse Radio S3 · esp-emu · Lyrion Music Server 9.0.3**

@@ -1,12 +1,12 @@
 # Vibe-code your Muse Radio
 
-**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Radio Squeezelite Edition · Beta 21
+**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Radio Squeezelite Edition · Beta 22
 
 [Copy the prompt](#give-this-to-your-agent) · [Hardware](#hardware-map) · [Audio codec](#es8388-field-guide) · [USB commands](#talk-to-the-radio) · [Build](#build-the-right-firmware) · [Fast tests](#test-in-seconds) · [Emulation](#run-the-firmware-without-a-radio) · [Installation](#put-it-on-a-radio)
 
 ## Give this to your agent
 
-Open the [edition branch](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/codex/muse-radio-squeezelite-beta21) in your coding tool. In a chat, attach this file and the source tree or give the assistant repository access. A chat with no tools can propose a patch. Only an agent with the files and a working toolchain can run it.
+Open the [edition branch](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/codex/muse-radio-squeezelite-beta22) in your coding tool. In a chat, attach this file and the source tree or give the assistant repository access. A chat with no tools can propose a patch. Only an agent with the files and a working toolchain can run it.
 
 Copy this block and change the first line. You can describe your idea in any language.
 
@@ -17,8 +17,8 @@ previous listening level for next time. Cancel the timer on source change.
 
 You are helping me modify a RASPIAUDIO Muse Radio ESP32-S3, 8 MiB + 8 MiB.
 Use https://github.com/RASPIAUDIO/MuseRadio-DEMO
-Branch codex/muse-radio-squeezelite-beta21. Read the full guide first.
-https://raw.githubusercontent.com/RASPIAUDIO/MuseRadio-DEMO/codex/muse-radio-squeezelite-beta21/AGENTS.md
+Branch codex/muse-radio-squeezelite-beta22. Read the full guide first.
+https://raw.githubusercontent.com/RASPIAUDIO/MuseRadio-DEMO/codex/muse-radio-squeezelite-beta22/AGENTS.md
 If your context cuts off, reopen the relevant AGENTS.md sections by heading.
 Work under edition/ for the board muse-radio-s3-squeezelite.
 Check the revision and local changes. Keep my other edits intact.
@@ -47,7 +47,7 @@ The examples are project ideas. A voice assistant would also need a trigger, spe
 
 ## Find the right code
 
-This guide follows the [published Beta 21 source](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/v2.0-squeezelite-beta21) at `3567a11527a2eb5dbb8b39ec2b075c1965d2f7a9`. The working branch includes this guide. Check `git rev-parse HEAD` when comparing revisions. The default repository branch and the default PlatformIO environment can give you a different player.
+This guide follows the [published Beta 22 source](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/v2.0-squeezelite-beta22). The working branch includes this guide. Check `git rev-parse HEAD` when comparing revisions. The default repository branch and the default PlatformIO environment can give you a different player.
 
 **Directory key** · Commands below run from [edition/](edition/) unless stated otherwise. **M** means [targets/muse-radio](edition/targets/muse-radio/). **R** means [M/RadioV01](edition/targets/muse-radio/RadioV01/). Start at [R/RadioV01.ino](edition/targets/muse-radio/RadioV01/RadioV01.ino), search by symbol and follow the active compile flags. The same file contains older factory tests.
 
@@ -215,7 +215,7 @@ Start with a short local path, Git, Python 3.11 and a few GiB of free space for 
 Windows PowerShell recipe from a **new** parent directory, using an isolated Python environment outside the Git checkout.
 
 ```powershell
-git clone --single-branch --branch codex/muse-radio-squeezelite-beta21 https://github.com/RASPIAUDIO/MuseRadio-DEMO.git muse
+git clone --single-branch --branch codex/muse-radio-squeezelite-beta22 https://github.com/RASPIAUDIO/MuseRadio-DEMO.git muse
 py -3.11 -m venv muse-venv
 $py = (Resolve-Path .\muse-venv\Scripts\python.exe).Path
 $env:Path = (Split-Path -Parent $py) + ";" + $env:Path
@@ -238,7 +238,7 @@ For an existing checkout, keep your virtual environment. Run from `edition/` wit
 2. [platformio.ini](edition/targets/muse-radio/platformio.ini) uses `muse_radio_squeezelite` → `muse_radio_network_preview` → `muse_radio_radio_and_more`. Plain `pio run` selects the older default. For compile-only work use `python -m platformio run -d targets/muse-radio -e muse_radio_squeezelite`. This bypasses the wrapper's package and bench paths. Use the wrapper again for verification or simulation.
 3. Pioarduino **55.03.38**, Arduino-ESP32 **3.3.8**, ESP-IDF **5.5.4**, GNU C++20 and the Xtensa compiler come from that profile. [dependencies.lock](edition/targets/muse-radio/dependencies.lock) records IDF components. Preserve the local libraries and [framework include script](edition/targets/muse-radio/scripts/framework_includes.py). `MuseHTTPClient.h` avoids a conflicting HTTP client. The bundled ESP32-audioI2S is based on 3.4.5 with local changes. Keep the environment name intact because [CMake](edition/targets/muse-radio/CMakeLists.txt) and [the sketch component](edition/targets/muse-radio/RadioV01/CMakeLists.txt) select components by build directory suffix.
 4. Check `ENABLE_MUSE_NETWORK_AUDIO=1`, `ENABLE_MUSE_LMS=1`, `ENABLE_USB_AUDIO=1`, `ENABLE_USB_MIC=1`, `ENABLE_USB_DEBUG_CDC=1`, `AUDIO_ENABLE_I2S_RX=1`, `ENABLE_USB_MEDIA_KEYS=0`, `ENABLE_USB_DISPLAY=0`, `ARDUINO_USB_MODE=0`. Speaker, feedback, microphone and CDC exhaust the available non-control IN endpoints in this profile. Do not copy a USB display or HID proof-of-concept descriptor.
-5. The sketch overrides older version strings for this profile. Look for `Squeeze-beta21` on the device, `2.0-squeezelite-beta21` in Improv and the manifest, and `muse_beta21` in the LMS component. Only coordinate a version bump for a requested release.
+5. The sketch overrides older version strings for this profile. Look for `Squeeze-b22` on the device, `2.0-squeezelite-beta22` in Improv and the manifest, and `muse_beta22` in the LMS component. Only coordinate a version bump for a requested release.
 
 **Outputs** · The first run can spend several minutes at `Reading CMake configuration` while the IDF component manager fetches dependencies. Check `targets/muse-radio/managed_components/` for progress. The log lives at `build/muse-s3-muse_radio_squeezelite.log`. Under `build/muse-s3-muse_radio_squeezelite/muse_radio_squeezelite/` find `firmware.elf`, `firmware.bin`, `firmware.factory.bin`, `partitions.bin` and `flasher_args.json`. Under `dist/web/SerialConfig/firmware/muse-radio-s3-squeezelite/` find `manifest.json`, `upgrade.json` and the hashed application. Verify checks the image, SHA-256, chip, slot and sector erase boundaries against a synthetic flash. It cannot inspect a connected radio.
 
@@ -252,7 +252,7 @@ For an existing checkout, keep your virtual environment. Run from `edition/` wit
 | coredump | `0x3F0000` | `0x010000` | Crash information, potentially private |
 | app0 | `0x400000` | `0x400000` | Only application slot in this table |
 
-The published [Beta 21 app](edition/releases/beta21/application-0b716d753825525b.bin) is **4,145,312 bytes**, leaving **48,992 bytes** before the 4 MiB limit. SHA-256 `0b716d753825525bb02a7d3e92647c7264307c7171d9af9c30ef9dca54e95d68` identifies that release file. A clean Windows checkout of the tagged source built here with Python 3.11.15 and PlatformIO 6.1.19 produced 4,146,976 bytes with 47,328 free and passed the MP3 exercise. A local rebuild can differ. Measure yours. The gap below LittleFS is outside app0. If size grows, inspect the map and [component sizes](edition/docs/muse-edition/components.csv) before adding assets or dependencies.
+The published [Beta 22 app](edition/releases/beta22/application-fcd6f280eafb9f99.bin) is **4,150,432 bytes**, leaving **43,872 bytes** before the 4 MiB limit. SHA-256 `fcd6f280eafb9f99d3f7162c644f5cc1b7f2e223d2699dbb6d67c10c37a1303a` identifies that release file. A local rebuild can differ. Measure yours. The gap below LittleFS is outside app0. If size grows, inspect the map and [component sizes](edition/docs/muse-edition/components.csv) before adding assets or dependencies.
 
 ```powershell
 & $py -c "from pathlib import Path; import hashlib; b=Path('build/muse-s3-muse_radio_squeezelite/muse_radio_squeezelite/firmware.bin').read_bytes(); print(len(b),'bytes,',4194304-len(b),'free, SHA256',hashlib.sha256(b).hexdigest())"
@@ -359,9 +359,11 @@ unshare -Urn "$lab/venv/bin/python" -u tools/bench-muse-browser.py --lab "$lab"
 - [Browser bench](edition/tools/bench-muse-browser.py) · Virtual ADC1 and GPIO6/7/45 exercise offline CHECK, connection, selection, return and disconnect. Look for `PASS` including second-track selection and preset restoration. The parent starts the `--panel` child itself. Running that flag alone waits for a control file that the parent creates.
 - **Evidence boundary** · Both scripts use deterministic test peers. For real LMS, select the Muse in [Lyrion Music Server](https://lyrion.org/), ungroup it, play fixtures and compare server conversion settings, the announced capabilities, actual stream format and device diagnostics. [Published results](edition/MUSE-RESULTS.md) separate direct decoding, Lyrion 9.0.3 negotiation and physical testing. Emulation cannot confirm acoustic quality, electrical levels, jack polarity on a new PCB, Wi-Fi range, host USB enumeration or proprietary-service authentication.
 
+**Station display and covers** · Run [the radio regression](edition/tools/bench-muse-radio-art.py) in its own isolated lab. Use its `--seed` option and the LittleFS packing instructions at the top of the file. The test checks a retired RFI preset, a custom URL, an ICY logo that initially fails and a live LMS track with alternate artwork. Run with `unshare -Urn` and the lab Python as above.
+
 ## Put it on a radio
 
-**Only when asked to flash** · Identify the physical model and existing layout first. Keep a full 8 MiB backup private and outside any server root. For a known r35-compatible Muse, an application update writes only app0. If the partition table differs, stop the application-only path and use the supported [installer and migration instructions](README.md#install-beta-21). Never use a generated emulator flash dump on a real device.
+**Only when asked to flash** · Identify the physical model and existing layout first. Keep a full 8 MiB backup private and outside any server root. For a known r35-compatible Muse, an application update writes only app0. If the partition table differs, stop the application-only path and use the supported [installer and migration instructions](README.md#install-beta-22). Never use a generated emulator flash dump on a real device.
 
 1. For a custom build use `python firmware.py serve --port 8767` from `edition/`, then open [local SerialConfig](http://127.0.0.1:8767/SerialConfig/) in desktop Chrome. For a published build use [RaspiAudio Apps](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3). Check the displayed target and version.
 2. Connect a data cable. Close other serial clients. With the radio off, depress the recessed BOOT switch inside the headphone jack with a suitable slim tip, power on, then release. Select the **bootloader** port in Chrome. Leave **Erase all** off to preserve compatible settings.

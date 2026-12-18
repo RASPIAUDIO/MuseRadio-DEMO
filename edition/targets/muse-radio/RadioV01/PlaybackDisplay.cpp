@@ -85,24 +85,27 @@ void drawDiagnostics(TFT_eSPI& screen, const PlaybackDisplayData& data) {
   }
 }
 
-void drawTitle(TFT_eSPI& screen, const char* title, uint32_t elapsed, bool redraw) {
+// Each row owns its scroll offset. A track change must not restart the station name.
+template<int Font, int Y, int Height>
+void drawTextRow(TFT_eSPI& screen, const char* text, uint32_t elapsed, bool redraw) {
   static int lastOffset = -1;
   static TFT_eSprite sprite(&screen);
   if (!sprite.created()) {
     sprite.setColorDepth(16);
-    if (!sprite.createSprite(TITLE_W, TITLE_H)) return;
+    if (!sprite.createSprite(TITLE_W, Height)) return;
+    redraw = true;
   }
-  const int width = sprite.textWidth(title, 4);
+  const int width = sprite.textWidth(text, Font);
   const int cycle = width + 32;
   const int offset = width <= TITLE_W || elapsed < 900 ? 0 : ((elapsed - 900) / 36) % cycle;
   if (!redraw && offset == lastOffset) return;
   lastOffset = offset;
   sprite.fillSprite(TFT_BLACK);
-  sprite.setTextColor(TFT_WHITE, TFT_BLACK);
+  sprite.setTextColor(Font==4 ? TFT_WHITE : TFT_SILVER, TFT_BLACK);
   sprite.setTextDatum(TL_DATUM);
-  sprite.drawString(title, -offset, 1, 4);
-  if (offset > 0) sprite.drawString(title, cycle - offset, 1, 4);
-  sprite.pushSprite(X, TITLE_Y);
+  sprite.drawString(text, -offset, Font==4 ? 1 : 2, Font);
+  if (offset > 0) sprite.drawString(text, cycle - offset, Font==4 ? 1 : 2, Font);
+  sprite.pushSprite(X,Y);
 }
 
 // The volume bar temporarily replaces the transport symbol. The two
@@ -193,7 +196,8 @@ bool drawPlaybackDisplay(TFT_eSPI& screen, const PlaybackDisplayData& data, uint
   static uint32_t textChangedAt = 0;
   static uint32_t diagnosticsAt = 0;
   static char lastTitle[192];
-  static char lastSubtitle[96];
+  static char lastSubtitle[292];
+  static uint32_t subtitleAt = 0;
   static AudioMode previousMode = AudioMode::Radio;
   static bool previousDiagnostics = false;
   static bool previousCover = false;
@@ -233,18 +237,10 @@ bool drawPlaybackDisplay(TFT_eSPI& screen, const PlaybackDisplayData& data, uint
     }
     if (layoutChanged || subtitleChanged) {
       snprintf(lastSubtitle, sizeof(lastSubtitle), "%s", data.subtitle);
-      screen.fillRect(X, 124, TITLE_W, 18, TFT_BLACK);
-      screen.setTextDatum(TL_DATUM);
-      screen.setTextColor(TFT_SILVER, TFT_BLACK);
-      String subtitle(data.subtitle);
-      while (subtitle.length() && screen.textWidth(subtitle, 2) > TITLE_W) {
-        size_t end = subtitle.length() - 1;
-        while (end && (uint8_t(subtitle[end]) & 0xC0) == 0x80) --end;
-        subtitle.remove(end);
-      }
-      screen.drawString(subtitle, X, 126, 2);
+      subtitleAt = now;
     }
-    drawTitle(screen, lastTitle, now - textChangedAt, layoutChanged || titleChanged);
+    drawTextRow<4, TITLE_Y, TITLE_H>(screen, lastTitle, now - textChangedAt, layoutChanged || titleChanged);
+    drawTextRow<2, 124, 18>(screen, lastSubtitle, now - subtitleAt, layoutChanged || subtitleChanged);
     drawSpectrum(screen, data, layoutChanged);
     if (data.mode == AudioMode::Sendspin
 #if ENABLE_MUSE_LMS

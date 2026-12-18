@@ -9,7 +9,7 @@ idf_component_register(SRCS ${core} "player.c" "compressed.c"
     PRIV_REQUIRES esp_wifi esp_timer pthread esp_netif lwip espressif__esp_audio_codec)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     logprint=sl_logprint logtime=sl_logtime _gettime_ms_=sl_gettime_ms
-    EMBEDDED LINKALL LOOPBACK NO_FAAD BYTES_PER_FRAME=8 MUSE_LMS CUSTOM_VERSION=muse_beta21)
+    EMBEDDED LINKALL LOOPBACK NO_FAAD BYTES_PER_FRAME=8 MUSE_LMS CUSTOM_VERSION=muse_beta22)
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-error=maybe-uninitialized)
 foreach(option BUILD_PROGRAMS BUILD_EXAMPLES BUILD_DOCS BUILD_TESTING BUILD_CXXLIBS WITH_ASM ENABLE_MULTITHREADING INSTALL_MANPAGES INSTALL_DOCS INSTALL_CMAKE_PACKAGE_MODULE INSTALL_CMAKE_CONFIG_MODULE INSTALL_PKG_CONFIG_MODULE INSTALL_PKGCONFIG_MODULES)
   set(${option} OFF CACHE BOOL "" FORCE)

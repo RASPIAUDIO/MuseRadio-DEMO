@@ -72,7 +72,7 @@ static void loadFip(uint32_t epoch) {
   cJSON_Delete(doc);
   if (!title.length()) return;
   if (!url.startsWith("https://www.radiofrance.fr/s3/") || !server(url).length()) url="";
-  url.replace("/400x400_","/120x120_");
+  // Retain the canonical URL. Some Radio France images have no 120 px derivative.
   std::lock_guard<std::mutex> lock(guard);
   if (stationEpoch!=epoch || !audioModeRadioReady()) return;
   static uint32_t prior;
@@ -89,7 +89,8 @@ static void loadFip(uint32_t epoch) {
   }
 }
 static void worker(void*) {
-  uint32_t lastDone=0;
+  uint32_t lastDone=0, lastAttempt=0, retryAt=0;
+  unsigned attempts=0;
   for(;;) {
     ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(700));
     uint32_t epoch,token=0;
@@ -135,15 +136,30 @@ static void worker(void*) {
       url=imageUrl;
       token=artEpoch;
     }
+    if (token!=lastAttempt) { lastAttempt=token; attempts=0; }
+    if (attempts && (int32_t)(millis()-retryAt)<0) continue;
     constexpr size_t limit=128*1024;
     bytes=(uint8_t*)heap_caps_malloc(limit,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
-    size=get(url,bytes,limit);
+    String small=url;
+    if (url.startsWith("https://www.radiofrance.fr/s3/"))
+      small.replace("/400x400_","/120x120_");
+    size=get(small,bytes,limit);
     void* pixels=size?decodeNetworkArtwork(bytes,size):nullptr;
+    if (!pixels && small!=url) {
+      // A stale task cannot display a previous station's thumbnail.
+      bool current;
+      { std::lock_guard<std::mutex> lock(guard); current=epoch==stationEpoch && token==artEpoch; }
+      if (current) {
+        size=get(url,bytes,limit);
+        if (size) pixels=decodeNetworkArtwork(bytes,size);
+      }
+    }
     free(bytes);
     std::lock_guard<std::mutex> lock(guard);
     if (epoch==stationEpoch && token==artEpoch && audioModeRadioReady()) {
       if (pixels) setNetworkArtwork(AudioMode::Radio,pixels);
-      lastDone=token;
+      if (pixels || ++attempts>=3) lastDone=token;
+      else retryAt=millis()+5000*attempts;
     }
     free(pixels);
   }

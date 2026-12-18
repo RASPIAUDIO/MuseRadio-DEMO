@@ -113,8 +113,8 @@ PNG png;
 #undef MUSE_FIRMWARE_VERSION
 #undef MUSE_IMPROV_VERSION
 #if ENABLE_MUSE_LMS
-#define MUSE_FIRMWARE_VERSION "Squeeze-beta21"
-#define MUSE_IMPROV_VERSION "2.0-squeezelite-beta21"
+#define MUSE_FIRMWARE_VERSION "Squeeze-b22"
+#define MUSE_IMPROV_VERSION "2.0-squeezelite-beta22"
 #else
 #undef MUSE_FIRMWARE_VERSION
 #undef MUSE_IMPROV_VERSION
@@ -1524,7 +1524,7 @@ static String captiveWifiQrPayload()
 }
 
 static const char DEFAULT_RADIO_PRESETS[] =
-  "RFI|http://live02.rfi.fr/rfimonde-96k.mp3\n"
+  "RFI|http://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3\n"
   "France Culture|http://icecast.radiofrance.fr/franceculture-hifi.aac?id=openapi\n"
   "FIP|http://direct.fipradio.fr/live/fip-hifi.aac\n"
   "RTL|http://streaming.radio.rtl.fr/rtl-1-44-128?listen=webCwsBCggNCQgLDQUGBAcGBg\n"
@@ -1553,7 +1553,7 @@ static const char DEFAULT_RADIO_CATALOG[] =
   "FIP Groove|Funk|FR|http://direct.fipradio.fr/live/fip-webradio3.mp3\n"
   "FIP Rock|Rock|FR|http://direct.fipradio.fr/live/fip-webradio1.mp3\n"
   "Mouv|Hip-hop|FR|http://direct.mouv.fr/live/mouv-midfi.mp3\n"
-  "RFI Monde|News|FR|http://live02.rfi.fr/rfimonde-96k.mp3\n"
+  "RFI Monde|News|FR|http://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3\n"
   "RTL|Talk|FR|http://streaming.radio.rtl.fr/rtl-1-44-128?listen=webCwsBCggNCQgLDQUGBAcGBg\n"
   "Europe 1|Talk|FR|http://ais-live.cloud-services.paris:8000/europe1.mp3\n"
   "RMC|Talk|FR|https://audio.bfmtv.com/rmcradio_128.mp3\n"
@@ -1671,6 +1671,47 @@ static void repairStationUrlPrefixes()
   }
 }
 
+// Only replace exact retired factory URLs, including entries saved before this update.
+// Preserve custom stations, query strings, line order and CRLF in the catalogue.
+static void migrateRfiStream()
+{
+  static const char *legacy = "http://live02.rfi.fr/rfimonde-96k.mp3";
+  static const char *replacement = "http://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3";
+  for (const char *path : {RADIO_LINK_PATH, RADIO_CATALOG_PATH}) {
+    File in = LittleFS.open(path, FILE_READ);
+    if (!in) continue;
+    const size_t size = in.size();
+    String content = in.readString();
+    in.close();
+    if (content.length() != size || content.indexOf(legacy) < 0) continue;
+    const bool catalogue = strcmp(path,RADIO_CATALOG_PATH)==0;
+    String result;
+    if (!result.reserve(size + 64)) continue;
+    bool ok = true;
+    unsigned start = 0, changes = 0;
+    while (start < size && ok) {
+      int end = content.indexOf('\n',start);
+      unsigned next = end < 0 ? size : unsigned(end+1);
+      unsigned stop=next;
+      while (stop>start && (content[stop-1]=='\r' || content[stop-1]=='\n')) --stop;
+      unsigned pos = start;
+      if (catalogue) {
+        pos=stop;
+        while (pos>start && content[pos-1]!='|') --pos;
+      }
+      if ((!catalogue || pos>start) && stop-pos==strlen(legacy) &&
+          !memcmp(content.c_str()+pos,legacy,stop-pos)) {
+        ok = (! (pos-start) || result.concat(content.c_str()+start,pos-start)) &&
+             result.concat(replacement) && (next==stop || result.concat(content.c_str()+stop,next-stop));
+        ++changes;
+      } else ok=result.concat(content.c_str()+start,next-start);
+      start=next;
+    }
+    if (ok && changes && result.length()==size+changes*(strlen(replacement)-strlen(legacy)))
+      writeTextAtomically(path,result);
+  }
+}
+
 static void migrateFranceCultureStream()
 {
   static const char *currentUrl =
@@ -1710,6 +1751,7 @@ static void ensureLocalRadioData()
     writeDefaultCatalog();
   }
   migrateFranceCultureStream();
+  migrateRfiStream();
 }
 
 static bool isValidRadioUrl(const String &url)
@@ -3039,7 +3081,7 @@ static std::atomic<bool> audioInfoToggle{false};
 static bool audioInfoVisible = false;
 static uint32_t emptyPresetAt = 0;
 
-static void setPlaybackLabels(AudioMode mode, const char* title, const char* subtitle, bool cover)
+static void storePlaybackLabels(AudioMode mode, const char* title, const char* subtitle, bool cover, const char* stationName)
 {
   PlaybackLabels labels{};
   auto copy=[](char* dest,size_t capacity,const char* src) {
@@ -3054,10 +3096,16 @@ static void setPlaybackLabels(AudioMode mode, const char* title, const char* sub
   };
   copy(labels.title,sizeof(labels.title),title);
   copy(labels.subtitle,sizeof(labels.subtitle),subtitle);
+  copy(labels.station,sizeof(labels.station),stationName);
   labels.cover = cover;
   portENTER_CRITICAL(&playbackLabelsLock);
   playbackSources[static_cast<size_t>(mode)] = labels;
   portEXIT_CRITICAL(&playbackLabelsLock);
+}
+
+static void setPlaybackLabels(AudioMode mode, const char* title, const char* subtitle, bool cover)
+{
+  storePlaybackLabels(mode,title,subtitle,cover,nullptr);
 }
 
 static void drawSpotifyStatus(const char* line)
@@ -3143,7 +3191,10 @@ void museNowPlaying(cJSON* obj, AudioMode mode) {
   portENTER_CRITICAL(&playbackLabelsLock);
   const PlaybackLabels labels = playbackSources[static_cast<size_t>(mode)];
   portEXIT_CRITICAL(&playbackLabelsLock);
-  if (mode==AudioMode::Radio) cJSON_AddNumberToObject(obj,"preset",station+1);
+  if (mode==AudioMode::Radio) {
+    cJSON_AddNumberToObject(obj,"preset",station+1);
+    cJSON_AddStringToObject(obj,"station",Rname(station));
+  } else if (labels.station[0]) cJSON_AddStringToObject(obj,"station",labels.station);
   if (labels.title[0]) cJSON_AddStringToObject(obj,"title",labels.title);
   if (labels.subtitle[0]) cJSON_AddStringToObject(obj,"artist",labels.subtitle);
   bool covered=false, sent=false;
@@ -3234,8 +3285,8 @@ static const NetworkAudioHooks networkAudioHooks{
     toDisplay = 2;
   },
   setNetworkVolume,
-  [](AudioMode source, const char* title, const char* artist) {
-    setPlaybackLabels(source, title, artist, false);
+  [](AudioMode source, const char* title, const char* artist, const char* stationName) {
+    storePlaybackLabels(source, title, artist, false, stationName);
   },
   decodeNetworkArtwork,
   setNetworkArtwork,
@@ -3279,8 +3330,10 @@ static void servicePlaybackDisplay(bool canDraw)
       data.bufferLabel = "Radio DMA gaps";
       data.bufferEvents = museRadioGaps();
 #endif
+#if !ENABLE_MUSE_LMS
       if (!labels.title[0]) data.title = Rname(station);
       if (labels.title[0] && !labels.subtitle[0]) data.subtitle = Rname(station);
+#endif
       break;
     case AudioMode::AirPlay:
       if (!labels.title[0]) data.title = airPlayDeviceName();
@@ -3379,6 +3432,19 @@ static void servicePlaybackDisplay(bool canDraw)
     networkArt = false;
   }
 #endif
+  #if ENABLE_MUSE_LMS
+  // Keep the large station line stable while track information changes below it.
+  char trackLine[sizeof(labels.title)+sizeof(labels.subtitle)+4];
+  const char* stationName = source==AudioMode::Radio ? Rname(station) : labels.station;
+  if (stationName[0] && (source==AudioMode::Radio ||
+      (source==AudioMode::Lms && !lmsIdle && !muse_lms_paused()))) {
+    const char* title = strcmp(stationName,labels.title)==0 ? "" : labels.title;
+    const char* artist = strcmp(stationName,labels.subtitle)==0 ? "" : labels.subtitle;
+    snprintf(trackLine,sizeof(trackLine),"%s%s%s",title,*title && *artist ? " - " : "",artist);
+    data.title=stationName;
+    data.subtitle=trackLine;
+  }
+  #endif
   if (jaugeB) data.volumePercent = (vol * 100 + maxVol / 2) / maxVol;
   const bool refreshed = drawPlaybackDisplay(tft, data, now, repaint);
 #if ENABLE_MUSE_NETWORK_AUDIO
