@@ -1,0 +1,10 @@
+.pio/
+__pycache__/
+lab/__pycache__/
+*.dpapi
+*.pem
+*.key
+*.bin
+*.raw
+*.log
+*.v1

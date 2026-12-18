@@ -1,0 +1,8 @@
+# Muse Radio S3 only. Install with a saved, verified 8 MiB backup.
+# Name, Type, SubType, Offset, Size
+nvs,data,nvs,0x9000,0x5000
+otadata,data,ota,0xe000,0x2000
+rescue,app,factory,0x10000,0x200000
+spiffs,data,spiffs,0x210000,0xe0000
+coredump,data,coredump,0x2f0000,0x10000
+app0,app,ota_0,0x300000,0x500000
