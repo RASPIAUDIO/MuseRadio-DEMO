@@ -2,7 +2,7 @@
 
 **[Publier une version OTA pas à pas · FR](PUBLIER-OTA.md)**
 
-See [GitHub OTA, signing and radio controls](OTA.md) for the current B24 flow. The [first migration results](RESULTS.md) describe the B23 prototype.
+See [GitHub OTA, signing and radio controls](OTA.md) and [B25 release verification](B25-TESTS.md). The [first migration results](RESULTS.md) describe the B23 prototype.
 
 This branch targets devices provisioned for Recovery B. The legacy player build and web installer still use the original layout. **Do not run the public app-only updater against a layout B board.** Its 0x400000 destination is inside the new player. Do not use any automatically merged factory image from this build either.
 

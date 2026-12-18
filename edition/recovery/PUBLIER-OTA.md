@@ -2,6 +2,8 @@
 
 **Exemple de passage de B24 à B25 · Muse Radio S3 · partitionnement B · 8 Mio**
 
+> **B25 est déjà publiée.** Pour la prochaine version, vérifier les numéros utilisés et choisir B26 ou plus. Voir le [compte rendu des tests B25](B25-TESTS.md).
+
 La radio consulte la release GitHub marquée **Latest**. Une fois la mise à jour proposée, l’utilisateur décide de l’installer sur la radio. Le webloader USB et la mise à jour Wi-Fi ont des circuits de publication distincts.
 
 | Pour B25 | Valeur exacte |
@@ -30,7 +32,7 @@ Exécuter les blocs dans **la même fenêtre PowerShell**, depuis la racine du d
 ```powershell
 $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.PowerShell.Utility
-$n = 25
+$n = 26  # Exemple pour la prochaine publication après B25. Vérifier la disponibilité du numéro.
 $tag = "muse-b-$n"
 $repo = 'RASPIAUDIO/MuseRadio-DEMO'
 $work = "F:\mb$n"
@@ -97,7 +99,7 @@ git push origin "refs/tags/$tag"
 if ($LASTEXITCODE) { throw 'Envoi du tag impossible' }
 ```
 
-1. Ouvrir [Nouvelle release](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/new) et sélectionner le tag existant **muse-b-25**. Vérifier le numéro et le commit.
+1. Ouvrir [Nouvelle release](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/new) et sélectionner le tag existant indiqué par `$tag` (**muse-b-25** dans le cas historique, **muse-b-26** pour B26). Vérifier le numéro et le commit.
 2. Saisir le titre et les changements visibles par l’utilisateur. Préciser la compatibilité avec les Muse Radio S3 déjà équipées du Recovery OTA B24 ou ultérieur.
 3. Déposer directement **muse-b.v1** et **muse-radio-b.bin** depuis `$out`. Garder ces noms exacts. Le ZIP du code généré par GitHub est indépendant.
 4. Cliquer sur **Save draft**. Rouvrir le brouillon et vérifier les deux pièces jointes. Le brouillon ne déclenche aucune notification sur les radios.
@@ -133,7 +135,7 @@ foreach ($name in $urls.Keys) {
 }
 ```
 
-Sur une Muse encore en B24, envoyer `ota check` dans la console série ou redémarrer et attendre environ 30 secondes avec le Wi-Fi connecté. Le contrôle automatique se répète toutes les 24 heures. Sur l’écran de lecture, maintenir la molette des stations pendant **1,5 s**, relâcher puis appuyer brièvement dessus pour installer. La molette de volume permet de reporter. Garder la radio alimentée.
+Pour reproduire le test historique B24 vers B25, utiliser une Muse encore en B24. Pour B26, partir de B25 et adapter les valeurs attendues ci-dessous. Envoyer `ota check` dans la console série ou redémarrer et attendre environ 30 secondes avec le Wi-Fi connecté. Le contrôle automatique se répète toutes les 24 heures. Sur l’écran de lecture, maintenir la molette des stations pendant **1,5 s**, relâcher puis appuyer brièvement dessus pour installer. La molette de volume permet de reporter. Garder la radio alimentée.
 
 | Dans `/api/system` | Interprétation |
 |---|---|
