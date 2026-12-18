@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="76" viewBox="0 0 460 76" role="img" aria-labelledby="title">
+  <title id="title">Install in your browser</title>
+  <rect x="1" y="1" width="458" height="74" rx="14" fill="#07182f" stroke="#ffce34" stroke-width="2"/>
+  <path d="M15 1H85L69 75H15A14 14 0 0 1 1 61V15A14 14 0 0 1 15 1Z" fill="#ffce34"/>
+  <g stroke="#07182f" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M39 21v23m-10-10 10 10 10-10M23 45v7a3 3 0 0 0 3 3h26a3 3 0 0 0 3-3v-7"/>
+  </g>
+  <text x="100" y="47" fill="#fff" font-family="Arial, Helvetica, sans-serif" font-size="27" font-weight="700">Install in your browser</text>
+  <path d="M410 47l19-19m-17 0h17v17" stroke="#ffce34" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
