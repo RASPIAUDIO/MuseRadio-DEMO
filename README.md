@@ -15,6 +15,12 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 > **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The downloadable application-only kit requires the r35 partition layout.
 
+### Make the radio your own
+
+**[Start with the AI coding guide](AGENTS.md#give-this-to-your-agent)** · Give ChatGPT, Qwen, Claude or Grok the [complete guide](AGENTS.md) and this edition's source. Replace the first line of the prompt with your idea, such as “Make the track title easier to read across the room.”
+
+The guide includes the [GPIO map](AGENTS.md#hardware-map), [ES8388 commands](AGENTS.md#es8388-field-guide), [build instructions](AGENTS.md#build-the-right-firmware) and [tests you can run without a radio](AGENTS.md#run-the-firmware-without-a-radio).
+
 ### What changed in Beta 21
 
 - **Browse LMS from the front panel.** Pick an album, playlist, favorite or radio service with the [station dial and buttons](#browse-lms-on-the-radio). Thanks to [maito78 for the original browser](https://github.com/maito78/MuseRadio-DEMO/commit/9a1af6b9ed847c6e911a90ed63d77d04bdb42219).
