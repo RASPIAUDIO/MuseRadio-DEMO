@@ -1,5 +1,11 @@
 # Muse Radio S3 · Squeezelite Edition
 
+<p align="center">
+  <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="460" alt="Install Radio Squeezelite Edition in your browser"></a>
+  <br>
+  Use Chrome on a computer and a USB data cable. <a href="#install-beta-21">Step-by-step guide</a>
+</p>
+
 **We brought our ESP32-S31 Squeezelite player to the Muse Radio S3.** Keep your Lyrion Music Server (LMS) library and multiroom setup, or use the radio on its own. No server is required for Internet radio, USB audio or AirPlay.
 
 Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in LMS. Stop the network stream and the Muse returns to the previous station or USB.
@@ -11,7 +17,7 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 *Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-**Beta 21** · [Install in Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Compare editions](#lms-is-optional) · [Get the USB update kit](edition/releases/beta21/Muse-Radio-Squeezelite-beta21.zip) · [Install](#install-beta-21) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
+**Beta 21** · [Compare editions](#lms-is-optional) · [Get the USB update kit](edition/releases/beta21/Muse-Radio-Squeezelite-beta21.zip) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
 
 > **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The downloadable application-only kit requires the r35 partition layout.
 
