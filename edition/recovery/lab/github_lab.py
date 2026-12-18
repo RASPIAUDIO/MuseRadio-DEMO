@@ -8,6 +8,10 @@ def exercise(env):
     boot,request,dump,rec,emu,web,legacy,stage=[env[k] for k in ('boot','request','dump','rec','emu','web','legacy','stage')]
     fixture,assets_dir=map(Path,sys.argv[6:8])
     test=assets(web,fixture,rec,True)
+    if sys.argv[5]=='github':
+        seed=env['seed'].read_bytes()
+        check(all(value in seed for value in (b'Lab FM',b'Custom',b'?custom=1')),
+              'Use the synthetic station list from edition/tools/bench-muse-radio-art.py --seed')
     if sys.argv[5]=='controls':
         card=bytes(121)
         blob=b''
@@ -174,7 +178,8 @@ def exercise(env):
             with boot('gh-result',done,True):
                 st=status('idle')
                 check(st['firmware']==f'2.0-squeezelite-b{revision}' and st['audio']['volume']==0,'version or mute')
-                check('Lab FM' in request('/system?presets=1').decode(),'missing preset')
+                presets=request('/system?presets=1').decode()
+                check(all(text in presets for text in ('Lab FM','Custom','?custom=1')),'missing preset or custom URL')
                 with pins() as c:
                     press(c,48)
                     restored=state()['audio']['volume']
