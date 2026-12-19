@@ -72,12 +72,12 @@ bool museUpdateRemote(const MuseRemote::Event& event){
         if(f==Review && shown && reviewEnd &&
            int32_t(event.started-(reviewEnd-12000))>0 &&
            int32_t(millis()-reviewEnd)<0){
-            if(event.key==Key::Ok && event.duration<500) museUpdateTune(0);
+            if(!event.custom && event.key==Key::Ok && event.duration<500) museUpdateTune(0);
             else if(event.key==Key::Back || event.key==Key::Mute) museUpdateLater();
         }
         return true;
     }
-    return f==Available && event.key==Key::Ok && event.duration>=1500 &&
+    return !event.custom && f==Available && event.key==Key::Ok && event.duration>=1500 &&
            museUpdateTune(event.duration);
 }
 void museUpdateService(TFT_eSPI& tft,bool visible){

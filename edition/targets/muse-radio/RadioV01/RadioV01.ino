@@ -4103,7 +4103,11 @@ static void startPeripheralTask(TaskFunction_t entry, const char* name, TaskHand
   // The button, battery, jack, IR and backlight tasks do not access flash storage.
   // Keep their stack sizes while leaving internal RAM for Wi-Fi and audio.
   const auto stackCaps = (psramFound() ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL) | MALLOC_CAP_8BIT;
-  const auto status = xTaskCreatePinnedToCoreWithCaps(entry, name, stackBytes, nullptr, 5, &task, 1, stackCaps);
+  // RMT delivers decoded events via a queue. Keep direct UI/codec GPIO users
+  // with the Arduino loop. Do not compete with USB and the decoder at p5.
+  const bool irReader = strcmp(name,"remote")==0;
+  const auto status = xTaskCreatePinnedToCoreWithCaps(entry, name, stackBytes, nullptr,
+                                                     irReader ? 3 : 5, &task, irReader ? 0 : 1, stackCaps);
 #else
   const auto status = xTaskCreatePinnedToCore(entry, name, stackBytes, nullptr, 5, &task, 1);
 #endif
@@ -4419,13 +4423,19 @@ static void remote(void*)
   bool armed = false;
   for (;;) {
     const uint32_t now = millis();
-    enqueueRemote(decoder.poll(now));
-    if (armed && rmtReceiveCompleted(IR)) {
-      const uint32_t raw = MuseRemote::nec(symbols, count);
-      if (raw) enqueueRemote(decoder.frame(now, raw, raw == MuseRemote::repeatCode));
-      else decoder.cancel();
-      armed = false;
+    const bool ready=armed && rmtReceiveCompleted(IR);
+    const uint32_t raw=ready?MuseRemote::nec(symbols,count):0;
+    MuseRemote::Key mapped=MuseRemote::Key::None;
+#if ENABLE_MUSE_NETWORK_AUDIO && ENABLE_MUSE_LMS
+    if (MuseRemote::readFrame(raw,mapped)) decoder.cancel();
+    else
+#endif
+    {
+      enqueueRemote(decoder.poll(now));
+      if (raw) enqueueRemote(decoder.frame(now,raw,raw==MuseRemote::repeatCode,mapped));
+      else if (ready) decoder.cancel();
     }
+    if (ready) armed=false;
     if (!armed) {
       count = RMT_SYMBOLS_OF(symbols);
       armed = rmtReadAsync(IR, symbols, &count);
@@ -5336,7 +5346,13 @@ static bool duplexFooter(bool visible) {
   bool listening=false;
   MuseHA::TimerGauge gauge;
   if (control.mode==Mode::Off && MuseHA::banner(line,sizeof(line),listening,gauge)) {
-    if (previous!=10+int(listening) || millis()-lastDraw>=180) {
+    static char lastLine[sizeof(line)]{};
+    static MuseHA::TimerGauge lastGauge{};
+    const bool changed=strcmp(line,lastLine) || lastGauge.state!=gauge.state ||
+                       lastGauge.permille!=gauge.permille;
+    // Keep the periodic repair for screens redrawn by a different owner.
+    if (previous!=10+int(listening) || millis()-lastDraw>=(changed?180U:950U)) {
+      memcpy(lastLine,line,sizeof(line)); lastGauge=gauge;
       if (previous<10) displayON();
       uint16_t color=listening ? TFT_RED : TFT_NAVY;
       using Gauge = MuseHA::TimerGauge;

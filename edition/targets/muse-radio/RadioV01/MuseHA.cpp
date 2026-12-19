@@ -39,6 +39,8 @@ std::mutex audioLock, uiLock;
 Speech* audio=nullptr;
 // Wake configuration persists, consent does not. Only the VOL GPIO can arm.
 constexpr unsigned defaults=MuseWake::pack(0,0,1);
+std::atomic<unsigned> replies{0},followups{0};
+std::atomic<bool> continuing{false};
 std::atomic<unsigned> prefsWake{defaults},eventWake{0};
 std::atomic<bool> armed{false}, sampling{false},automatic{false},screenOk{false};
 unsigned epoch=1,mask=0;
@@ -108,7 +110,7 @@ void release(const char* reason) {
   {
     std::lock_guard<std::mutex> guard(audioLock);
     phase=Stage::Idle; quick=false; historyBytes=0; overlay={}; overlayClock=false;
-    lastTurn=millis(); wakeMask(0); local={}; automatic=false;
+    lastTurn=millis(); wakeMask(0); local={}; automatic=false; continuing=false;
     discardMic();
     audio->clear();
   }
@@ -121,6 +123,8 @@ bool active() { return phase!=Stage::Idle; }
 bool verificationReady() { return negotiated && willing(prefsWake); }
 unsigned announcementCount() { return announced; }
 unsigned announcementErrors() { return failed; }
+unsigned replyCount() { return replies; }
+unsigned followCount() { return followups; }
 unsigned displayCount() { return displayed; }
 unsigned alarmCount() { return alarms; }
 unsigned timerCount() { std::lock_guard<std::mutex> guard(uiLock); return timers.count(); }
@@ -130,9 +134,9 @@ unsigned wakeConfig() { return prefsWake; }
 bool wakeArmed() { return armed; }
 bool wakeListening() { return sampling; }
 bool wantsSamples() { return capturing() || sampling; }
-bool saveWake(unsigned w,unsigned a,unsigned s,unsigned l,unsigned v) {
-  if (!MuseWake::valid(w,a,s,l,v)) return false;
-  const unsigned value=MuseWake::pack(w,a,s,l,v);
+bool saveWake(unsigned w,unsigned a,unsigned s,unsigned l,unsigned v,unsigned follow) {
+  if (!MuseWake::valid(w,a,s,l,v) || follow>1 || (follow && (!w || a))) return false;
+  const unsigned value=MuseWake::pack(w,a,s,l,v)|(follow<<17);
   Preferences store;
   if (!store.begin(ns,false) || store.putUInt("wake",value)!=sizeof(uint32_t)) return false;
   std::lock_guard<std::mutex> guard(audioLock);
@@ -432,7 +436,41 @@ struct Session {
     }
   }
   bool states=false, services=false, hello=false;
-  bool expectReply=false;
+  bool expectReply=false,requested=false,hasReply=false,receivedAudio=false;
+  unsigned rounds=0;
+  char conversation[129]{};
+  // Called after the last TTS samples leave the mixer, never on RUN_END alone.
+  bool followUp() {
+    std::lock_guard<std::mutex> guard(audioLock);
+    if (!requested || !conversation[0] || rounds>=3 || !receivedAudio ||
+        !MuseWake::follow(prefsWake) || !automatic || !armed || !screenOk ||
+        !configured || !subscribed || abortRun || MuseDuplex::control.mode!=MuseDuplex::Mode::Off)
+      return false;
+    discardMic();
+    audio->mic=static_cast<int16_t*>(heap_caps_malloc(Speech::limit*sizeof(int16_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+    if (!audio->mic) return false;
+    wakeMask(0); local={}; endpoint={}; audio->clear();
+    quick=false; historyBytes=0; continuing=true;
+    ++rounds; ++followups;
+    pressedAt=lastTurn=millis();
+    phase=Stage::AutoCapture;
+    show("MIC ON   Reply now   CHECK exits");
+    return true;
+  }
+  void caption(const char* role,const char* line) {
+    char out[256];
+    int n=snprintf(out,sizeof(out),"%s  %s",role,line);
+    if (n>=int(sizeof(out))) {
+      size_t end=sizeof(out)-1;
+      while (end && (out[end-1]&0xc0)==0x80) --end;
+      if (end) {
+        const auto lead=uint8_t(out[end-1]);
+        const size_t width=lead>=0xf0?4:lead>=0xe0?3:lead>=0xc0?2:1;
+        if (end-1+width>=sizeof(out)) out[end-1]=0;
+      }
+    }
+    show(out,6500+unsigned(strlen(out))*140);
+  }
   uint32_t since=0,lastPacket=0;
   bool textState(unsigned i) {
     auto p=link.packet();
@@ -508,19 +546,27 @@ struct Session {
   bool event(Fields f) {
     if (phase==Stage::Broadcast || phase==Stage::Idle || phase==Stage::Holding || phase==Stage::AutoCapture || phase==Stage::Pending) return true;
     unsigned type=0;
-    char line[256]{};
+    char line[256]{},id[sizeof(conversation)]{};
+    bool more=false;
     while (f.next()) {
       if (f.field==1) type=f.number;
       if (f.field!=2 || f.wire!=2) continue;
       Fields item{f.data,f.len};
-      bool text=false;
+      bool text=false,context=false,follow=false;
       Fields value{};
       while (item.next()) {
-        if (item.field==1) text=item.equals("text") || item.equals("speech");
+        if (item.field==1) {
+          text=item.equals("text") || item.equals("speech");
+          context=item.equals("conversation_id");
+          follow=item.equals("continue_conversation");
+        }
         if (item.field==2 && item.wire==2) value=item;
       }
       if (!item.valid) return false;
       if (text && value.data) value.copy(line,sizeof(line));
+      if (context && value.data && value.len<sizeof(id) && !memchr(value.data,0,value.len))
+        value.copy(id,sizeof(id));
+      if (follow && value.data) more=value.equals("1") || value.equals("true");
     }
     if (!f.valid) return false;
     switch (type) {
@@ -529,12 +575,21 @@ struct Session {
       case 12: case 4: case 5:
         if (phase==Stage::Sending) {
           stage(Stage::Thinking);
-          show(line[0]?line:"Thinking...");
+          show("Thinking...");
         }
+        if (type==4 && line[0] && phase==Stage::Thinking && !hasReply) caption("You",line);
         break;
       case 6: case 7: case 8:
         if (phase==Stage::Sending) stage(Stage::Thinking);
-        if (line[0]) show(line);
+        if (type==6) {
+          requested=more;
+          memcpy(conversation,id,sizeof(id));
+        }
+        if (line[0]) {
+          if (!hasReply) ++replies;
+          hasReply=true;
+          caption("Assist",line);
+        }
         if (type==8) expectReply=true;
         break;
       case 2: // RUN_END can precede the first audio frame.
@@ -621,6 +676,7 @@ struct Session {
         while (f.next()) if (f.field==1 && f.wire==2) {
           std::lock_guard<std::mutex> guard(audioLock);
           if (!audio->receive(f.data,f.len)) return false;
+          if (f.len) receivedAudio=true;
         }
         return f.valid;
       default: return true;
@@ -724,10 +780,14 @@ bool timerEvent(Fields f) {
       }
       if (request!=Stage::Pending) return true;
       // Start HA only after release so pauses while holding cannot end this turn.
-      expectReply=false;
+      expectReply=requested=hasReply=receivedAudio=false;
       stage(Stage::Starting);
       if (!quick) show("Connecting to Assist...");
-      auto p=link.packet(); p.number(1,1); p.number(3,1);
+      auto p=link.packet(); p.number(1,1);
+      if (continuing.exchange(false)) p.text(2,conversation);
+      else rounds=0;
+      conversation[0]=0;
+      p.number(3,1);
       const uint8_t settings[]={8,2,16,24}; // noise suppression 2, AGC 24 dBFS
       p.bytes(4,settings,sizeof(settings));
       if (quick) {
@@ -776,7 +836,7 @@ bool timerEvent(Fields f) {
     } else if (state==Stage::Drain) {
       bool empty;
       { std::lock_guard<std::mutex> guard(audioLock); empty=!audio->queued(); }
-      if (empty) release(nullptr);
+      if (empty && !followUp()) release(nullptr);
     }
     return true;
   }

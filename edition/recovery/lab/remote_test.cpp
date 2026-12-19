@@ -26,6 +26,33 @@ int main(){
       assert(!pulse(raw^1,jitter));
     }
   }
+  for (auto start:{0u,0xffffff00u}) {
+    Map keys;
+    Learning learn;
+    Decoder d;
+    const auto key=0x5ca31ee1u;
+    assert(!keys.assign(slots,key) && !keys.assign(0,key^1));
+    learn.begin(start);
+    assert(learn.consume(start+40,key) && learn.code==key && !learn.active);
+    assert(keys.assign(0,learn.code) && keys.lookup(key)==Key::Louder);
+    assert(learn.consume(start+155,repeatCode) && learn.consume(start+270,key));
+    assert(!learn.consume(start+550,key));
+    assert(keys.lookup(key^0xff0000u)==Key::None);
+    for (unsigned i=0;i<slots;i++) {
+      assert(keys.assign(i,key) && keys.lookup(key)==roles[i]);
+      if (i) assert(!keys.codes[i-1]);
+    }
+    assert(keys.assign(7,key));
+    assert(d.frame(start+800,key,false,keys.lookup(key)).key==Key::None);
+    auto event=d.poll(start+1100);
+    assert(event.key==Key::Ok && event.custom);
+    assert(keys.assign(7,0) && keys.lookup(key)==Key::None);
+    learn.tick(start+60000);
+    assert(!learn.code);
+    learn.begin(start);
+    assert(learn.consume(start+50,repeatCode) && !learn.code);
+    assert(!learn.consume(start+12000,key) && !learn.code);
+  }
   Symbol burst[]={{9000,0,2250,1},{560,0,0,0}};
   assert(nec(burst,2)==repeatCode);
   burst[1].level0=1;

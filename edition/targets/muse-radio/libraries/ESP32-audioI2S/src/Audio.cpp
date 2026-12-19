@@ -3635,11 +3635,17 @@ void IRAM_ATTR Audio::playChunk() {
     audio_process_raw_samples(m_outBuff.get(), m_validSamples);
     //------------------------------------------------------------------------------------------
     for (int i = 0; i < m_validSamples; i++) {
+#if !ENABLE_MUSE_LMS
+        // The Squeezelite Edition uses AudioPlaybackMonitor and PlaybackDisplay
+        // on all sources. The library meters read PCM only and have no consumer.
         calculateVUlevel(&m_outBuff[i * 2]);
+#endif
         IIR_filter(&m_outBuff[i * 2]);
         Gain(&m_outBuff[i * 2]);
     }
+#if !ENABLE_MUSE_LMS
     processSpectrum();
+#endif
     if (m_f_forceMono) stereo2mono(m_outBuff.get(), m_validSamples);
     //------------------------------------------------------------------------------------------
     if (m_f_output48KHz && m_i2s_items.sampleRate != 48000) {
@@ -7967,8 +7973,10 @@ void Audio::audioTask() {
 
 void Audio::performAudioTask() {
     if (!m_f_running) {
+#if !ENABLE_MUSE_LMS
         int32_t c[2] = {0};
         calculateVUlevel(c);
+#endif
         gain_ramp();
         vTaskDelay(20);
         return;

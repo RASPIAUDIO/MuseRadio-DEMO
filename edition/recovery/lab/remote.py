@@ -25,13 +25,18 @@ def make_image():
     install(image, APP, app)
     Path('ir.bin').write_bytes(image)
 
-def audio():
-    c = http.client.HTTPConnection('10.89.0.2', 80, timeout=4)
+def system(action=None):
+    c=http.client.HTTPConnection('10.89.0.2',80,timeout=6)
     try:
-        c.request('GET', '/api/system')
-        return json.loads(c.getresponse().read())['audio']
-    finally:
-        c.close()
+        c.request('POST' if action else 'GET','/api/remote' if action else '/api/system',action,
+                  {'X-Muse-Settings':'1','Content-Type':'application/x-www-form-urlencoded'})
+        response=c.getresponse()
+        assert response.status==200,response.status
+        return json.loads(response.read())
+    finally:c.close()
+
+def audio():
+    return system()['audio']
 
 def expect(**fields):
     time.sleep(2.4)
@@ -65,6 +70,21 @@ def test():
         wire.send(c,wire.register('handset',wire.gpio_claim(1<<47)))
         wire.send(c,wire.gpio_drive(0,47,1))
         time.sleep(5.0)
+        if 'ir' in system():
+            assert system('action=learn')['ok']
+            send(c,0x02fd,4)
+            expect(volume=64)
+            code=system()['ir']['pending']
+            assert code==0x00ff02fd
+            assert system(f'action=save&slot=1&code={code}')['ok']
+            assert system()['ir']['codes'][1]==code
+            send(c,0x02fd)
+            expect(volume=63)
+            assert system('action=reset')['ok']
+            assert not any(system()['ir']['codes'])
+            send(c,0x02fd)
+            expect(volume=64)
+            print('PASS IR capture, repeat suppression, reassignment, factory reset',flush=True)
         send(c,0x02fd)
         expect(volume=65)
         send(c,0x12ed)

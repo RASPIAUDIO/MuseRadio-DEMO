@@ -10,7 +10,8 @@ constexpr unsigned keyword(unsigned c) { return c&15; }
 constexpr unsigned action(unsigned c) { return (c>>4)&15; }
 constexpr unsigned stop(unsigned c) { return (c>>8)&15; }
 constexpr unsigned level(unsigned c) { return (c>>12)&15; }
-constexpr unsigned verify(unsigned c) { return c>>16; }
+constexpr unsigned verify(unsigned c) { return (c>>16)&1; }
+constexpr bool follow(unsigned c) { return c&(1u<<17); }
 constexpr bool trackPolarity(unsigned id) { return id==1 || id==3; }
 // Five consecutive 30 ms inference steps. Stop is a local action only.
 // Nabu uses a conservative threshold above the ESPHome Radio preset (217).

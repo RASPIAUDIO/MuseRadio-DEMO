@@ -12,6 +12,11 @@ int main() {
   }
   assert(!valid(4,0,0) && !valid(0,5,0) && !valid(1,1,3));
   assert(!valid(-1,0,0));
+  for (unsigned v: {0u,1u}) {
+    const auto cfg=pack(1,0,2,2,v);
+    assert(!follow(cfg) && follow(cfg | (1u<<17)));
+    assert(verify(cfg | (1u<<17))==v);
+  }
   assert(cutoff(4)==128 && cutoff(3)==247 && cutoff(2)==190 && cutoff(1)==232);
   static_assert(trackPolarity(1) && trackPolarity(3) && !trackPolarity(0) && !trackPolarity(2));
   for (auto v: {cutoff(1),cutoff(2),cutoff(3),cutoff(4)}) {

@@ -15,6 +15,8 @@ struct Echo {
   struct alignas(16) Buffers {
     int16_t history[size];
     float weight[taps], x[taps+block];
+    // Reuse first differences across all 440 delay candidates (PSRAM).
+    float referenceDiff[1350+block], micDiff[block/2];
     int16_t residual[block];
   };
   Buffers *buf=nullptr;
@@ -70,15 +72,20 @@ struct Echo {
     int peakAt=0;
     float energy=1;
     for(int i=4;i<160;i+=2) {
-      float y=mic[i]-mic[i-4];energy+=y*y;
+      float y=mic[i]-mic[i-4];buf->micDiff[i/2]=y;energy+=y*y;
     }
     if (energy<80*15*15) return;
+    constexpr int maxLag=1350;
+    for (unsigned i=4;i<maxLag+block-40;++i) {
+      const auto at=end-block-maxLag+i;
+      buf->referenceDiff[i]=ref(at)-ref(at-4);
+    }
     auto match=[&](int lag) {
-      const auto from=end-block-lag;
+      const auto* diff=buf->referenceDiff+(maxLag-lag);
       float dot=0,power=1;
       for(int i=4;i<160;i+=2) {
-        float x=ref(from+i)-ref(from+i-4);
-        float y=mic[i]-mic[i-4];
+        float x=diff[i];
+        float y=buf->micDiff[i/2];
         dot+=x*y;
         power+=x*x;
       }
@@ -132,6 +139,7 @@ struct Echo {
       const float newest=x[i+taps-1];
       power+=newest*newest;
       float prediction=0;
+      #pragma GCC unroll 8
       for(unsigned j=0;j<taps;j++)prediction+=w[j]*x[i+j];
       const float y=mic[i];
       const float error=y-alpha*previousMic-prediction;
@@ -141,6 +149,7 @@ struct Echo {
       inEnergy+=y*y; outEnergy+=previousOut*previousOut;
       if (!(i&1) && power>100000.f) {
         const float k=step*std::clamp(error,-480.f,480.f)/(power+500000.f);
+        #pragma GCC unroll 8
         for(unsigned j=0;j<taps;j++) w[j]+=k*x[i+j];
       }
       power-=x[i]*x[i];

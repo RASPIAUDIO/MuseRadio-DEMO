@@ -7,13 +7,17 @@ from cosim_tcp.devices import i2s
 voice=Path(os.environ['MUSE_TEST_WAKE']).read_bytes()
 samples=struct.unpack('<%dh'%(len(voice)//2),voice)
 start=None
+reply=None
 def phrase(first,frames,rate,channels,bits):
-    global start
+    global start,reply
+    if reply is None and Path("reply").exists(): reply=first
     if start is None and Path('speak').exists():
         start=first
         print('Synthetic wake phrase',rate,channels,bits,flush=True)
     if start is None:return bytes(frames*channels*(bits//8))
     def sample(i):
+        if reply is not None and 0<=(i-reply)*16000//rate<14400:
+            return round(8800*math.sin(2*math.pi*550*(i-reply)/rate))
         j=(i-start)*16000//rate
         if 0<=j<len(samples):return samples[j]
         if len(samples)+2800<=j<len(samples)+16900:

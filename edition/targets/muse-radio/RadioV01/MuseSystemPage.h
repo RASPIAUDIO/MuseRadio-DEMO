@@ -107,6 +107,8 @@ R"HTML(<h3>Sendspin Duplex</h3>
 <label>Say “Stop” <select id="wakeStop"><option value="0">Off</option><option value="1">During a hands-free request or reply</option><option value="2">Also during playback</option></select></label>
 <label><input id="wakeVerify" type="checkbox"> Verify wake word with Home Assistant (preview)</label>
 <p id="verifyStatus"></p>
+<label><input id="wakeFollow" type="checkbox"> Continuous conversation</label>
+<p>After a wake word, Assist can ask up to three follow-up questions. Wait for MIC ON before replying. CHECK cancels. Push-to-talk stays single-turn.</p>
 <p id="wakeHelp"></p>
 <p>The radio recognizes one wake word locally. Presets and Stop work locally. Assist sends your request after local detection. With verification enabled and supported, up to 1.5 seconds of preceding audio also go to Home Assistant so you can speak in one go. Otherwise wait for MIC ON. CHECK cancels.</p>
 <p>Stop pauses LMS or a supported Sendspin group. It stops live radio until unmute and silences other sources locally. Music or TV may trigger it. During a spoken reply it cancels the reply.</p>
@@ -119,7 +121,20 @@ R"HTML(<h3>Sendspin Duplex</h3>
 R"HTML(
 <p>Restart to apply service changes.</p><button id="restart">Restart radio</button>
 <output id="serviceResult" aria-live="polite"></output></section>
-<section id="radioSettings"><h2>Radio Settings</h2>
+)HTML"
+#if ENABLE_MUSE_LMS
+R"HTML(<section id="irPanel"><h2>Infrared remote</h2>
+<p>Select an action, choose Learn, then tap one key on your NEC remote within 12 seconds. Save to apply. Assigning the same key again moves it to the new action.</p>
+<label>Action <select id="irRole"></select></label>
+<p id="irCurrent"></p>
+<button id="irLearn">Learn</button> <button id="irSave" disabled>Save key</button> <button id="irCancel">Cancel</button>
+<output id="irState" aria-live="polite"></output>
+<button id="irClear">Clear selected</button> <button id="irReset">Restore defaults</button>
+<p>Unassigned keys keep the Muse defaults. Use the station knob or the original, unmodified OK key for firmware updates.</p>
+<output id="irResult" aria-live="polite"></output></section>
+)HTML"
+#endif
+R"HTML(<section id="radioSettings"><h2>Radio Settings</h2>
 <p>Press 1, 2 or 3 on the radio to play a preset, even during USB playback. Tap CHECK to switch back. Hold CHECK for 5 seconds to open setup.</p>
 <p>Select a button below to edit its station.</p>
 <output id="presetResult" aria-live="polite"></output><div id="presets"></div>
@@ -218,7 +233,7 @@ function value(id,text){by(id).textContent=text??'—';}
 function note(id,text,error=false){value(id,text);by(id).classList.toggle('error',error);}
 async function request(path,data){const options=data===undefined?{cache:'no-store'}:{method:'POST',headers:{'X-Muse-Settings':'1'},body:new URLSearchParams(data)};const response=await fetch(path,options);if(!response.ok)throw Error(await response.text()||`HTTP ${response.status}`);return response.json();}
 let loaded=false;
-async function refresh(){try{const d=await request('/api/system'); const s=d.sendspin,a=d.audio;
+async function refresh(){try{const d=await request('/api/system'); const s=d.sendspin,a=d.audio; if(d.ir && typeof drawIR==='function')drawIR(d.ir);
 )HTML"
 #if ENABLE_MUSE_LMS
 R"HTML( const l=d.lms;
@@ -226,7 +241,7 @@ R"HTML( const l=d.lms;
  by('haUsb').hidden=!ha?.usb;
  if (!loaded) {
    by('wakeWord').value=ha?.word??0;by('wakeAction').value=ha?.action??0;by('wakeStop').value=ha?.stop??1;
-   by('wakeLevel').value=ha?.level??0;by('wakeVerify').checked=!!ha?.verify;
+   by('wakeLevel').value=ha?.level??0;by('wakeVerify').checked=!!ha?.verify;by('wakeFollow').checked=!!ha?.follow;
    wakeHelp();
  }
  value('verifyStatus',ha?.verifyReady?'Home Assistant verification ready.':ha?.verify?'Waiting for compatible Home Assistant voice support. Local detection remains available.':'Local detection only.');
@@ -274,11 +289,32 @@ if(location.pathname==='/advanced'){
   document.querySelector('header').insertAdjacentHTML('beforeend','<nav><a href="/system">← Muse Radio</a><a href="#player">Player</a><a href="#audio">Audio</a><a href="#network">Network</a><a href="#hardware">Hardware</a><a href="#nvs">NVS</a><a href="#console">Console</a></nav>');
   by('clearLog').onclick=()=>value('consoleLog','');
 }
+const irLabels=['Volume up','Volume down','Mute','Left','Right','Up','Down','OK','Back','Home / switch source','Favorite / next preset'];
+const irRole=by('irRole');
+irLabels.forEach((v,i)=>irRole.add(new Option(v,i)));
+let irData;
+const irCode=n=>'0x'+Number(n).toString(16).toUpperCase().padStart(8,'0');
+function drawIR(d){
+ irData=d;
+ const code=d.codes[+irRole.value];
+ value('irCurrent',code?'Assigned key '+irCode(code):'Default only');
+ value('irState',d.learning?'Waiting for a key…':d.pending?'Received '+irCode(d.pending)+' · Save within one minute':'Ready');
+ by('irSave').disabled=!d.pending;
+ by('irClear').disabled=!code;
+}
+irRole.onchange=()=>{if(irData)drawIR(irData)};
+for(const op of ['Learn','Save','Cancel','Clear','Reset'])action('ir'+op,async()=>{
+ if(op==='Reset'&&!confirm('Remove all learned remote keys?'))return;
+ await request('/api/remote',{action:op.toLowerCase(),slot:irRole.value,code:String(irData?.pending||0)});
+ note('irResult',op==='Save'?'Key saved.':op==='Reset'||op==='Clear'?'Assignment cleared.':'');
+ await refresh();
+},'irResult');
 function wakeHelp(){
  const enabled=by('wakeWord').value!=='0', assist=by('wakeAction').value==='0';
  by('wakeLevel').disabled=!enabled;
  by('wakeVerify').disabled=!enabled||!assist;
- if (!enabled||!assist) by('wakeVerify').checked=false;
+ by('wakeFollow').disabled=!enabled||!assist;
+ if (!enabled||!assist) by('wakeVerify').checked=by('wakeFollow').checked=false;
  by('wakeAction').disabled=!enabled;
  by('wakeStop').disabled=!enabled;
  by('wakeStop').options[1].disabled=!assist;
@@ -287,7 +323,7 @@ function wakeHelp(){
 }
 by('wakeWord').onchange=by('wakeAction').onchange=wakeHelp;
 action('wakeForm',async()=>{
- await request('/api/wake',{word:by('wakeWord').value,action:by('wakeAction').value,stop:by('wakeStop').value,level:by('wakeLevel').value,verify:by('wakeVerify').checked?1:0});
+ await request('/api/wake',{word:by('wakeWord').value,action:by('wakeAction').value,stop:by('wakeStop').value,level:by('wakeLevel').value,verify:by('wakeVerify').checked?1:0,follow:by('wakeFollow').checked?1:0});
  note('wakeResult',by('wakeWord').value==='0'?'Saved. Hands-free off.':'Saved. Hold VOL for 3 seconds on the radio to start.');
  await refresh();
 },'wakeResult');

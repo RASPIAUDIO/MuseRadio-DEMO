@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="460" alt="Install Radio Squeezelite Edition in your browser"></a>
   <br>
-  Use Chrome on a computer and a USB data cable. <a href="#install-b32">Step-by-step guide</a>
+  Use Chrome on a computer and a USB data cable. <a href="#install-b33">Step-by-step guide</a>
 </p>
 
 **We brought our ESP32-S31 Squeezelite player to the Muse Radio S3.** Keep your Lyrion Music Server (LMS) library and multiroom setup, or use the radio on its own. No server is required for Internet radio, USB audio or AirPlay.
@@ -17,11 +17,27 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 *Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-**B32** · [Release notes](edition/recovery/B32.md) · [Voice setup](edition/recovery/VOICE.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
+**B33** · [Release notes](edition/recovery/B33.md) · [Voice setup](edition/recovery/VOICE.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
 
-> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B32 web installer includes Recovery B for future Wi-Fi updates.
+> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B33 web installer includes Recovery B for future Wi-Fi updates.
 
-### What’s new in B32
+### What’s new in B33
+
+**Read the answer as you hear it.** Ask Home Assistant to play a station. If it asks “Which one?”, wait for **MIC ON** and say “FIP” without repeating the wake word.
+
+<p align="center">
+  <img src="edition/docs/guide/b33/question.png" width="270" alt="You ask to play a station">
+  <img src="edition/docs/guide/b33/reply-screen.png" width="270" alt="Assist asks which station">
+  <img src="edition/docs/guide/b33/listen.png" width="270" alt="MIC ON invites an answer">
+</p>
+
+*Simulated Muse display. Continuous conversation is off by default. It requires an armed wake microphone and a follow-up request from Assist. Push-to-talk stays single-turn.*
+
+- [Set up Assist conversations](edition/recovery/B33.md#answer-without-repeating-the-wake-word) with up to three follow-ups.
+- [Teach the radio a remote key](edition/recovery/B33.md#learn-an-infrared-key) for any of eleven actions over USB or Wi-Fi. This works without a server.
+- [See the CPU measurements](edition/recovery/B33.md#bench-comparison). With local wake detection and echo cancellation active during FIP playback, mean load across both cores fell from 76.2% to 65.8% in short bench runs.
+
+### Timer progress in B32
 
 **See how far your timer has progressed while you listen.** The digits count down and the blue bar fills up. Pause the timer and the bar turns amber. It turns green when Home Assistant signals the end.
 
@@ -153,6 +169,8 @@ If two network sources compete, **AirPlay** has first priority, followed by **Se
 
 Point the supplied remote at the radio. No pairing is needed.
 
+To customize it, open **System → Infrared remote**, select an action and click **Learn**. Press a compatible NEC key within 12 seconds, then click **Save key**. Unmapped keys keep their original functions. For updates, use the lower dial or the original, unmodified OK key. [Remap or restore keys](edition/recovery/B33.md#learn-an-infrared-key).
+
 | Key | Playback | LMS browser |
 | --- | --- | --- |
 | **VOL + / −** | Adjust the volume. Hold to repeat. | Same |
@@ -190,9 +208,9 @@ After 30 seconds without input, the menu closes and playback continues. Outside 
 
 <a id="install-b31"></a>
 
-## Install B32
+## Install B33
 
-**B24–B31** · On Wi-Fi, wait for the B32 banner. Hold the lower dial for 1.5 seconds, release and press again within 12 seconds to install. Leave the power connected. [Already on B32? Open settings](#which-interface-should-i-open).
+**B24–B32** · On Wi-Fi, wait for the B33 banner. Hold the lower dial for 1.5 seconds, release and press again within 12 seconds to install. Leave the power connected. [Already on B33? Open settings](#which-interface-should-i-open).
 
 ### Install directly in Chrome
 
@@ -324,7 +342,7 @@ The release sources are in [edition/](edition/). In that folder, copy `toolchain
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/mb32 32
+python recovery/prepare.py F:/mb33 33
 ```
 
 [Archived Beta 22 application image](edition/releases/beta22/application-fcd6f280eafb9f99.bin) · 4,150,432 bytes · offset `0x400000` on a verified r35 layout.

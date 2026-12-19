@@ -77,10 +77,11 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
             async def status():
                 return (await asyncio.to_thread(api))['ha']
             assert not (await status())['armed']
-            for body in ('word=4&action=0&stop=1','word=1&action=-1&stop=2','word=1&action=0&stop=3'):
+            for body in ('word=1&action=3&stop=0&follow=1','word=1&action=0&stop=0&follow=2','word=4&action=0&stop=1','word=1&action=-1&stop=2','word=1&action=0&stop=3'):
                 try:await asyncio.to_thread(api,'/api/wake',body)
                 except ValueError as ex:assert ex.args[0]==400
                 else:raise AssertionError('invalid wake configuration accepted')
+            follow=os.getenv("MUSE_TEST_FOLLOW","")
             chosen=int(os.getenv("MUSE_TEST_WORD","3"))
             if verify:
                 h=await status()
@@ -89,6 +90,9 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
                 await asyncio.to_thread(api,'/api/wake',f'word={n}&action=0&stop=1')
                 current=await status()
                 assert current['word']==n and not current['armed'] and not current['detecting']
+            if follow:
+                await asyncio.to_thread(api,'/api/wake',f'word={chosen}&action=0&stop=0&follow={int(follow!="off")}')
+                assert (await status())['follow']==(follow!="off")
             print('PASS config via Wi-Fi, no remote activation')
             async def volume():
                 at=clock()
@@ -132,10 +136,41 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
                 return
             await waitfor(lambda:len(audio)>12 and cancels==[False],12)
             assert len(starts)==1
-            cli.send_voice_assistant_event(V.VOICE_ASSISTANT_RUN_END,{})
+            if follow:
+                def event(name,**data):
+                    cli.send_voice_assistant_event(getattr(V,'VOICE_ASSISTANT_'+name),data)
+                event('STT_END',text='Play a station')
+                event('INTENT_END',speech='Which one?',conversation_id='test-turn',
+                      continue_conversation='1' if follow!='end' else '0')
+                event('TTS_START',text='Which one?')
+                event('TTS_END',url='/unused')
+                event('RUN_END')
+                event('TTS_STREAM_START')
+                for i in range(10):
+                    cli.send_voice_assistant_audio(struct.pack('<hh',900,-900)*256)
+                    await asyncio.sleep(.035)
+                assert not (await status())['listening']
+                event('TTS_STREAM_END')
+                at=clock()
+                await waitfor(lambda:clock()>at+850,20)
+                h=await status()
+                print('follow-up',h)
+                assert h['replies']==1 and not starts[0][0]
+                if follow=='yes':
+                    assert h['followups']==1 and h['listening']
+                    Path('reply').touch()
+                    await waitfor(lambda:len(starts)==2 and len(cancels)==2,25)
+                    assert starts[1][0]=='test-turn' and not starts[1][3]
+                    event('INTENT_END',speech='Playing FIP',conversation_id='test-turn',continue_conversation='0')
+                    event('RUN_END')
+                else:
+                    assert not h['followups'] and not h['listening'] and len(starts)==1
+                print('PASS spoken and visual response, conversation policy',follow)
+            else:
+                cli.send_voice_assistant_event(V.VOICE_ASSISTANT_RUN_END,{})
             await volume()
             assert not (await status())['armed']
-            print('PASS physical arm, local keyword, single Assist turn, automatic endpoint, disarm')
+            print('PASS simulated VOL, local keyword, automatic endpoint and disarm. Turns',len(starts))
             return
         if os.getenv("MUSE_TEST_SATELLITE"):
             import io, wave

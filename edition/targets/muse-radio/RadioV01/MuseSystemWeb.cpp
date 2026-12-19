@@ -6,6 +6,9 @@
 #include "MuseDuplex.h"
 #include "MuseHA.h"
 #include "MuseWake.h"
+#include "MuseRemote.h"
+#include <Preferences.h>
+#include <mutex>
 #include "LmsBrowserService.h"
 #include "esp_heap_caps.h"
 #endif
@@ -29,6 +32,21 @@
 extern WebServer captiveServer;
 #if ENABLE_MUSE_LMS
 extern void museNowPlaying(cJSON*,AudioMode);
+#endif
+#if ENABLE_MUSE_LMS
+namespace MuseRemote {
+static std::mutex guard;
+static Map bindings;
+static Learning learn;
+bool readFrame(uint32_t raw,Key& mapped) {
+  std::lock_guard<std::mutex> lock(guard);
+  // Take the timestamp after locking. A request may have started learning
+  // on the other core between the RMT sample and lock acquisition.
+  if (learn.consume(millis(),raw)) return true;
+  if (raw && raw!=repeatCode) mapped=bindings.lookup(raw);
+  return false;
+}
+}
 #endif
 namespace {
 WebServer& web = captiveServer;
@@ -138,6 +156,49 @@ void audioStatus(cJSON* output) {
 }
 
 #if ENABLE_MUSE_LMS
+void irStatus(cJSON* obj) {
+  if (!obj) return;
+  using namespace MuseRemote;
+  Learning state;
+  Map current;
+  {
+    std::lock_guard<std::mutex> lock(guard);
+    learn.tick(millis()); state=learn; current=bindings;
+  }
+  cJSON_AddBoolToObject(obj,"learning",state.active);
+  cJSON_AddNumberToObject(obj,"pending",state.code);
+  auto* codes=cJSON_AddArrayToObject(obj,"codes");
+  if (codes) for (auto c:current.codes) cJSON_AddItemToArray(codes,cJSON_CreateNumber(c));
+}
+void remoteSettings() {
+  if (!allow(true)) return;
+  using namespace MuseRemote;
+  const String op=web.arg("action"),slot=web.arg("slot"),code=web.arg("code");
+  bool ok=false,write=false;
+  Map next;
+  {
+    std::lock_guard<std::mutex> lock(guard);
+    learn.tick(millis());
+    next=bindings;
+    if (op=="learn") { learn.begin(millis()); ok=true; }
+    else if (op=="cancel") { learn.cancel(); ok=true; }
+    else if (op=="reset") { next={}; write=true; }
+    else if (slot.length() && slot.length()<=2 && slot==String(slot.toInt()) &&
+             (op=="clear" || (op=="save" && learn.code && code==String(learn.code))))
+      write=next.assign(slot.toInt(),op=="clear"?0:learn.code);
+  }
+  if (!ok && !write) { web.send(400,"text/plain","Select an action and learn a fresh key first."); return; }
+  if (write) {
+    // Only the web task writes flash. No flash operations on the IR task's PSRAM stack.
+    Preferences store;
+    ok=store.begin("muse-ir",false) && store.putBytes("map1",&next,sizeof(next))==sizeof(next);
+    if (ok) {
+      std::lock_guard<std::mutex> lock(guard);
+      bindings=next; learn.cancel();
+    }
+  }
+  saved(ok);
+}
 void saveWake() {
   if (!allow(true)) return;
   const String w=web.arg("word"),a=web.arg("action"),s=web.arg("stop");
@@ -145,12 +206,13 @@ void saveWake() {
   const String l=web.hasArg("level")?web.arg("level"):String(MuseWake::level(old));
   // Older clients cannot consent to sharing a keyword.
   const String v=web.hasArg("verify")?web.arg("verify"):String("0");
-  if (l.length()!=1 || v.length()!=1 || w.length()!=1 || a.length()!=1 || s.length()!=1 ||
+  const String f=web.hasArg("follow")?web.arg("follow"):String("0");
+  if ((f!="0" && f!="1") || (f=="1" && (w=="0" || a!="0")) || l.length()!=1 || v.length()!=1 || w.length()!=1 || a.length()!=1 || s.length()!=1 ||
       !MuseWake::valid(w[0]-'0',a[0]-'0',s[0]-'0',l[0]-'0',v[0]-'0')) {
     web.send(400,"text/plain","Invalid wake settings");
     return;
   }
-  saved(MuseHA::saveWake(w[0]-'0',a[0]-'0',s[0]-'0',l[0]-'0',v[0]-'0'));
+  saved(MuseHA::saveWake(w[0]-'0',a[0]-'0',s[0]-'0',l[0]-'0',v[0]-'0',f[0]-'0'));
 }
 void savePlayer() {
   if (!allow(true)) return;
@@ -207,6 +269,7 @@ void status() {
 #if ENABLE_MUSE_LMS
   if (!root) { web.send(503, "text/plain", "Settings are temporarily unavailable."); return; }
   playerStatus(cJSON_AddObjectToObject(root, "lms"));
+  irStatus(cJSON_AddObjectToObject(root,"ir"));
   if (auto* ha=cJSON_AddObjectToObject(root,"ha")) {
     const unsigned config=MuseHA::wakeConfig();
     cJSON_AddNumberToObject(ha,"word",MuseWake::keyword(config));
@@ -214,6 +277,9 @@ void status() {
     cJSON_AddNumberToObject(ha,"stop",MuseWake::stop(config));
     cJSON_AddNumberToObject(ha,"level",MuseWake::level(config));
     cJSON_AddBoolToObject(ha,"verify",MuseWake::verify(config));
+    cJSON_AddBoolToObject(ha,"follow",MuseWake::follow(config));
+    cJSON_AddNumberToObject(ha,"replies",MuseHA::replyCount());
+    cJSON_AddNumberToObject(ha,"followups",MuseHA::followCount());
     cJSON_AddBoolToObject(ha,"verifyReady",MuseHA::verificationReady());
     cJSON_AddNumberToObject(ha,"timers",MuseHA::timerCount());
     cJSON_AddNumberToObject(ha,"alarms",MuseHA::alarmCount());
@@ -357,6 +423,16 @@ void museSystemWebRegister() {
     web.on("/advanced", HTTP_GET, museSystemWebPage);
     web.on("/api/lms", HTTP_POST, savePlayer);
     web.on("/api/wake", HTTP_POST, saveWake);
+    web.on("/api/remote", HTTP_POST, remoteSettings);
+    {
+      Preferences store;
+      MuseRemote::Map current{};
+      if (store.begin("muse-ir",true) && store.getBytesLength("map1")==sizeof(current) &&
+          store.getBytes("map1",&current,sizeof(current))==sizeof(current)) {
+        std::lock_guard<std::mutex> lock(MuseRemote::guard);
+        MuseRemote::bindings=current;
+      }
+    }
     web.on("/api/homeassistant", HTTP_POST, MuseHA::settings);
 #endif
     web.on("/api/airplay", HTTP_POST, saveAirPlay);

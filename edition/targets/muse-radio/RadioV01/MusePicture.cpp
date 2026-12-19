@@ -78,7 +78,7 @@ bool museDecodePicture(const uint8_t* src, size_t length, uint16_t* out, unsigne
     if (!jobs) jobs=xQueueCreate(1,sizeof(DecodeJob*));
     if (!done) done=xSemaphoreCreateBinary();
     if (!jobs || !done) return false;
-    if (xTaskCreatePinnedToCoreWithCaps(pictureTask,"cover",32768,nullptr,2,&decoder,1,
+    if (xTaskCreatePinnedToCoreWithCaps(pictureTask,"cover",32768,nullptr,1,&decoder,0,
           MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)!=pdPASS) return false;
   }
   DecodeJob job{src,length,out,side,false};

@@ -1,6 +1,14 @@
 # Muse Radio · Wake words and voice controls
 
-[Install B32](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
+[Install B33](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
+
+## B33 · See and hear Assist
+
+[B33 conversations and infrared controls](B33.md)
+
+Hold the lower station knob to speak, then release it for a single reply. With a paired Assist pipeline you can read the transcript and reply while the radio plays the response audio.
+
+For follow-ups, choose **Ask Home Assistant** in **System → Hands-free voice**, enable **Continuous conversation**, save and hold **VOL** for three seconds. Wait for the red **MIC ON** banner before answering. Tap **CHECK** to cancel. A restart or a voice settings change disarms the microphone.
 
 ## B32
 
