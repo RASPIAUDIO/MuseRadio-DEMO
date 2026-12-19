@@ -5334,15 +5334,34 @@ static bool duplexFooter(bool visible) {
   }
   char line[35]{};
   bool listening=false;
-  if (control.mode==Mode::Off && MuseHA::banner(line,sizeof(line),listening)) {
+  MuseHA::TimerGauge gauge;
+  if (control.mode==Mode::Off && MuseHA::banner(line,sizeof(line),listening,gauge)) {
     if (previous!=10+int(listening) || millis()-lastDraw>=180) {
       if (previous<10) displayON();
       uint16_t color=listening ? TFT_RED : TFT_NAVY;
-      tft.fillRect(0,218,320,22,color);
-      tft.setTextDatum(MC_DATUM);
-      tft.setTextColor(TFT_WHITE,color);
-      tft.drawString(line,160,229,2);
-      tft.setTextDatum(TL_DATUM);
+      using Gauge = MuseHA::TimerGauge;
+      // Compose each timer frame before sending it to the LCD. If the
+      // small sprite cannot be allocated, keep the ordinary text banner.
+      static TFT_eSprite timerStrip(&tft);
+      if (gauge.state!=Gauge::Hidden && (timerStrip.created() || timerStrip.createSprite(320,22))) {
+        timerStrip.fillSprite(0x0864);
+        timerStrip.setTextDatum(MC_DATUM);
+        timerStrip.setTextColor(TFT_WHITE,0x0864);
+        timerStrip.drawString(line,160,9,2);
+        constexpr int width=308;
+        const unsigned filled=width*gauge.permille/1000;
+        const uint16_t ink=gauge.state==Gauge::Finished ? 0x370F :
+                           gauge.state==Gauge::Paused ? 0xFDC6 : 0x2E9F;
+        timerStrip.fillRect(6,17,width,4,0x324B);
+        if (filled) timerStrip.fillRect(6,17,filled,4,ink);
+        timerStrip.pushSprite(0,218);
+      } else {
+        tft.fillRect(0,218,320,22,color);
+        tft.setTextDatum(MC_DATUM);
+        tft.setTextColor(TFT_WHITE,color);
+        tft.drawString(line,160,229,2);
+        tft.setTextDatum(TL_DATUM);
+      }
       previous=10+int(listening);
       lastDraw=millis();
     }

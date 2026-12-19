@@ -89,11 +89,12 @@ char message[256]{};
 uint32_t shownAt=0,showTime=5500;
 char host[MDNS_NAME_BUF_LEN], mac[18];
 bool advertised=false, running=false;
-void show(const char* line,unsigned duration=5500) {
+bool timerFinished=false;
+void show(const char* line,unsigned duration=5500,bool finished=false) {
   std::lock_guard<std::mutex> guard(uiLock);
   snprintf(message,sizeof(message),"%s",line);
   for (auto& ch:message) if (ch && uint8_t(ch)<32) ch=' ';
-  shownAt=millis(); showTime=duration;
+  shownAt=millis(); showTime=duration; timerFinished=finished;
 }
 // Only allocate while needed. No files or background audio stream.
 void discardMic() {
@@ -252,17 +253,19 @@ bool stationHold(unsigned index,uint32_t duration) {
   return true;
 }
 void cancel() { abortRun=true; }
-bool banner(char* line,size_t size,bool& listening) {
+bool banner(char* line,size_t size,bool& listening,TimerGauge& gauge) {
+  gauge={};
   std::lock_guard<std::mutex> guard(uiLock);
   unsigned elapsed=millis()-shownAt;
   listening=capturing();
   if (!message[0] || (!active() && elapsed>=showTime)) {
-    if (timers.draw(millis(),line,size,armed)) return true;
+    if (timers.draw(millis(),line,size,armed,gauge)) return true;
     if (!armed) return false;
     const char* words[]={"Off","Okay Nabu","Hey Mycroft","Hey Jarvis"};
     snprintf(line,size,"Wake %s   VOL 3s off",sampling?words[MuseWake::keyword(prefsWake)]:"paused");
     return true;
   }
+  if (timerFinished) gauge={TimerGauge::Finished,1000};
   const size_t n=strlen(message);
   size_t offset=n>32 && elapsed>1400 ? ((elapsed-1400)/140)%(n+8) : 0;
   if (offset>n-std::min(n,size_t(32))) offset=n-std::min(n,size_t(32));
@@ -624,12 +627,13 @@ struct Session {
     }
   }
 bool timerEvent(Fields f) {
-    unsigned type=0,left=0; bool activeTimer=false;
+    unsigned type=0,total=0,left=0; bool activeTimer=false;
     char id[65]{},name[49]{};
     while(f.next()) {
       if (f.field==1 && !f.wire) type=f.number;
       if (f.field==2 && f.wire==2 && f.len<sizeof(id)) f.copy(id,sizeof(id));
       if (f.field==3 && f.wire==2) f.copy(name,sizeof(name));
+      if (f.field==4 && !f.wire) total=f.number;
       if (f.field==5 && !f.wire) left=f.number;
       if (f.field==6 && !f.wire) activeTimer=f.number;
     }
@@ -637,7 +641,7 @@ bool timerEvent(Fields f) {
     bool end;
     {
       std::lock_guard<std::mutex> guard(uiLock);
-      end=timers.update(type,id,name,left,activeTimer,millis());
+      end=timers.update(type,id,name,total,left,activeTimer,millis());
       if (!active()) showTime=0;
     }
     if (end) {
@@ -700,7 +704,7 @@ bool timerEvent(Fields f) {
     if (!job && !active()) {
       if (pendingBell && MuseDuplex::control.mode==MuseDuplex::Mode::Off) {
         Announcement::tone(bell);
-        if (startOverlay(bell,9600,true)) { pendingBell=false; show(bellTitle,9000); }
+        if (startOverlay(bell,9600,true)) { pendingBell=false; show(bellTitle,9000,true); }
       } else if (*pendingMessage && !pendingBell) displayMessage();
     }
     return true;

@@ -3,12 +3,13 @@
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
+#include "MuseHA.h"
 namespace MuseHA {
 // A display cache. HA owns timers, including pause, expiry and cancellation.
 struct Timers {
   struct Timer {
     char id[65]{},name[49]{};
-    uint32_t left=0,stamp=0;
+    uint32_t total=0,left=0,stamp=0;
     bool running=false;
     uint32_t remaining(uint32_t now) const {
       unsigned elapsed=running?(now-stamp)/1000:0;
@@ -20,7 +21,7 @@ struct Timers {
     for (auto& s:slots) if (*s.id) ++n;
     return n;
   }
-  bool update(unsigned type,const char* id,const char* label,uint32_t left,bool active,uint32_t now) {
+  bool update(unsigned type,const char* id,const char* label,uint32_t total,uint32_t left,bool active,uint32_t now) {
     if (!*id || strlen(id)>=sizeof(slots[0].id) || type>3) return false;
     Timer* t=nullptr;
     for(auto& s:slots) {
@@ -35,15 +36,27 @@ struct Timers {
     strcpy(t->id,id);
     if (*label || !t->name[0]) snprintf(t->name,sizeof(t->name),"%.48s",*label?label:"Timer");
     for (char& ch:t->name) if (uint8_t(ch)<32 && ch) ch=' ';
+    // A partial update may omit total_seconds. Keep the known duration.
+    if (total || type==0) t->total=total;
+    if (t->total && t->total<left) t->total=left;
     t->left=left; t->stamp=now; t->running=active;
     return false;
   }
-  bool draw(uint32_t now,char* out,size_t cap,bool armed) const {
+  bool draw(uint32_t now,char* out,size_t cap,bool armed,TimerGauge& gauge) const {
+    gauge={};
     const Timer* best=nullptr;
     for (auto& t:slots) if (*t.id && (!best || (t.running!=best->running ? t.running :
         t.remaining(now)<best->remaining(now)))) best=&t;
     if (!best) return false;
     unsigned n=best->remaining(now), extra=count()-1;
+    if (best->total) {
+      // Interpolate between HA events without rounding the countdown down early.
+      const uint64_t duration=uint64_t(best->total)*1000;
+      const uint64_t delta=best->running ? uint32_t(now-best->stamp) : 0;
+      const uint64_t elapsed=uint64_t(best->total-best->left)*1000+delta;
+      gauge.state=best->running ? TimerGauge::Running : TimerGauge::Paused;
+      gauge.permille=uint16_t(std::min(duration,elapsed)*1000/duration);
+    }
     char suffix[14]{};
     if (extra) snprintf(suffix,sizeof(suffix)," +%u",extra);
     // Keep digits first, even with a long UTF-8 name or a paused timer.

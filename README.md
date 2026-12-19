@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="460" alt="Install Radio Squeezelite Edition in your browser"></a>
   <br>
-  Use Chrome on a computer and a USB data cable. <a href="#install-b31">Step-by-step guide</a>
+  Use Chrome on a computer and a USB data cable. <a href="#install-b32">Step-by-step guide</a>
 </p>
 
 **We brought our ESP32-S31 Squeezelite player to the Muse Radio S3.** Keep your Lyrion Music Server (LMS) library and multiroom setup, or use the radio on its own. No server is required for Internet radio, USB audio or AirPlay.
@@ -17,11 +17,25 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 *Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-**B31** · [Release notes](edition/recovery/B31.md) · [Voice setup](edition/recovery/VOICE.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
+**B32** · [Release notes](edition/recovery/B32.md) · [Voice setup](edition/recovery/VOICE.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
 
-> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B31 web installer includes Recovery B for future Wi-Fi updates.
+> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B32 web installer includes Recovery B for future Wi-Fi updates.
 
-### What’s new in B31
+### What’s new in B32
+
+**See how far your timer has progressed while you listen.** The digits count down and the blue bar fills up. Pause the timer and the bar turns amber. It turns green when Home Assistant signals the end.
+
+<p align="center">
+  <img src="edition/docs/guide/b32/before.png" width="270" alt="Pasta with 31 seconds left">
+  <img src="edition/docs/guide/b32/message.png" width="270" alt="Door open temporarily replaces the timer">
+  <img src="edition/docs/guide/b32/after.png" width="270" alt="Pasta with 23 seconds left and a longer progress bar">
+</p>
+
+*B32 simulator. A silent message briefly replaces the countdown. The timer continues and the bar catches up when the message clears.*
+
+[Timer screens and release notes](edition/recovery/B32.md) · [Send a display message from Home Assistant](edition/recovery/MESSAGES.md)
+
+### Also included from B31
 
 [Explore the B31 screens and automation examples](edition/recovery/B31.md).
 
@@ -31,15 +45,9 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 | [Wake sensitivity](edition/recovery/B31.md#hands-free-assist) | Choose one of three levels for the local detector over USB or Wi-Fi. |
 | [Next-generation Assist](edition/recovery/B31.md#hands-free-assist) | Optionally let Home Assistant verify a wake word and say the whole request in one breath. |
 | [Spoken announcements](edition/recovery/B31.md#announce-a-message-over-music) | Hear a message while the music fades down and back up. |
-| [Display messages](edition/recovery/B31.md#show-a-short-message) | Show a short text from an automation, even without speech. |
+| [Display messages](edition/recovery/MESSAGES.md) | Show a short text from an automation, even without speech. |
 | [Graphic equalizer](edition/recovery/B31.md#sound) | Drag ten points on a curve or adjust a band in 1 dB steps. |
 
-<p align="center">
-  <img src="edition/docs/guide/b31/timer-single.png" width="320" alt="B31 simulator showing 07:59 left for Pasta">
-  <img src="edition/docs/guide/b31/timer-done.png" width="320" alt="Time up! Pasta in the footer">
-</p>
-
-*B31 simulator during internet radio playback. Home Assistant manages the timer. Radio playback, local wake shortcuts and EQ work independently.*
 
 ### Start a station with a wake word
 
@@ -180,9 +188,11 @@ On **Recovery B with B26 or later installed**, hold **OK** for about two seconds
 
 After 30 seconds without input, the menu closes and playback continues. Outside the menu, **1**, **2** and **3** recall stations. If LMS disconnects, the menu closes and **CHECK** switches only between radio and USB. Hold **CHECK** for five seconds only when you want Wi-Fi setup.
 
-## Install B31
+<a id="install-b31"></a>
 
-**B24–B30** · On Wi-Fi, wait for the B31 banner. Hold the lower dial for 1.5 seconds, release and press again within 12 seconds to install. Leave the power connected. [Already on B31? Open settings](#which-interface-should-i-open).
+## Install B32
+
+**B24–B31** · On Wi-Fi, wait for the B32 banner. Hold the lower dial for 1.5 seconds, release and press again within 12 seconds to install. Leave the power connected. [Already on B32? Open settings](#which-interface-should-i-open).
 
 ### Install directly in Chrome
 
@@ -314,7 +324,7 @@ The release sources are in [edition/](edition/). In that folder, copy `toolchain
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/mb31 31
+python recovery/prepare.py F:/mb32 32
 ```
 
 [Archived Beta 22 application image](edition/releases/beta22/application-fcd6f280eafb9f99.bin) · 4,150,432 bytes · offset `0x400000` on a verified r35 layout.

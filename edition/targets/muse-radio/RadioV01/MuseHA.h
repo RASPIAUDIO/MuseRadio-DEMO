@@ -29,6 +29,10 @@ void cancel();
 void microphone(const uint8_t* stereo, size_t bytes);
 bool render(uint32_t rate, int32_t* stereo, size_t frames, bool idle=false);
 bool needsClock();
-bool banner(char* line, size_t size, bool& listening);
+struct TimerGauge {
+  enum State { Hidden, Running, Paused, Finished } state=Hidden;
+  uint16_t permille=0; // elapsed fraction, 0 to 1000
+};
+bool banner(char* line, size_t size, bool& listening, TimerGauge& gauge);
 void settings(); // USB loopback only
 }

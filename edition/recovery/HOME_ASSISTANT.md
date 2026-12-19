@@ -1,12 +1,14 @@
 # Muse Radio · Optional Home Assistant
 
-[Illustrated setup](VOICE.md) · [Install B31](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3)
+[Illustrated setup](VOICE.md) · [Install B32](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3)
 
 For Muse Radio ESP32-S3 with Recovery B. This is the Squeezelite application with a small encrypted ESPHome Native API endpoint. There is no second application to install, and no Home Assistant account token is stored on the radio.
 
 B30 introduced [local wake words](VOICE.md). To use Assist hands-free, pair first, select **Ask Home Assistant** and save. Hold VOL for three seconds on the playback screen to start listening.
 
 [B31 guide · graphic EQ, wake sensitivity, optional verification, announcements, timers and display messages](B31.md)
+
+[Send text to the display](MESSAGES.md) · [Timer progress in B32](B32.md)
 
 ## Connect
 

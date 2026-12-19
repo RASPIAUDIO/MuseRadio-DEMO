@@ -1,10 +1,10 @@
 # Muse Radio · Wake words and voice controls
 
-[Install B31](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
+[Install B32](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
 
-## B31
+## B32
 
-[Explore the timer screens and automation examples](B31.md#start-a-kitchen-timer)
+[Timer progress](B32.md) · [Display messages and automation examples](MESSAGES.md)
 
 ### Wake sensitivity
 
@@ -26,11 +26,11 @@ These are example states with the sensitivity list expanded. [See the timer scre
 
 | Counting down | Next timer with one more pending |
 |---|---|
-| ![Pasta countdown](../docs/guide/b31/timer-single.png) | ![Tea and one other timer](../docs/guide/b31/timer-multiple.png) |
+| ![Pasta countdown](../docs/guide/b32/timer-single.png) | ![Tea and one other timer](../docs/guide/b32/timer-multiple.png) |
 | **Paused** | **Finished** |
-| ![Paused Pasta timer](../docs/guide/b31/timer-paused.png) | ![Pasta timer finished](../docs/guide/b31/timer-done.png) |
+| ![Paused Pasta timer](../docs/guide/b32/timer-paused.png) | ![Pasta timer finished](../docs/guide/b32/timer-done.png) |
 
-In these simulator captures **+1** means another timer is pending and **II** means paused. Home Assistant manages the timers and sends the finish event. The chime needs an active connection and audible volume.
+The bar shows elapsed time and the digits show time remaining. In these simulator captures **+1** means another timer is pending and **II** means paused. Home Assistant manages the timers and sends the finish event. The chime needs an active connection and audible volume.
 
 ## Choose a wake word
 
