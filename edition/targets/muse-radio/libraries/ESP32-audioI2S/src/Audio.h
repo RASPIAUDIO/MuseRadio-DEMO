@@ -125,6 +125,8 @@ class Audio {
     void             loop();
     uint32_t         stopSong();
 #if ENABLE_MUSE_LMS
+    uint32_t         museClock() const { return m_rxClockHz.load(); }
+    void             museIdleWrite(int32_t* pcm,uint32_t rate);
     size_t           writeRawPCM(const uint8_t* data, size_t len, uint32_t sampleRate, uint8_t channels,
                                  uint8_t source, uint32_t timeoutMs, uint8_t bytesPerSample);
 #endif

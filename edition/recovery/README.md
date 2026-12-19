@@ -4,7 +4,13 @@
 
 See [GitHub OTA, signing and radio controls](OTA.md) and [B25 release verification](B25-TESTS.md). The [first migration results](RESULTS.md) describe the B23 prototype.
 
-This branch targets devices provisioned for Recovery B. The legacy player build and web installer still use the original layout. **Do not run the public app-only updater against a layout B board.** Its 0x400000 destination is inside the new player. Do not use any automatically merged factory image from this build either.
+This branch targets devices provisioned for Recovery B. The Radio Squeezelite Edition installer migrates compatible layouts to B. Legacy players use the original layout. **Do not run the public app-only updater against a layout B board.** Its 0x400000 destination is inside the new player. Do not use any automatically merged factory image from this build either.
+
+[Sendspin Duplex guide](DUPLEX.md) · microphone or PC audio, local consent, verification and limits.
+
+[Home Assistant technical guide](HOME_ASSISTANT.md) · optional encrypted Assist and station shortcuts in this same player.
+
+[Illustrated voice setup](VOICE.md) · [Guide illustré en français](VOIX.md) · [B28 release notes](B28.md)
 
 ## 8 MiB flash map
 

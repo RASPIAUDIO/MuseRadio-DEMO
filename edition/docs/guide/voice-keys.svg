@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="362" viewBox="0 0 1040 362" role="img">
+<title>Two connections, two different codes</title>
+<defs>
+<pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse">
+<circle cx="6" cy="6" r="2.9" fill="#101c29"/>
+</pattern>
+<linearGradient id="face" x2="0.25" y2="1">
+<stop stop-color="#495b71"/>
+<stop offset="1" stop-color="#20334a"/>
+</linearGradient>
+</defs>
+<g font-family="Segoe UI,Arial,sans-serif">
+<rect x="0" y="0" width="1040" height="362" rx="22" fill="#0b1628" stroke="none" stroke-width="2"/>
+<text x="30" y="48" font-size="32" fill="#f3f8ff" font-weight="700" text-anchor="start">Two connections, two different codes</text>
+<text x="30" y="84" font-size="22" fill="#b2c7df" font-weight="500" text-anchor="start">Open settings over USB   ›   System   ›   Services</text>
+<rect x="28" y="110" width="479" height="226" rx="14" fill="#14273d" stroke="none" stroke-width="2"/>
+<text x="52" y="148" font-size="24" fill="#64edcc" font-weight="700" text-anchor="start">Home Assistant</text>
+<rect x="50" y="166" width="265" height="44" rx="9" fill="#64edcc" stroke="none" stroke-width="2"/>
+<text x="182" y="195" font-size="21" fill="#0b1628" font-weight="700" text-anchor="middle">Enable / show key</text>
+<path d="M76 221v25m-8-8 8 8 8-8" fill="none" stroke="#64edcc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="52" y="281" font-size="24" fill="#f3f8ff" font-weight="650" text-anchor="start">Home Assistant  ›  ESPHome</text>
+<text x="52" y="315" font-size="21" fill="#b2c7df" font-weight="500" text-anchor="start">Encryption key   •   port 6053</text>
+<rect x="533" y="110" width="479" height="226" rx="14" fill="#14273d" stroke="none" stroke-width="2"/>
+<text x="557" y="148" font-size="24" fill="#8ccaff" font-weight="700" text-anchor="start">Sendspin</text>
+<rect x="555" y="166" width="265" height="44" rx="9" fill="#8ccaff" stroke="none" stroke-width="2"/>
+<text x="687" y="195" font-size="21" fill="#0b1628" font-weight="700" text-anchor="middle">Show pairing token</text>
+<path d="M581 221v25m-8-8 8 8 8-8" fill="none" stroke="#8ccaff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="557" y="281" font-size="24" fill="#f3f8ff" font-weight="650" text-anchor="start">Music Assistant  ›  Sendspin</text>
+<text x="557" y="315" font-size="21" fill="#b2c7df" font-weight="500" text-anchor="start">Pairing token   •   if requested</text>
+</g>
+</svg>

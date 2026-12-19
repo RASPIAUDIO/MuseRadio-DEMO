@@ -1,0 +1,21 @@
+alias: Muse Radio - FIP
+description: Play FIP on the Muse through Music Assistant and Sendspin
+triggers:
+  - trigger: conversation
+    command:
+      - "Mets ma radio préférée"
+      - "Lance FIP"
+      - "French music please"
+      - "I want to listen to my favorite French radio station"
+      - "I want to listen to my favourite French radio station"
+conditions: []
+actions:
+  - action: music_assistant.play_media
+    target:
+      entity_id: media_player.muse_radio_sendspin
+    data:
+      media_id: "radiobrowser://radio/7b6aca3d-dfa3-47dd-9f57-820b04c3f339"
+      media_type: radio
+      enqueue: replace
+  - set_conversation_response: "Starting FIP on the Muse Radio"
+mode: single

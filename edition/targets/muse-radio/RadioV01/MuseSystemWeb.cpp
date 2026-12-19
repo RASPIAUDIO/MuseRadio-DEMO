@@ -3,6 +3,8 @@
 #include "MuseSystemWeb.h"
 #if ENABLE_MUSE_LMS
 #include "muse_lms.h"
+#include "MuseDuplex.h"
+#include "MuseHA.h"
 #include "LmsBrowserService.h"
 #include "esp_heap_caps.h"
 #endif
@@ -190,6 +192,20 @@ void status() {
 #if ENABLE_MUSE_LMS
   if (!root) { web.send(503, "text/plain", "Settings are temporarily unavailable."); return; }
   playerStatus(cJSON_AddObjectToObject(root, "lms"));
+  if (auto* ha=cJSON_AddObjectToObject(root,"ha")) {
+    cJSON_AddBoolToObject(ha,"enabled",MuseHA::enabled());
+    cJSON_AddBoolToObject(ha,"connected",MuseHA::connected());
+    cJSON_AddBoolToObject(ha,"listening",MuseHA::capturing());
+    cJSON_AddBoolToObject(ha,"usb",web.client().remoteIP()==IPAddress(127,0,0,1));
+  }
+  if (auto* input=cJSON_AddObjectToObject(root,"duplex")) {
+    auto& d=MuseDuplex::control;
+    cJSON_AddStringToObject(input,"source",d.input());
+    cJSON_AddBoolToObject(input,"ready",d.paired.load());
+    cJSON_AddBoolToObject(input,"streaming",d.streaming && d.frames.load());
+    cJSON_AddNumberToObject(input,"frames",d.frames.load());
+    cJSON_AddNumberToObject(input,"drops",d.dropped.load());
+  }
 #endif
   const std::unique_ptr<char, decltype(&free)> data(mn_sendspin_status_json(), &free);
   cJSON* sendspin = data ? cJSON_Parse(data.get()) : nullptr;
@@ -217,12 +233,26 @@ void saveAirPlay() {
 
 void saveSendspin() {
   if (!allow(true)) return;
+#if ENABLE_MUSE_LMS
+  if (web.hasArg("duplex")) {
+    if (web.arg("duplex")!="off") {
+      web.send(403,"text/plain","Select an input on the radio.");
+      return;
+    }
+    MuseDuplex::control.stop();
+    web.send(200,"application/json","{}");
+    return;
+  }
+#endif
   uint8_t enabled;
   const String name = web.arg("name");
   if (!parseSwitch("enabled", enabled) || !name.length() || name.length() > 63) {
     web.send(400, "text/plain", "Enter a Sendspin name of 1–63 bytes.");
     return;
   }
+#if ENABLE_MUSE_LMS
+  if (!enabled) MuseDuplex::control.stop();
+#endif
   saved(mn_sendspin_web_config(enabled, name.c_str(), false));
 }
 
@@ -244,6 +274,9 @@ void forgetPairings() {
   auto* document = info ? cJSON_Parse(info.get()) : nullptr;
   const char* name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(document, "name"));
   const bool enabled = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(document, "enabled"));
+#if ENABLE_MUSE_LMS
+  MuseDuplex::control.stop();
+#endif
   const bool success = name && mn_sendspin_web_config(enabled, name, true);
   cJSON_Delete(document);
   saved(success);
@@ -288,6 +321,7 @@ void museSystemWebRegister() {
 #if ENABLE_MUSE_LMS
     web.on("/advanced", HTTP_GET, museSystemWebPage);
     web.on("/api/lms", HTTP_POST, savePlayer);
+    web.on("/api/homeassistant", HTTP_POST, MuseHA::settings);
 #endif
     web.on("/api/airplay", HTTP_POST, saveAirPlay);
     web.on("/api/sendspin", HTTP_POST, saveSendspin);

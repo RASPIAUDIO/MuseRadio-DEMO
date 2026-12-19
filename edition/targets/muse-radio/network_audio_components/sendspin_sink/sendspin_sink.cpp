@@ -21,6 +21,48 @@
 #include "sendspin/persistence_codec.h"
 
 using namespace sendspin;
+#if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_SOURCE)
+#include "MuseDuplex.h"
+#include "sendspin/source_role.h"
+#include "esp_timer.h"
+namespace MuseDuplex {
+// The producer never waits behind the network. The library copies accepted
+// frames to a bounded PSRAM ring and timestamps them on the protocol task.
+static std::mutex capture;
+static SourceRole *writer=nullptr;
+static int64_t opened=0;
+struct Session : SourceRoleListener {
+    void on_streaming_started() override {
+        std::lock_guard<std::mutex> lock(capture);
+        opened=esp_timer_get_time();
+        control.streaming=control.armed();
+    }
+    void on_streaming_stopped() override {control.stop();}
+    void detach() {
+        std::lock_guard<std::mutex> lock(capture);
+        control.link(false);
+        writer=nullptr;
+    }
+};
+struct Binding {
+    Session &session;
+    ~Binding(){session.detach();}
+};
+void push(Mode input, const uint8_t *pcm, size_t bytes, uint32_t ticket) {
+    if (!control.accepts(input) || !bytes || bytes%4 || !pcm) return;
+    std::unique_lock<std::mutex> lock(capture,std::try_to_lock);
+    if (!lock || !writer || !control.accepts(input) || ticket!=control.generation) return;
+    const int64_t now=esp_timer_get_time();
+    // Drain queued ADC/DMA audio from before consent and before server start.
+    if (input==Mode::Mic && now-opened<200000) return;
+    if (writer->write_audio(pcm,bytes,now-int64_t(bytes/4)*1000000/44100)) {
+        control.lastWrite=uint32_t(now/1000);
+        control.frames.fetch_add(bytes/4);
+    } else ++control.dropped;
+}
+} // namespace MuseDuplex
+#endif
+
 // Shared with the output path, protected by its mutex. Keep this definition
 // outside decode_external: the recovery image supplies its own decode stubs.
 uint32_t mn_sendspin_output_epoch = 0;
@@ -341,7 +383,26 @@ static void run_client() {
     cfg.httpd_psram_stack=true;
 #endif
     Listener listener; // Must outlive client and its roles, including start failures.
+#if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_SOURCE)
+    MuseDuplex::Session session;
+#endif
     SendspinClient client(std::move(cfg));
+#if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_SOURCE)
+    SourceRoleConfig sc;
+    sc.sample_rate=44100;
+    sc.channels=2;
+    sc.bit_depth=16;
+    sc.chunk_duration_ms=20;
+    sc.capture_buffer_ms=200;
+    sc.psram_stack=true;
+    sc.line_sense=true;
+    bool hadSignal=false;
+    sc.capture_allowed=[](){return MuseDuplex::control.armed();};
+    auto &source=client.add_source(std::move(sc));
+    source.set_listener(&session);
+    MuseDuplex::Binding binding{session};
+    { std::lock_guard<std::mutex> lock(MuseDuplex::capture); MuseDuplex::writer=&source; }
+#endif
     PlayerRoleConfig pc;
     pc.audio_formats={
 #if ENABLE_MUSE_LMS
@@ -414,6 +475,16 @@ static void run_client() {
             }
             client.set_available(output.available());
             client.loop();
+#if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_SOURCE)
+            MuseDuplex::control.link(client.is_connected() && listener.paired_connection && client.is_available());
+            const auto nowMs=uint32_t(esp_timer_get_time()/1000);
+            MuseDuplex::control.service(nowMs);
+            const bool signal=MuseDuplex::control.hasSignal(nowMs);
+            if (signal!=hadSignal) {
+                source.set_signal(signal ? SourceSignal::PRESENT : SourceSignal::ABSENT);
+                hadSignal=signal;
+            }
+#endif
             listener.present_progress();
             listener.present_image();
             listener.save_controls(store);
@@ -464,6 +535,9 @@ static void run_client() {
         { std::lock_guard<std::mutex> lock(feedback_mutex); feedback_player=nullptr; }
         if(advertised) mdns_service_remove("_sendspin","_tcp");
         listener.save_controls(store,true);
+#if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_SOURCE)
+        session.detach();
+#endif
         client.stop();
         { std::lock_guard<std::mutex> lock(pairing_mutex); pairing_token.clear(); }
     } else ESP_LOGE(TAG,"Sendspin start failed");

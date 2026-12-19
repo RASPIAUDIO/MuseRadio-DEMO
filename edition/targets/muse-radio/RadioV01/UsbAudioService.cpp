@@ -16,6 +16,11 @@
 
 #include <atomic>
 #include <cstring>
+#if ENABLE_MUSE_LMS
+#include <mutex>
+#include "MuseDuplex.h"
+#include "MuseHA.h"
+#endif
 
 #include "DebugLog.h"
 #include "esp_err.h"
@@ -596,6 +601,13 @@ esp_err_t uacOutputCb(uint8_t* buf, size_t len, void*)
 {
   if (!buf || len == 0) return ESP_OK;
   s_uacBytesRead.fetch_add((uint32_t)len);
+#if ENABLE_MUSE_LMS
+  // Capture before local output ownership or volume changes. A Sendspin
+  // announcement can own the speaker without replacing the PC's input.
+  MuseDuplex::control.usbPacketMs=millis();
+  if (MuseDuplex::control.accepts(MuseDuplex::Mode::Usb))
+    MuseDuplex::push(MuseDuplex::Mode::Usb,buf,len,MuseDuplex::control.generation.load());
+#endif
   static bool firstOutputLogged = false;
   if (!firstOutputLogged) {
     firstOutputLogged = true;
@@ -609,6 +621,24 @@ esp_err_t uacOutputCb(uint8_t* buf, size_t len, void*)
 #if ENABLE_MUSE_LMS
 // Count non-silent blocks before the host's mixer. No samples are retained.
 static std::atomic<uint32_t> micSignalBlocks{0};
+// One ES8388 reader at a time. USB owns capture while the PC is polling.
+// Otherwise the monitor pumps the same clock-following adapter, never I2S TX.
+static std::mutex micReader;
+static std::atomic<uint32_t> lastMicPoll{0};
+static void pumpNetworkMic() {
+  using namespace MuseDuplex;
+  if (!s_audio || !(control.accepts(Mode::Mic) || MuseHA::capturing()) || millis()-lastMicPoll.load()<50) return;
+  static uint8_t block[PCM_BLOCK_TARGET_BYTES];
+  const uint32_t ticket=control.generation.load();
+  std::unique_lock<std::mutex> guard(micReader,std::try_to_lock);
+  if (!guard || millis()-lastMicPoll.load()<50 || !(control.accepts(Mode::Mic) || MuseHA::capturing())) return;
+  const auto bytes=s_audio->readRawPCM16(block,sizeof(block),SAMPLE_RATE,CHANNELS);
+  if (bytes) {
+    applyMicNoiseGate(block,bytes);
+    MuseHA::microphone(block,bytes);
+    push(Mode::Mic,block,bytes,ticket);
+  }
+}
 #endif
 esp_err_t uacInputCb(uint8_t* buf, size_t len, size_t* bytesRead, void*)
 {
@@ -616,10 +646,17 @@ esp_err_t uacInputCb(uint8_t* buf, size_t len, size_t* bytesRead, void*)
   size_t readLen = 0;
 #if ENABLE_USB_MIC
   if (s_audio && len > 0) {
+#if ENABLE_MUSE_LMS
+    lastMicPoll=millis();
+    std::lock_guard<std::mutex> guard(micReader);
+    const auto ticket=MuseDuplex::control.generation.load();
+#endif
     readLen = s_audio->readRawPCM16(buf, len, SAMPLE_RATE, CHANNELS);
     if (readLen > 0) {
       applyMicNoiseGate(buf, readLen);
 #if ENABLE_MUSE_LMS
+      MuseHA::microphone(buf,readLen);
+      MuseDuplex::push(MuseDuplex::Mode::Mic,buf,readLen,ticket);
       for (size_t i = 0; i < readLen; ++i) {
         if (buf[i]) { micSignalBlocks.fetch_add(1, std::memory_order_relaxed); break; }
       }
@@ -699,6 +736,21 @@ void monitorTask(void*)
       lastDropped = dropped;
       lastUnderruns = underruns;
     }
+#if ENABLE_MUSE_LMS
+    if (MuseHA::needsClock() && s_audio) {
+      // No ongoing program audio. Use the existing clock and DMA, never retune it.
+      static int32_t idle[512];
+      auto rate=s_audio->museClock();
+      if (rate && MuseHA::render(rate,idle,256,true)) s_audio->museIdleWrite(idle,rate);
+      vTaskDelay(1);
+      continue;
+    }
+    if (MuseDuplex::control.accepts(MuseDuplex::Mode::Mic) || MuseHA::capturing()) {
+      pumpNetworkMic();
+      vTaskDelay(1);
+      continue;
+    }
+#endif
     vTaskDelay(100 / portTICK_PERIOD_MS);
   }
 }
@@ -742,7 +794,12 @@ void usbAudioBegin(Audio& audio, UsbAudioEventHandler handler)
   }
 
   if (!s_monitorTask) {
-    const BaseType_t rc = xTaskCreatePinnedToCore(monitorTask, "usb_audio_mon", 4096,
+    const BaseType_t rc = xTaskCreatePinnedToCore(monitorTask, "usb_audio_mon",
+#if ENABLE_MUSE_LMS
+                                                  6656,
+#else
+                                                  4096,
+#endif
                                                   nullptr, MONITOR_TASK_PRIORITY,
                                                   &s_monitorTask, MONITOR_TASK_CORE);
     if (rc != pdPASS) {

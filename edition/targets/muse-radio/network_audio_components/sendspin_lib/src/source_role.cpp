@@ -213,13 +213,12 @@ void SourceRole::Impl::build_hello_fields(ClientHelloMessage& msg) const {
         return;
     }
     msg.supported_roles.push_back(SendspinRole::SOURCE);
-    msg.source_v1_support = SourceSupportObject{.line_sense = this->config.line_sense};
+    // Current source@v1 reports signal in client/state. The legacy
+    // source@v1_support hello object is rejected by strict servers.
 }
 
 void SourceRole::Impl::build_state_fields(ClientStateMessage& msg) const {
-    // roles/source/v1.md "client/state source object": present while the role is active, even
-    // empty; signal only once one has been reported
-    msg.source = ClientSourceStateObject{.signal = this->signal};
+    msg.source = ClientSourceStateObject{.signal = this->signal.value_or(SourceSignal::ABSENT)};
 }
 
 // ============================================================================
@@ -235,7 +234,7 @@ void SourceRole::Impl::handle_server_command(SourceCommand command, SendspinConn
     // roles/source/v1.md "Source command semantics": a start received while unavailable is
     // ignored, and becoming available does not resume it; one received while an authorization is
     // pending or the stream is open has no effect.
-    if (!available) {
+    if (!available || (this->config.capture_allowed && !this->config.capture_allowed())) {
         SS_LOGI(TAG, "Ignoring source start: the client is unavailable");
         return;
     }
@@ -283,6 +282,11 @@ void SourceRole::Impl::on_activation_applied(SendspinConnection& conn) {
 }
 
 void SourceRole::Impl::send_chunks(SendspinConnection* owner) {
+    // A local stop closes only the capture role. Invalidate queued chunks before
+    // sending any more data, without dropping the concurrent playback session.
+    if (this->config.capture_allowed && !this->config.capture_allowed() &&
+        (this->open_connection_id || this->authorized_connection_id))
+        this->end_stream(owner);
     if (owner != nullptr && this->authorized_connection_id == owner->get_instance_id()) {
         this->try_open(*owner);
     }

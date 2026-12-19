@@ -41,6 +41,7 @@ const char* museUpdateState(){
 uint32_t museUpdateOffer(){return offered.load();}
 int museUpdateHttp(){return result.load();}
 void museUpdateCheck(){manual=true;}
+bool museUpdateOwnsDial(){ return shown.load(); }
 bool museUpdateTune(uint32_t duration){
     if(!shown)return false;
     Phase f=phase.load();

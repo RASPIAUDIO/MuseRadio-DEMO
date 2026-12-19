@@ -61,6 +61,27 @@ R"HTML(<section><h2>Services</h2>
 <label for="name">Sendspin player name</label><input id="name" name="name" type="text" autocomplete="off" required maxlength="63">
 <div class="actions"><button class="primary">Save Sendspin settings</button><button type="button" id="token">Show pairing token</button><button type="button" id="forget">Forget pairings</button></div>
 <output id="pairing" hidden></output></form>
+)HTML"
+#if ENABLE_MUSE_LMS
+R"HTML(<h3>Sendspin Duplex</h3>
+<p>Pair with Music Assistant first. Hold CHECK on the radio for 2 seconds and release. Press <b>1</b> to share PC audio over USB or <b>2</b> to share the microphone. Press <b>3</b> to cancel.</p>
+<p>In Music Assistant, select the Muse under Live sources and play it on another speaker. Keep this radio out of the destination group to avoid feedback. Tap CHECK to stop. Local volume and mute do not mute the shared input.</p>
+<output id="duplexState" aria-live="polite">Off</output>
+<button id="stopInput" type="button" disabled>Stop sharing</button>
+<h3>Home Assistant</h3>
+<output id="haState" aria-live="polite">Off</output>
+<p>Optional. Use System over USB to enable the encrypted ESPHome connection. Restart, then add ESPHome in Home Assistant using the radio IP, port 6053 and the key below.</p>
+<div id="haUsb" hidden>
+<button type="button" id="haPair">Enable / show key</button>
+<button type="button" id="haOff">Forget key and HA shortcuts</button>
+<output id="haKey" style="overflow-wrap:anywhere;user-select:all" hidden></output>
+<output id="haResult" aria-live="polite"></output>
+</div>
+<p>Hold the station knob until MIC ON appears. Keep holding while you speak and release to send. Limit 15 seconds. Tap CHECK to cancel. Choose your Assist pipeline in Home Assistant.</p>
+<p>Hold 1, 2, 3 or CHECK for one second for a Home Assistant event. Release CHECK before 2 seconds. Set the Music Assistant player entity and station URIs in Home Assistant to play stations. Allow device actions for playback. Short taps keep their usual functions.</p>
+)HTML"
+#endif
+R"HTML(
 <p>Restart to apply service changes.</p><button id="restart">Restart radio</button>
 <output id="serviceResult" aria-live="polite"></output></section>
 <section id="radioSettings"><h2>Radio Settings</h2>
@@ -91,6 +112,13 @@ async function refresh(){try{const d=await request('/api/system'); const s=d.sen
 )HTML"
 #if ENABLE_MUSE_LMS
 R"HTML( const l=d.lms;
+ const ha=d.ha;
+ by('haUsb').hidden=!ha?.usb;
+ value('haState',ha?.listening?'Microphone on':ha?.connected?'Connected':ha?.enabled?'Waiting for Home Assistant':'Off');
+ const input=d.duplex;
+ by('stopInput').disabled=!input || input.source==='off';
+ value('duplexState',!input?.ready?'Off · waiting for a paired server':input.source==='off'?'Off · ready':input.source==='select'?'Choose 1 or 2 on the radio':
+  (input.source==='usb'?'PC audio':'Microphone')+(input.streaming?' · LIVE · 44.1 kHz stereo · '+input.drops+' dropped blocks':' · armed · waiting for audio'));
  if(!loaded){
    by('lmsEnabled').checked=l.enabled;by('lmsName').value=l.name;by('lmsServer').value=l.server;
    if(l.ip && l.ip!=='0.0.0.0' && location.pathname!=='/advanced'){
@@ -129,6 +157,20 @@ if(location.pathname==='/advanced'){
   document.querySelector('header').insertAdjacentHTML('beforeend','<nav><a href="/system">← Muse Radio</a><a href="#player">Player</a><a href="#audio">Audio</a><a href="#network">Network</a><a href="#hardware">Hardware</a><a href="#nvs">NVS</a><a href="#console">Console</a></nav>');
   by('clearLog').onclick=()=>value('consoleLog','');
 }
+let hideKeyTimer;
+function hideHaKey(){value('haKey','');by('haKey').hidden=true;}
+action('haPair',async()=>{
+ const data=await request('/api/homeassistant',{action:'pair'});
+ clearTimeout(hideKeyTimer);value('haKey',data.key);by('haKey').hidden=false;
+ hideKeyTimer=setTimeout(hideHaKey,60000);
+ note('haResult','Copy this private key now. Restart the radio after first activation.');
+},'haResult');
+action('haOff',async()=>{
+ if(!confirm('Remove the ESPHome key and all four Home Assistant shortcuts?'))return;
+ hideHaKey();await request('/api/homeassistant',{action:'off'});
+ note('haResult','Home Assistant removed. Restart before pairing again.');await refresh();
+},'haResult');
+action('stopInput',async()=>{await request('/api/sendspin',{duplex:'off'});await refresh();});
 action('playerForm',async()=>{
   await request('/api/lms',{enabled:+by('lmsEnabled').checked,name:by('lmsName').value,server:by('lmsServer').value});
   note('lmsResult','Saved. Restart the radio to apply the new settings.');

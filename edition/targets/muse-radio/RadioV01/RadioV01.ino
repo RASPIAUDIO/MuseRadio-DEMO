@@ -22,6 +22,10 @@
 //#include <IRremoteESP8266.h>
 #include <IRrecv.h>
 #include "MuseRemote.h"
+#if ENABLE_MUSE_LMS
+#include "MuseDuplex.h"
+#include "MuseHA.h"
+#endif
 #include <freertos/queue.h>
 #include <esp32-hal-rmt.h>
 //#include <IRutils.h>
@@ -809,6 +813,7 @@ bool parseDebugByte(String text, uint8_t *out)
 
 static std::atomic<bool> checkTapPending{false};
 #if ENABLE_MUSE_LMS
+static std::atomic<bool> duplexMenuPending{false};
 static std::atomic<int> usbKnobTest{0}, serialPreset{0};
 #endif
 
@@ -3894,6 +3899,9 @@ static void keyb(void* pdata)
   int candidate = -1;
   uint32_t candidateSince = 0;
   uint32_t adcPressedAtMs = 0;
+#if ENABLE_MUSE_LMS
+  bool haDeferred=false;
+#endif
   bool adcLongPressSent = false;
   uint32_t volumePressedAt = 0;
 
@@ -3908,21 +3916,49 @@ static void keyb(void* pdata)
       candidateSince = now;
     }
     if (candidate != adcHeldButton && now - candidateSince >= 25) {
+#if ENABLE_MUSE_LMS
+      if (haDeferred) {
+        if (candidate==-1 && !MuseHA::stationHold(adcHeldButton,now-adcPressedAtMs))
+          pushAdcButtonEvent(adcHeldButton);
+        haDeferred=false;
+      }
+#endif
       if (adcHeldButton == sw3 && candidate == -1 && !adcLongPressSent &&
           !captivePortalApReady && !BSettings) {
+#if ENABLE_MUSE_LMS
+        if (MuseDuplex::control.mode!=MuseDuplex::Mode::Off) {
+          MuseDuplex::control.stop();
+        } else if (now-adcPressedAtMs>=2000 && MuseDuplex::control.paired) {
+          if (!MuseHA::active()) duplexMenuPending=true;
+        } else if (MuseHA::active()) {
+          MuseHA::cancel();
+        } else if (now-adcPressedAtMs<2000 && !lmsBrowserIsOpen() &&
+                   MuseHA::stationHold(3,now-adcPressedAtMs)) {
+          // A one-second CHECK shortcut leaves both longer holds intact.
+        } else
+#endif
         checkTapPending.store(true);
       }
       adcHeldButton = candidate;
       adcPressedAtMs = candidateSince;
       adcLongPressSent = false;
       if (adcButton >= sw0 && adcButton <= sw2) {
-        pushAdcButtonEvent(adcButton);
+#if ENABLE_MUSE_LMS
+        haDeferred=MuseHA::connected() && MuseDuplex::control.mode==MuseDuplex::Mode::Off &&
+            !captivePortalApReady && !BSettings && !Bdonate && !lmsBrowserIsOpen() && !modSta;
+        if (!haDeferred)
+#endif
+          pushAdcButtonEvent(adcButton);
         printf("ADC preset event button=%d raw=%d diff=%d\n",
                adcButton + 1, adcRaw, adcDiff);
       }
     } else if (adcButton == sw3 && adcHeldButton == sw3 && !adcLongPressSent &&
                (millis() - adcPressedAtMs) >= ADC_SETTINGS_HOLD_MS) {
       adcLongPressSent = true;
+#if ENABLE_MUSE_LMS
+      MuseDuplex::control.stop();
+      MuseHA::cancel();
+#endif
       pushAdcButtonEvent(sw3);
       printf("ADC settings event: check button held %u ms\n",
              (unsigned)ADC_SETTINGS_HOLD_MS);
@@ -5088,6 +5124,7 @@ void setup() {
     networkAudioBegin(audio, airPlayDeviceName(), networkAudioHooks);
 #if ENABLE_MUSE_LMS
     muse_lms_start();
+    MuseHA::begin();
 #endif
     if (!networkAudioAirPlay2Running()) airPlayBegin(audio, handleAirPlayEvent);
     museSystemWebBegin();
@@ -5262,6 +5299,57 @@ static MuseRemote::Key readRemote()
   return Key::None;
 }
 
+#if ENABLE_MUSE_LMS
+// Use the playback footer, never a hidden or web-only confirmation.
+// Only the physical ADC button path can open the input selector.
+static bool duplexFooter(bool visible) {
+  using namespace MuseDuplex;
+  static int previous=0;
+  static uint32_t lastDraw=0;
+  if (!visible || lmsBrowserIsOpen() || audioInfoVisible) {
+    if (control.mode!=Mode::Off) control.stop();
+    if (MuseHA::active()) MuseHA::cancel();
+    previous=0;
+    return false;
+  }
+  char line[35]{};
+  bool listening=false;
+  if (control.mode==Mode::Off && MuseHA::banner(line,sizeof(line),listening)) {
+    if (previous!=10+int(listening) || millis()-lastDraw>=180) {
+      if (previous<10) displayON();
+      uint16_t color=listening ? TFT_RED : TFT_NAVY;
+      tft.fillRect(0,218,320,22,color);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(TFT_WHITE,color);
+      tft.drawString(line,160,229,2);
+      tft.setTextDatum(TL_DATUM);
+      previous=10+int(listening);
+      lastDraw=millis();
+    }
+    return true;
+  }
+  const Mode m=control.mode.load();
+  const bool live=control.streaming && control.frames.load();
+  const int state=static_cast<int>(m)+(live?4:0);
+  if (state!=previous || (state && millis()-lastDraw>=500)) {
+    const bool menu=m==Mode::Menu;
+    const uint16_t bg=m==Mode::Off ? TFT_BLACK : (live ? TFT_RED : TFT_ORANGE);
+    tft.fillRect(0,218,320,22,bg);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(live?TFT_WHITE:(state?TFT_BLACK:TFT_LIGHTGREY),bg);
+    const char* text=menu ? "Share: 1 USB PC   2 MIC   3 Cancel" :
+        m==Mode::Usb ? (live ? "LIVE USB to MA   CHECK: stop" : "USB armed   CHECK: stop") :
+        m==Mode::Mic ? (live ? "LIVE MIC to MA   CHECK: stop" : "MIC armed   CHECK: stop") :
+        "Hold VOL: info    Hold CHECK: setup";
+    tft.drawString(text,160,229,2);
+    tft.setTextDatum(TL_DATUM);
+    lastDraw=millis();
+    previous=state;
+  }
+  return m!=Mode::Off;
+}
+#endif
+
 void loop() {
 
   debugLogService();
@@ -5276,6 +5364,11 @@ void loop() {
 #endif
 
 #if ENABLE_MUSE_LMS
+  if (duplexMenuPending.exchange(false) && !MuseHA::active() && !BSettings && !Bdonate && !captivePortalApReady &&
+      !lmsBrowserIsOpen() && !audioInfoVisible && !modSta && !emptyPresetAt) {
+    adcButtonEvents.fetch_and(~7UL);
+    MuseDuplex::control.menu(millis());
+  }
   // Check before consuming buttons so presets work on the first offline tap.
   if (!lmsBrowserAvailable()) {
     lmsPageSelected = false;
@@ -5293,6 +5386,7 @@ void loop() {
     for (int presetIndex = 0; presetIndex < 3; presetIndex++) {
       if (consumeAdcButtonEvent(presetIndex)) {
 #if ENABLE_MUSE_LMS
+        if (MuseDuplex::control.select(presetIndex,millis())) continue;
         // In the LMS browser: 1 = Home, 2 = Now Playing, 3 = Back.
         if (lmsBrowserIsOpen()) {
           if (presetIndex == 0) lmsBrowserKey(BrowserKey::Home);
@@ -5306,6 +5400,10 @@ void loop() {
     }
   }
 
+#if ENABLE_MUSE_LMS
+  if (MuseDuplex::control.mode!=MuseDuplex::Mode::Off && checkTapPending.exchange(false))
+    MuseDuplex::control.stop();
+#endif
   if (checkTapPending.exchange(false) && !captivePortalApReady && !BSettings) {
     // Resolve a tap only once. Releasing a receiver already restores the
     // underlying source, so do not toggle the local source on the same tap.
@@ -5681,6 +5779,9 @@ void loop() {
                          && !lmsBrowserIsOpen()
 #endif
                          );
+#if ENABLE_MUSE_LMS
+  duplexFooter(!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);
+#endif
   delay(100);
 }
 

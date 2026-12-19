@@ -2,7 +2,7 @@
 
 **Exemple de passage de B24 à B25 · Muse Radio S3 · partitionnement B · 8 Mio**
 
-> **B25 est déjà publiée.** Pour la prochaine version, vérifier les numéros utilisés et choisir B26 ou plus. Voir le [compte rendu des tests B25](B25-TESTS.md).
+> **La version publiée est la B28.** L’exemple B25 ci-dessous est historique. Vérifier les numéros disponibles et choisir B29 ou plus. Voir le [compte rendu des tests B25](B25-TESTS.md).
 
 La radio consulte la release GitHub marquée **Latest**. Une fois la mise à jour proposée, l’utilisateur décide de l’installer sur la radio. Le webloader USB et la mise à jour Wi-Fi ont des circuits de publication distincts.
 
@@ -16,7 +16,7 @@ La radio consulte la release GitHub marquée **Latest**. Une fois la mise à jou
 | Lecteur signé via la fiche | `muse-radio-b.bin` · 5 Mio maximum |
 | Version attendue après installation | `2.0-squeezelite-b25` |
 
-**Pour la version suivante**, passer à 26, puis 27, etc. Les noms des deux fichiers restent fixes. Ne jamais réutiliser un numéro déjà diffusé, même pour corriger une erreur.
+**Pour la version suivante**, incrémenter le dernier numéro diffusé. Les noms des deux fichiers restent fixes. Ne jamais réutiliser un numéro déjà diffusé, même pour corriger une erreur.
 
 ## 1. Vérifier le point de départ
 
@@ -32,7 +32,7 @@ Exécuter les blocs dans **la même fenêtre PowerShell**, depuis la racine du d
 ```powershell
 $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.PowerShell.Utility
-$n = 26  # Exemple pour la prochaine publication après B25. Vérifier la disponibilité du numéro.
+$n = 29  # Exemple après B28. Vérifier la disponibilité du numéro.
 $tag = "muse-b-$n"
 $repo = 'RASPIAUDIO/MuseRadio-DEMO'
 $work = "F:\mb$n"
@@ -149,6 +149,6 @@ Pour reproduire le test historique B24 vers B25, utiliser une Muse encore en B24
 
 Retirer l’offre aux nouvelles radios en remettant la précédente release compatible en Latest, si elle existe. Si c’est la première, retirer la release défectueuse du canal stable et vérifier l’URL publique. Une radio ayant déjà lu la fiche peut encore avoir l’offre en mémoire. Les appareils déjà mis à jour n’installent pas un numéro inférieur.
 
-Pour revenir à du code connu, reprendre le dernier code sain et publier **B26** avec une nouvelle signature. Conserver les anciens fichiers intacts pour les appareils en reprise. Si le nouveau lecteur ne démarre plus, suivre la [procédure de secours](README.md#one-time-migration-and-fallback). Il n’y a pas de retour automatique vers un second lecteur.
+Pour revenir à du code connu, reprendre le dernier code sain et publier sous un numéro supérieur avec une nouvelle signature. Conserver les anciens fichiers intacts pour les appareils en reprise. Si le nouveau lecteur ne démarre plus, suivre la [procédure de secours](README.md#one-time-migration-and-fallback). Il n’y a pas de retour automatique vers un second lecteur.
 
 Références GitHub · [Gestion des releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository) · [Liens vers Latest](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)

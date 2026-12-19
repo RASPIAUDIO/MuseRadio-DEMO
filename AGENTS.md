@@ -6,7 +6,7 @@
 
 ## Give this to your agent
 
-Open the [edition branch](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/codex/muse-radio-squeezelite-beta22) in your coding tool. In a chat, attach this file and the source tree or give the assistant repository access. A chat with no tools can propose a patch. Only an agent with the files and a working toolchain can run it.
+Open the [edition branch](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/codex/muse-radio-recovery-b) in your coding tool. In a chat, attach this file and the source tree or give the assistant repository access. A chat with no tools can propose a patch. Only an agent with the files and a working toolchain can run it.
 
 Copy this block and change the first line. You can describe your idea in any language.
 
@@ -44,6 +44,12 @@ request. Answer in my language.
 - “Use the two microphone inputs for a sound level meter in diagnostics. Process locally, keep USB capture working and discard the samples immediately.”
 
 The examples are project ideas. A voice assistant would also need a trigger, speech processing, a privacy choice and a path for the reply. Plugging in microphones alone gives you audio capture.
+
+## B28 local integration
+
+For B28 use `python edition/recovery/prepare.py F:/mb28 28` with a fresh build directory. Preserve the 28-socket network setting, use the [USB installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and never write an old app at 0x400000 on layout B. Hold the station dial for 0.4 seconds to begin local capture and release to send. See the [illustrated voice guide](edition/recovery/VOICE.md).
+
+Read [the Home Assistant guide](edition/recovery/HOME_ASSISTANT.md) before changing buttons or audio ownership. The B28 Recovery B build uses the same Squeezelite application. Follow `MuseHA.cpp`, `MuseHAProto.h`, `MuseHASpeech.h`, `UsbAudioService.cpp`, the playback footer and `edition/recovery/stage.py` for the dial and OTA precedence. Keep API keys USB-only and preserve the physical microphone gate. Test with `assist_test.cpp` and `duplex_sim.py` in an isolated namespace.
 
 ## Find the right code
 

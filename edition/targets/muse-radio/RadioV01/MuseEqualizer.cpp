@@ -84,6 +84,9 @@ void MuseEqualizer::process(int32_t* stereo, size_t frames) {
 
 #ifndef MUSE_EQ_HOST_TEST
 #include "AudioModeController.h"
+#if ENABLE_MUSE_LMS
+#include "MuseHA.h"
+#endif
 #include <atomic>
 #include <mutex>
 #include "nvs.h"
@@ -139,6 +142,9 @@ void museEqualizerSetVolume(uint8_t percent) {
 }
 
 void museAudioProcessOutput(uint8_t source, uint32_t rate, int32_t* pcm, size_t frames) {
+#if ENABLE_MUSE_LMS
+  if (MuseHA::render(rate,pcm,frames)) return;
+#endif
   if (!enabled.load() || (!supportsEqRate(rate))) return;
   std::lock_guard<std::mutex> lock(mutex);
   static uint32_t previousRate = 0;

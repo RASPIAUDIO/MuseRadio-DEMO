@@ -35,17 +35,39 @@ def apply(root,app,number,fixture):
   if ((muteB == true) && (muteON == false))''')
     s=replace(s,'    if (saveStoredInt(volumePath, vol)) {','''    if (saveStoredInt(volumePath, vol) &&
         (!vol || !loadStoredInt("/mutedVol",0,0,maxVol) || saveStoredInt("/mutedVol",0))) {''')
-    s=replace(s,'  uint32_t volumePressedAt = 0;', '  uint32_t tunePressedAt=0;\n  uint32_t volumePressedAt = 0;')
+    s=replace(s,'  uint32_t volumePressedAt = 0;', '  uint32_t tunePressedAt=0;\n  bool tuneClaimed=false, tuneEligible=false;\n  uint32_t volumePressedAt = 0;')
     s=replace(s,'      CLICK1E = false;\n      if (!BSettings','      CLICK1E = false;\n      if (museUpdateLater()) continue;\n      if (!BSettings')
-    s=replace(s,'    if ((gpio_get_level(CLICK2) == 0) && (CLICK2B == false)) CLICK2E = true;', '''    if (!gpio_get_level(CLICK2) && !CLICK2B && !CLICK2E) {
-      tunePressedAt=millis(); CLICK2E=true;
+    s=replace(s,'''    if ((gpio_get_level(CLICK2) == 0) && (CLICK2B == false)) CLICK2E = true;
+    if ((gpio_get_level(CLICK2) == 1) && (CLICK2E == true)) {
+      CLICK2B = true;
+      CLICK2E = false;
+    }''','''    const bool tuneDown=gpio_get_level(CLICK2)==0;
+    const bool playback=!BSettings && !Bdonate && !modSta && !captivePortalApReady &&
+        !audioInfoVisible && !lmsBrowserIsOpen() && !usbDisplayPlaybackActive &&
+        !usbDisplayActive() && !museUpdateOwnsDial();
+    if (tuneDown && !CLICK2B && !CLICK2E) {
+      tunePressedAt=millis();
+      CLICK2E=true;
+      tuneClaimed=false;
+      tuneEligible=playback && MuseHA::enabled();
+    }
+    if (CLICK2E) {
+      const auto held=millis()-tunePressedAt;
+      if (!playback) tuneEligible=false;
+      if (tuneDown && tuneEligible && !tuneClaimed && held>=400) {
+        tuneClaimed=true;  // A held press never becomes a click on release.
+        MuseHA::voiceDown();
+      }
+      if (!tuneDown) {
+        if (tuneClaimed) MuseHA::voiceUp();
+        else if (!museUpdateTune(held)) CLICK2B=true;
+        CLICK2E=false;
+      }
     }''')
-    s=replace(s,'      CLICK2B = true;\n      CLICK2E = false;','      CLICK2B = !museUpdateTune(millis()-tunePressedAt);\n      CLICK2E = false;')
-    s=replace(s,'                         );\n  delay(100);','''                         );
-  museUpdateService(tft,!captivePortalApReady && !BSettings && !Bdonate &&
+    s=replace(s,'  duplexFooter(!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);','''  const bool sharing=duplexFooter(!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);
+  museUpdateService(tft,!sharing && !captivePortalApReady && !BSettings && !Bdonate &&
                      !modSta && !usbDisplayBusy && !emptyPresetAt && !lmsBrowserIsOpen() &&
-                     !audioInfoVisible);
-  delay(100);''')
+                     !audioInfoVisible);''')
     p.write_text(s,encoding='utf8')
     p=radio/'MuseSystemWeb.cpp'
     s='#include "MuseUpdates.h"\n'+p.read_text(encoding='utf8').replace('2.0-squeezelite-b23-lab',ident)

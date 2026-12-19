@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="460" alt="Install Radio Squeezelite Edition in your browser"></a>
   <br>
-  Use Chrome on a computer and a USB data cable. <a href="#install-b26">Step-by-step guide</a>
+  Use Chrome on a computer and a USB data cable. <a href="#install-b28">Step-by-step guide</a>
 </p>
 
 **We brought our ESP32-S31 Squeezelite player to the Muse Radio S3.** Keep your Lyrion Music Server (LMS) library and multiroom setup, or use the radio on its own. No server is required for Internet radio, USB audio or AirPlay.
@@ -17,9 +17,19 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 *Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-**B26** · [Release notes](edition/recovery/B26.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
+**B28** · [Release notes](edition/recovery/B28.md) · [Voice setup](edition/recovery/VOICE.md) · [Guide vocal FR](edition/recovery/VOIX.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
 
-> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B26 web installer includes Recovery B for future Wi-Fi updates.
+> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B28 web installer includes Recovery B for future Wi-Fi updates.
+
+### Talk to your Muse
+
+[**Illustrated setup in English**](edition/recovery/VOICE.md) · [**Guide illustré en français**](edition/recovery/VOIX.md) · [FIP automation](edition/recovery/fip-assist-en.yaml)
+
+Pair a microphone-equipped Muse with Home Assistant. Hold the **station dial** until **MIC ON**, ask a question and release. Tap **CHECK** while holding to cancel. Ask for the time from the playback screen, or set up Music Assistant and Sendspin to start a favorite station by voice.
+
+[![Press and hold the lower station dial while speaking. Release to send or tap CHECK to cancel.](edition/docs/guide/voice-dial.svg)](edition/recovery/VOICE.md)
+
+Use [Home Assistant shortcuts](edition/recovery/HOME_ASSISTANT.md#buttons) for physical automations. To stream PC audio or a microphone to another speaker, see [Sendspin Duplex](edition/recovery/DUPLEX.md). Leave sharing off for voice commands.
 
 ### Make the radio your own
 
@@ -27,7 +37,7 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 The guide includes the [GPIO map](AGENTS.md#hardware-map), [ES8388 commands](AGENTS.md#es8388-field-guide), [build instructions](AGENTS.md#build-the-right-firmware) and [tests you can run without a radio](AGENTS.md#run-the-firmware-without-a-radio).
 
-### New in B26
+### Infrared controls from B26
 
 Use the [infrared remote](#muse-infrared-remote) for station selection, volume, source changes and the LMS browser. [Signed updates](edition/recovery/OTA.md) need your approval and can be postponed.
 
@@ -123,7 +133,7 @@ Point the supplied remote at the radio. No pairing is needed.
 
 The trash button never deletes stations. Use the front panel to open the setup portal.
 
-On **Recovery B with B26 already installed**, hold **OK** for about two seconds when an update is offered, then release. Wait for the confirmation screen. Tap **OK** again to install, or press **Back** to postpone. B24 and B25 still need the front-panel dials to approve their next update.
+On **Recovery B with B26 or later installed**, hold **OK** for about two seconds when an update is offered, then release. Wait for the confirmation screen. Tap **OK** again to install, or press **Back** to postpone. B24 and B25 still need the front-panel dials to approve their next update.
 
 ## Browse LMS on the radio
 
@@ -146,9 +156,9 @@ On **Recovery B with B26 already installed**, hold **OK** for about two seconds 
 
 After 30 seconds without input, the menu closes and playback continues. Outside the menu, **1**, **2** and **3** recall stations. If LMS disconnects, the menu closes and **CHECK** switches only between radio and USB. Hold **CHECK** for five seconds only when you want Wi-Fi setup.
 
-## Install B26
+## Install B28
 
-**B24 or B25** · On Wi-Fi, wait for the B26 banner. Hold the lower dial for 1.5 seconds, release and press again within 12 seconds to install. Leave the power connected. [Already on B26? Open settings](#which-interface-should-i-open).
+**B24–B26** · On Wi-Fi, wait for the B28 banner. Hold the lower dial for 1.5 seconds, release and press again within 12 seconds to install. Leave the power connected. [Already on B28? Open settings](#which-interface-should-i-open).
 
 ### Install directly in Chrome
 
@@ -280,7 +290,7 @@ The release sources are in [edition/](edition/). In that folder, copy `toolchain
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/mb26 26
+python recovery/prepare.py F:/mb28 28
 ```
 
 [Archived Beta 22 application image](edition/releases/beta22/application-fcd6f280eafb9f99.bin) · 4,150,432 bytes · offset `0x400000` on a verified r35 layout.

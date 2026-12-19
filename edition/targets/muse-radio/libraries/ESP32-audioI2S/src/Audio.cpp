@@ -3442,6 +3442,14 @@ size_t Audio::writeRawPCM(const uint8_t* data, size_t len, uint32_t sampleRate, 
     return consumed;
 }
 
+#if ENABLE_MUSE_LMS
+void Audio::museIdleWrite(int32_t* pcm,uint32_t rate) {
+    if (!m_i2s_tx_handle || !m_f_i2s_channel_enabled || rate!=museClock()) return;
+    size_t written=0;
+    i2s_channel_write(m_i2s_tx_handle,pcm,256*8,&written,50);
+}
+#endif
+
 void Audio::flushRawPCM() {
     if (!m_f_i2s_channel_enabled || i2s_channel_disable(m_i2s_tx_handle) != ESP_OK) return;
     const int32_t silence[192 * 2] = {};
