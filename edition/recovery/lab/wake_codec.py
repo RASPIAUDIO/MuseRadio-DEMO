@@ -1,0 +1,26 @@
+"""Synthetic Assist input for MUSE_TEST_WAKE. Never accesses a live microphone."""
+import math, os, runpy, struct, sys
+from pathlib import Path
+tools=Path(sys.argv.pop(1))
+sys.path.insert(0,str(tools))
+from cosim_tcp.devices import i2s
+voice=Path(os.environ['MUSE_TEST_WAKE']).read_bytes()
+samples=struct.unpack('<%dh'%(len(voice)//2),voice)
+start=None
+def phrase(first,frames,rate,channels,bits):
+    global start
+    if start is None and Path('speak').exists():
+        start=first
+        print('Synthetic wake phrase',rate,channels,bits,flush=True)
+    if start is None:return bytes(frames*channels*(bits//8))
+    def sample(i):
+        j=(i-start)*16000//rate
+        if 0<=j<len(samples):return samples[j]
+        if len(samples)+2800<=j<len(samples)+16900:
+            return round(9500*math.sin(2*math.pi*660*j/16000))
+        return 0
+    fmt={2:'<h',4:'<i'}[bits//8]
+    return b''.join(struct.pack(fmt,sample(n)<<(bits-16))*channels for n in range(first,first+frames))
+i2s.tone=phrase
+sys.argv[0]=str(tools/'cosim-tcp.py')
+runpy.run_path(sys.argv[0],run_name='__main__')

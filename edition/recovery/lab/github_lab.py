@@ -77,7 +77,12 @@ def exercise(env):
         wire.send(c,wire.gpio_drive(0,k,0));time.sleep(hold)
         wire.send(c,wire.gpio_drive(0,k,1));time.sleep(.65)
     mem=stage(legacy('squeezelite-beta22.bin'),'select')
+    # stage() installed the candidate. A smaller fixture must leave no candidate
+    # bytes in the unused tail, or an interrupted write can appear complete.
+    mem[APP:SIZE]=FF*(SIZE-APP)
     install(mem,BOOT,test[4]);install(mem,APP,test[3])
+    if blob:
+        check(mem[APP+len(blob)-32:APP+len(blob)]!=blob[-32:],'candidate tail in baseline')
     which=sys.argv[8] if len(sys.argv)>8 else 'all'
     with ThreadingHTTPServer(('10.89.0.1',8088),GitHub) as server:
         threading.Thread(target=server.serve_forever,daemon=True).start()

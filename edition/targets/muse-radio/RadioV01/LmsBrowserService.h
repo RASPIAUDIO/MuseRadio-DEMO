@@ -13,6 +13,7 @@ bool lmsBrowserIsOpen();
 void lmsBrowserOpen(bool home);
 void lmsBrowserClose();
 void lmsBrowserKey(BrowserKey key);
+void lmsBrowserPauseOnly();
 void lmsBrowserPauseToggle();   // play/pause on the LMS player
 
 // Called from loop(). Draws while open; closes the browser after a play

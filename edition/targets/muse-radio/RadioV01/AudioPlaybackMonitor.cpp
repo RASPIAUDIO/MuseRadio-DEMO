@@ -1,4 +1,7 @@
 #include "AudioPlaybackMonitor.h"
+#if ENABLE_MUSE_LMS
+#include "MuseWake.h"
+#endif
 
 #include "freertos/FreeRTOS.h"
 
@@ -33,6 +36,9 @@ void museAudioWriteObserved(uint8_t source, const char* codec, uint32_t inputRat
                             bool incomplete) {
   const AudioMode mode = static_cast<AudioMode>(source);
   if (source >= SOURCE_COUNT || !audioModeAllows(mode)) return;
+#if ENABLE_MUSE_LMS
+  MuseWake::reference(source,outputRate,pcm,frames);
+#endif
 
   const uint32_t now = millis();
   portENTER_CRITICAL(&monitorMux);

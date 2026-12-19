@@ -22,19 +22,15 @@ def apply(root,app,number,fixture):
   if (muteON) vol=0;
   // volume encoder init''')
     s=replace(s,'  if (cmd == "source toggle")','  if (cmd == "ota check") { museUpdateCheck(); return; }\n  if (cmd == "source toggle")')
-    s=replace(s,'  } else lastUsbLevel = -2;','''  } else {
-    lastUsbLevel = -2;
-    if (knob==2 && audioModeAllows(AudioMode::Radio)) muteB=true;
-  }''')
-    s=replace(s,'  if ((muteB == true) && (muteON == false))','''  if (muteB && !receiverHasLevel.load()) {
+    s=replace(s,'  if ((muteB == true) && (muteON == false))','''  if (muteB && levelOwner==AudioMode::Radio && !restoreRadio && !receiverHasLevel.load()) {
     // Mute is local. Never replace the resume level with zero.
     const int level = muteON ? Pvol : vol;
     if (level && saveStoredInt(volumePath,level)) volumeSavePending=false;
     if (!saveStoredInt("/mutedVol",muteON ? 0 : level)) Serial.println("Mute save failed");
   }
   if ((muteB == true) && (muteON == false))''')
-    s=replace(s,'    if (saveStoredInt(volumePath, vol)) {','''    if (saveStoredInt(volumePath, vol) &&
-        (!vol || !loadStoredInt("/mutedVol",0,0,maxVol) || saveStoredInt("/mutedVol",0))) {''')
+    s=replace(s,'    if (saveStoredInt(volumePath, radioMuted ? radioPrevious : radioLevel)) {','''    if (saveStoredInt(volumePath, radioMuted ? radioPrevious : radioLevel) &&
+        (radioMuted || !loadStoredInt("/mutedVol",0,0,maxVol) || saveStoredInt("/mutedVol",0))) {''')
     s=replace(s,'  uint32_t volumePressedAt = 0;', '  uint32_t tunePressedAt=0;\n  bool tuneClaimed=false, tuneEligible=false;\n  uint32_t volumePressedAt = 0;')
     s=replace(s,'      CLICK1E = false;\n      if (!BSettings','      CLICK1E = false;\n      if (museUpdateLater()) continue;\n      if (!BSettings')
     s=replace(s,'''    if ((gpio_get_level(CLICK2) == 0) && (CLICK2B == false)) CLICK2E = true;
@@ -64,6 +60,7 @@ def apply(root,app,number,fixture):
         CLICK2E=false;
       }
     }''')
+    s=replace(s,"true /* wake update gate */","!museUpdateOwnsDial()")
     s=replace(s,'  duplexFooter(!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);','''  const bool sharing=duplexFooter(!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);
   museUpdateService(tft,!sharing && !captivePortalApReady && !BSettings && !Bdonate &&
                      !modSta && !usbDisplayBusy && !emptyPresetAt && !lmsBrowserIsOpen() &&

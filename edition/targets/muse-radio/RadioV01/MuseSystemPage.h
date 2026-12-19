@@ -7,7 +7,7 @@ inline constexpr char museSystemPage[] = R"HTML(<!doctype html>
 :root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101722;color:#edf4ff;accent-color:#58baff}
 body{max-width:780px;margin:0 auto;padding:24px} h1{margin:0 0 16px} h2{margin:0 0 12px;font-size:1.15rem}
 section{padding:18px;margin-bottom:14px;background:#1a2535;border:1px solid #334661;border-radius:12px}
-label{display:block;margin:7px 0} button,input{font:inherit} button{padding:6px 12px;border:1px solid #547395;border-radius:6px;color:#edf4ff;background:#263a54;cursor:pointer}
+label{display:block;margin:7px 0} button,input,select{font:inherit} select{max-width:100%} select,button{padding:6px 12px;border:1px solid #547395;border-radius:6px;color:#edf4ff;background:#263a54;cursor:pointer}
 button.primary{color:#092139;background:#79cfff;border-color:#79cfff;font-weight:650} input[type=text]{min-width:0;width:min(22rem,95%);padding:5px}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0} dd{margin:0;overflow-wrap:anywhere} dt,p{color:#b9c9de}
 .actions,.bands{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.bands label{width:63px;font-size:.85rem}.bands input{width:100%;box-sizing:border-box}
@@ -79,6 +79,19 @@ R"HTML(<h3>Sendspin Duplex</h3>
 </div>
 <p>Hold the station knob until MIC ON appears. Keep holding while you speak and release to send. Limit 15 seconds. Tap CHECK to cancel. Choose your Assist pipeline in Home Assistant.</p>
 <p>Hold 1, 2, 3 or CHECK for one second for a Home Assistant event. Release CHECK before 2 seconds. Set the Music Assistant player entity and station URIs in Home Assistant to play stations. Allow device actions for playback. Short taps keep their usual functions.</p>
+<form id="wakeForm">
+<h3>Hands-free voice · microWakeWord</h3>
+<output id="wakeState" aria-live="polite"></output>
+<label>Wake word <select id="wakeWord"><option value="0">Off</option><option value="1">Okay Nabu</option><option value="2">Hey Mycroft</option><option value="3">Hey Jarvis</option></select></label>
+<label>When heard <select id="wakeAction"><option value="0">Ask Home Assistant</option><option value="1">Play preset 1</option><option value="2">Play preset 2</option><option value="3">Play preset 3</option><option value="4">Pause or silence playback</option></select></label>
+<label>Say “Stop” <select id="wakeStop"><option value="0">Off</option><option value="1">During a hands-free request or reply</option><option value="2">Also during playback</option></select></label>
+<p id="wakeHelp"></p>
+<p>The radio recognizes one wake word locally. Presets and Stop work locally. Only Assist sends the spoken request after wake-up to Home Assistant. Wait for MIC ON, speak, then pause. CHECK cancels.</p>
+<p>Stop pauses LMS or a supported Sendspin group. It stops live radio until unmute and silences other sources locally. Music or TV may trigger it. During a spoken reply it cancels the reply.</p>
+<button class="primary">Save voice settings</button>
+<output id="wakeResult" aria-live="polite"></output>
+<p>Saving or restarting turns hands-free listening off. From the playback screen, hold VOL for 3 seconds and release to turn it on or off. The station knob still works for push-to-talk.</p>
+</form>
 )HTML"
 #endif
 R"HTML(
@@ -114,6 +127,11 @@ async function refresh(){try{const d=await request('/api/system'); const s=d.sen
 R"HTML( const l=d.lms;
  const ha=d.ha;
  by('haUsb').hidden=!ha?.usb;
+ if (!loaded) {
+   by('wakeWord').value=ha?.word??0;by('wakeAction').value=ha?.action??0;by('wakeStop').value=ha?.stop??1;
+   wakeHelp();
+ }
+ value('wakeState',ha?.armed?(ha.detecting?'Local microphone active':'Wake detection paused'):'Hands-free off');
  value('haState',ha?.listening?'Microphone on':ha?.connected?'Connected':ha?.enabled?'Waiting for Home Assistant':'Off');
  const input=d.duplex;
  by('stopInput').disabled=!input || input.source==='off';
@@ -157,6 +175,20 @@ if(location.pathname==='/advanced'){
   document.querySelector('header').insertAdjacentHTML('beforeend','<nav><a href="/system">← Muse Radio</a><a href="#player">Player</a><a href="#audio">Audio</a><a href="#network">Network</a><a href="#hardware">Hardware</a><a href="#nvs">NVS</a><a href="#console">Console</a></nav>');
   by('clearLog').onclick=()=>value('consoleLog','');
 }
+function wakeHelp(){
+ const enabled=by('wakeWord').value!=='0', assist=by('wakeAction').value==='0';
+ by('wakeAction').disabled=!enabled;
+ by('wakeStop').disabled=!enabled;
+ by('wakeStop').options[1].disabled=!assist;
+ if (!assist && by('wakeStop').value==='1') by('wakeStop').value='0';
+ value('wakeHelp',!enabled?'Choose a wake word to get started.':assist?'Requires a paired Home Assistant with Assist.':'This shortcut needs no Home Assistant connection.');
+}
+by('wakeWord').onchange=by('wakeAction').onchange=wakeHelp;
+action('wakeForm',async()=>{
+ await request('/api/wake',{word:by('wakeWord').value,action:by('wakeAction').value,stop:by('wakeStop').value});
+ note('wakeResult',by('wakeWord').value==='0'?'Saved. Hands-free off.':'Saved. Hold VOL for 3 seconds on the radio to start.');
+ await refresh();
+},'wakeResult');
 let hideKeyTimer;
 function hideHaKey(){value('haKey','');by('haKey').hidden=true;}
 action('haPair',async()=>{

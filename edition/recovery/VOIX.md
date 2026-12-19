@@ -1,6 +1,34 @@
-# « Mets ma radio préférée » sur la Muse Radio
+# Muse Radio · Réveil vocal et commandes
 
-[English](VOICE.md) · [Installer la B28](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Exemple FIP à copier](fip-assist.yaml) · [Retour au guide](../../README.md)
+[English](VOICE.md) · [Installer la B30](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Exemple FIP à copier](fip-assist.yaml) · [Retour au guide](../../README.md)
+
+## B30 · Choisir un mot de réveil
+
+Avec un micro branché sur la Muse, vous pouvez démarrer une station sans toucher la radio. **Un seul mot de réveil est actif à la fois.** La détection se fait sur la Muse. Pour un premier essai, lancez la station de la touche 3. Vous n’avez besoin ni de Home Assistant ni d’une clé pour cet essai.
+
+| Pour accéder aux réglages | Marche à suivre |
+|---|---|
+| Wi-Fi | Sur le même réseau, ouvrez `http://<IP-de-la-Muse>/system` avec l’adresse de votre radio. |
+| USB | Allumez la Muse normalement, hors mode BOOT. Dans Chrome, ouvrez le [configurateur](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3), cliquez sur **Open settings over USB**, sélectionnez la Muse puis **System**. |
+
+1. Allez dans **System → Services → Hands-free voice**. Dans **Wake word**, choisissez **Okay Nabu**, **Hey Mycroft** ou **Hey Jarvis**.
+2. Dans **When heard**, choisissez **Play preset 3**. Vérifiez que la touche 3 correspond à une station configurée. Laissez **Say “Stop”** sur **Off** pour écouter uniquement le mot choisi.
+3. Cliquez sur **Save voice settings**. Revenez à l’écran de lecture et fermez les menus de la Muse. Maintenez **la molette du haut (VOL) pendant 3 secondes**, puis relâchez. Le message **Local wake mic ON** confirme l’activation.
+4. Si vous avez choisi **Hey Jarvis**, dites simplement « Hey Jarvis ». La Muse lance la station de la touche 3. Inutile d’ajouter une commande.
+
+**Pour changer d’action**, modifiez **When heard**, enregistrez et réactivez l’écoute avec VOL.
+
+| Action | Résultat |
+|---|---|
+| **Play preset 1, 2 ou 3** | Lance la station affectée à la touche choisie. |
+| **Pause or silence playback** | Interrompt la radio jusqu’à la réactivation du son. Demande une pause à LMS ou à un groupe Sendspin compatible. Pour les autres sources, coupe le son sur la Muse. |
+| **Ask Home Assistant** | Après [appairage](#1-connecter-le-micro-à-assist), dites le mot choisi, attendez **MIC ON**, posez votre question puis marquez une pause. **CHECK** annule la demande. |
+
+**Pour arrêter l’écoute**, maintenez à nouveau VOL 3 secondes. Redémarrer ou enregistrer les réglages vocaux désactive aussi l’écoute. Pour retirer le mot de réveil, sélectionnez **Wake word → Off** et enregistrez. L’appui maintenu sur la molette du bas reste disponible pour Assist.
+
+La détection n’envoie pas le son ambiant sur le réseau. Avec Assist, seule la demande qui suit le réveil est transmise à Home Assistant. Le micro USB et le partage Sendspin Duplex sont indépendants. Arrêtez le partage et revenez à l’écran de lecture avant d’activer l’écoute. Si la musique couvre votre voix, baissez le volume ou utilisez la molette du bas. La commande facultative **Stop** peut réagir à la musique ou à la télévision. [Essais et limites](B30.md)
+
+## Demander FIP à Home Assistant avec la molette
 
 Sur l’écran de lecture, maintenez **la molette du bas**. Quand le bandeau rouge **MIC ON** apparaît, dites « Mets ma radio préférée » en gardant la molette enfoncée. Relâchez-la pour envoyer la phrase. Une fois la règle ci-dessous installée, la Muse annonce FIP et passe sur **Sendspin**.
 
@@ -10,7 +38,7 @@ Le délai de 0,4 seconde permet de garder le clic court pour la sélection. Appu
 
 ## Ce qu’il faut
 
-- Une **Muse Radio ESP32-S3** avec la B28, un micro compatible branché sur la Muse, du Wi-Fi et un câble USB de données pour le premier appairage. L’ordinateur peut ensuite être débranché si la radio reste alimentée.
+- Une **Muse Radio ESP32-S3** avec la B30, un micro compatible branché sur la Muse, du Wi-Fi et un câble USB de données pour le premier appairage. L’ordinateur peut ensuite être débranché si la radio reste alimentée.
 - **Home Assistant** avec Assist configuré pour le français, une reconnaissance vocale et une synthèse vocale. Pour reproduire cet exemple, choisissez l’agent de conversation intégré de Home Assistant.
 - **Music Assistant Server**, son [intégration dans Home Assistant](https://www.home-assistant.io/integrations/music_assistant/), le lecteur Sendspin et le fournisseur Radio Browser pour FIP. Les appareils doivent pouvoir communiquer sur le même réseau. LMS est facultatif.
 

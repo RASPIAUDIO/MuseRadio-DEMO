@@ -3673,7 +3673,8 @@ i2swrite:
 
     if (!(m_plCh.err == ESP_OK || m_plCh.err == ESP_ERR_TIMEOUT)) goto exit;
     m_validSamples -= m_plCh.i2s_bytesConsumed / BYTES_PER_FRAME;
-    m_plCh.count += m_plCh.i2s_bytesConsumed / 2;
+    // m_plCh.count indexes int32_t samples on the partial-write retry.
+    m_plCh.count += m_plCh.i2s_bytesConsumed / sizeof(*pcm);
     if (m_validSamples <= 0) {
         m_validSamples = 0;
         m_plCh.count = 0;

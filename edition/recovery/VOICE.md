@@ -1,6 +1,34 @@
-# Ask your Muse Radio to play FIP
+# Muse Radio · Wake words and voice controls
 
-[Français](VOIX.md) · [Install B28](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
+[Français](VOIX.md) · [Install B30](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
+
+## B30 · Choose a wake word
+
+Connect a microphone to the Muse. The radio listens locally for **one selected phrase at a time**. Try starting preset 3 first. This works without Home Assistant, a token or a voice server.
+
+| Open settings | Steps |
+|---|---|
+| Wi-Fi | On the same network, open `http://<radio-ip>/system` using your Muse’s IP address. |
+| USB | Start the Muse normally. In desktop Chrome, open the [configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3), click **Open settings over USB**, select the running Muse and open **System**. |
+
+1. Go to **System → Services → Hands-free voice**. Under **Wake word**, select **Okay Nabu**, **Hey Mycroft** or **Hey Jarvis**.
+2. Under **When heard**, choose **Play preset 3**. Make sure button 3 has a station. Set **Say “Stop”** to **Off** to listen only for the selected phrase.
+3. Click **Save voice settings**. Close the menus on the Muse and return to the playback screen. Hold the **upper volume dial (VOL) for 3 seconds**, then release. Look for **Local wake mic ON**.
+4. If you picked **Hey Jarvis**, say “Hey Jarvis.” The Muse starts the station assigned to button 3. The phrase alone triggers the preset.
+
+**To change the action**, select another option under **When heard**, save and hold VOL again.
+
+| Action | What happens |
+|---|---|
+| **Play preset 1, 2 or 3** | Starts the station on that button. |
+| **Pause or silence playback** | Stops live radio until unmuted, requests pause from LMS or a compatible Sendspin group, or mutes the Muse for other sources. |
+| **Ask Home Assistant** | After pairing, say your wake word, wait for **MIC ON**, ask your question and pause. Press **CHECK** to cancel. |
+
+**To stop listening**, hold VOL for 3 seconds again. Restarting or saving voice settings also disarms the microphone. To clear the selection, choose **Wake word → Off** and save. You can still hold the lower station dial to talk to Assist.
+
+Wake detection keeps ambient audio on the radio. With Assist, only the request after wake-up goes to Home Assistant. USB microphone capture and Sendspin Duplex sharing have separate controls. End sharing and return to the playback screen before arming. If music masks your voice, turn it down or use the lower dial. Music and TV can trigger the optional **Stop** command. [Tests and limitations](B30.md)
+
+## Ask Home Assistant to play FIP with the station dial
 
 From the playback screen, press and hold the **lower dial**. Wait for the red **MIC ON** banner. Say “French music please” while holding the dial, then release it. With the automation below, the Muse announces FIP and switches to **Sendspin**.
 
@@ -10,7 +38,7 @@ The 0.4-second delay keeps a short click available for selection. Tap **CHECK** 
 
 ## What you need
 
-- A **Muse Radio ESP32-S3** running B28 with a compatible microphone connected, Wi-Fi and a USB data cable for initial setup. You can disconnect the computer after pairing if the radio stays powered.
+- A **Muse Radio ESP32-S3** running B30 with a compatible microphone connected, Wi-Fi and a USB data cable for initial setup. You can disconnect the computer after pairing if the radio stays powered.
 - **Home Assistant** with an Assist pipeline that includes speech recognition and speech output. Choose English and the built-in Home Assistant conversation agent for this example.
 - **Music Assistant Server**, its [Home Assistant integration](https://www.home-assistant.io/integrations/music_assistant/), the Sendspin player provider and Radio Browser for FIP. Keep the devices on the same local network. LMS is optional.
 

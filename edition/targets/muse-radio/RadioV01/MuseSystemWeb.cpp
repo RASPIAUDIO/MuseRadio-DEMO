@@ -5,6 +5,7 @@
 #include "muse_lms.h"
 #include "MuseDuplex.h"
 #include "MuseHA.h"
+#include "MuseWake.h"
 #include "LmsBrowserService.h"
 #include "esp_heap_caps.h"
 #endif
@@ -137,6 +138,16 @@ void audioStatus(cJSON* output) {
 }
 
 #if ENABLE_MUSE_LMS
+void saveWake() {
+  if (!allow(true)) return;
+  const String w=web.arg("word"),a=web.arg("action"),s=web.arg("stop");
+  if (w.length()!=1 || a.length()!=1 || s.length()!=1 ||
+      !MuseWake::valid(w[0]-'0',a[0]-'0',s[0]-'0')) {
+    web.send(400,"text/plain","Invalid wake settings");
+    return;
+  }
+  saved(MuseHA::saveWake(w[0]-'0',a[0]-'0',s[0]-'0'));
+}
 void savePlayer() {
   if (!allow(true)) return;
   muse_lms_config_t cfg{};
@@ -193,6 +204,18 @@ void status() {
   if (!root) { web.send(503, "text/plain", "Settings are temporarily unavailable."); return; }
   playerStatus(cJSON_AddObjectToObject(root, "lms"));
   if (auto* ha=cJSON_AddObjectToObject(root,"ha")) {
+    const unsigned config=MuseHA::wakeConfig();
+    cJSON_AddNumberToObject(ha,"word",MuseWake::keyword(config));
+    cJSON_AddNumberToObject(ha,"action",MuseWake::action(config));
+    cJSON_AddNumberToObject(ha,"stop",MuseWake::stop(config));
+    cJSON_AddNumberToObject(ha,"wakeDrops",MuseWake::drops());
+    cJSON_AddNumberToObject(ha,"aecLag",MuseWake::echoLag());
+    cJSON_AddNumberToObject(ha,"aecMatch",MuseWake::coherence());
+    cJSON_AddNumberToObject(ha,"aecBlocks",MuseWake::cancelled());
+    cJSON_AddNumberToObject(ha,"aecResync",MuseWake::resyncs());
+    cJSON_AddNumberToObject(ha,"aecReduction",MuseWake::suppression());
+    cJSON_AddBoolToObject(ha,"armed",MuseHA::wakeArmed());
+    cJSON_AddBoolToObject(ha,"detecting",MuseHA::wakeListening());
     cJSON_AddBoolToObject(ha,"enabled",MuseHA::enabled());
     cJSON_AddBoolToObject(ha,"connected",MuseHA::connected());
     cJSON_AddBoolToObject(ha,"listening",MuseHA::capturing());
@@ -321,6 +344,7 @@ void museSystemWebRegister() {
 #if ENABLE_MUSE_LMS
     web.on("/advanced", HTTP_GET, museSystemWebPage);
     web.on("/api/lms", HTTP_POST, savePlayer);
+    web.on("/api/wake", HTTP_POST, saveWake);
     web.on("/api/homeassistant", HTTP_POST, MuseHA::settings);
 #endif
     web.on("/api/airplay", HTTP_POST, saveAirPlay);

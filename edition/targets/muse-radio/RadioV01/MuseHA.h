@@ -3,7 +3,14 @@
 #include <cstdint>
 
 namespace MuseHA {
-// Physical dial edges only. The network cannot open the microphone.
+// Only a physical dial can arm the local microphone.
+unsigned wakeConfig();
+bool wakeArmed();
+bool wakeListening();
+bool wantsSamples();
+bool saveWake(unsigned word,unsigned action,unsigned stop);
+void toggleWake();
+unsigned serviceWake(bool visible,bool audible);
 void begin();
 bool enabled();
 bool connected();

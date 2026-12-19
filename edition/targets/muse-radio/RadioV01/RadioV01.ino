@@ -3974,7 +3974,13 @@ static void keyb(void* pdata)
       if (!BSettings && !Bdonate && !modSta && !captivePortalApReady &&
           !(usbDisplayPlaybackActive || usbDisplayActive()) &&
           millis() - volumePressedAt >= 1200) {
-        audioInfoToggle.store(true);
+#if ENABLE_MUSE_LMS
+        if (millis()-volumePressedAt>=3000 && (MuseHA::wakeConfig()&15) &&
+            (MuseHA::wakeArmed() || (!audioInfoVisible && !lmsBrowserIsOpen())))
+          MuseHA::toggleWake();
+        else
+#endif
+          audioInfoToggle.store(true);
       } else {
         CLICK1B = true;
       }
@@ -4230,6 +4236,9 @@ static void drawStationSelectScreen()
 // play station task (core 0)
 //
 /////////////////////////////////////////////////////////////////////
+#if ENABLE_MUSE_LMS
+static std::atomic<bool> stopLiveRadio{false};
+#endif
 static void playRadio(void* data)
 {
   while (started == false) delay(100);
@@ -4240,6 +4249,17 @@ static void playRadio(void* data)
       vTaskDelay(20 / portTICK_PERIOD_MS);
       continue;
     }
+#if ENABLE_MUSE_LMS
+    // Close a live stream from its owner task. Unmute reconnects at the live edge.
+    if (stopLiveRadio) {
+      if ((!muteON && !muteB) || station!=previousStation) stopLiveRadio=false;
+      else {
+        if (connected) { audio.stopSong(); connected=false; }
+        vTaskDelay(pdMS_TO_TICKS(40));
+        continue;
+      }
+    }
+#endif
     // printf("st %d prev %d\n",station,previousStation);
     if ((station != previousStation) || (connected == false))
     {
@@ -5326,7 +5346,7 @@ static bool duplexFooter(bool visible) {
       previous=10+int(listening);
       lastDraw=millis();
     }
-    return true;
+    return MuseHA::active() || !MuseHA::wakeArmed();
   }
   const Mode m=control.mode.load();
   const bool live=control.streaming && control.frames.load();
@@ -5374,6 +5394,23 @@ void loop() {
     lmsPageSelected = false;
     radioAfterLms = false;
     lmsBrowserOffline();
+  }
+#endif
+#if ENABLE_MUSE_LMS
+  const auto wakeAction=MuseHA::serviceWake(!captivePortalApReady && !BSettings && !Bdonate &&
+      !modSta && !emptyPresetAt && !lmsBrowserIsOpen() && !audioInfoVisible &&
+      !usbDisplayPlaybackActive && !usbDisplayActive() && true /* wake update gate */,
+      !muteON && vol>0 && !(audioModeCurrent()==AudioMode::Lms && muse_lms_paused()));
+  if (wakeAction>=1 && wakeAction<=3) selectRadioPresetDirect(wakeAction-1);
+  if (wakeAction==4) {
+    const auto source=audioModeCurrent();
+    if (source==AudioMode::Lms) lmsBrowserPauseOnly();
+    else if (!muteON) {
+      // Idempotent. Never toggle a silent player back on. USB and remote
+      // sources can continue their own timeline while the Muse is muted.
+      muteB=true;
+      if (source==AudioMode::Radio) stopLiveRadio=true;
+    }
   }
 #endif
   const auto irKey = readRemote();
@@ -5477,7 +5514,19 @@ void loop() {
 #if ENABLE_MUSE_LMS
   // Only physical changes write back to Windows. Read host volume and
   // mute together, including changes made while another receiver was active.
+  // Only radio controls may edit the persistent local level. A host level
+  // is temporary, including when a receiver preempts USB before radio resumes.
   static int lastUsbLevel = -2;
+  static int radioLevel=vol, radioPrevious=Pvol;
+  static bool radioMuted=muteON, restoreRadio=false;
+  const auto levelOwner=audioModeCurrent();
+  if (levelOwner==AudioMode::UsbAudio) restoreRadio=true;
+  if (levelOwner==AudioMode::Radio && restoreRadio && !receiverHasLevel.load()) {
+    vol=radioLevel; Pvol=radioPrevious; muteON=radioMuted;
+    V=PV=vol; volEncoder.setCount(V);
+    refreshVolume();
+    restoreRadio=false;
+  }
   const int knob = usbKnobTest.exchange(0);
   if (audioModeAllows(AudioMode::UsbAudio)) {
     const int state = muse_usb_host_level();
@@ -5495,9 +5544,11 @@ void loop() {
       }
     }
     lastUsbLevel = state;
+  } else lastUsbLevel = -2;
+  if (levelOwner==AudioMode::UsbAudio || levelOwner==AudioMode::Radio) {
     if (knob == 2) muteB = true;
     else if (knob) volEncoder.setCount(PV + knob);
-  } else lastUsbLevel = -2;
+  }
 #endif
   // Volume via encoder
   //////////////////////////////////////////////////////////////////////
@@ -5529,8 +5580,10 @@ void loop() {
 #endif
 #endif
     printf("============> %d  %d\n", V, vol);
-    volumeSavePending = true;
-    volumeChangedAtMs = millis();
+#if ENABLE_MUSE_LMS
+    if (levelOwner==AudioMode::Radio && !restoreRadio)
+#endif
+    scheduleVolumeSave();
     if (!usbDisplayBusy) toDisplay = 3;
   }
   //////////////////////////////////////////////////////////////////////
@@ -5566,8 +5619,10 @@ void loop() {
 #endif
     V = PV = vol * pos360 / maxVol;
     volEncoder.setCount(V);
-    volumeSavePending = true;
-    volumeChangedAtMs = millis();
+#if ENABLE_MUSE_LMS
+    if (levelOwner==AudioMode::Radio && !restoreRadio)
+#endif
+    scheduleVolumeSave();
     if (!usbDisplayBusy) toDisplay = 3;
   }
 
@@ -5743,12 +5798,22 @@ void loop() {
 
 
   }
+#if ENABLE_MUSE_LMS
+  if (levelOwner==AudioMode::Radio && !restoreRadio &&
+      audioModeCurrent()==AudioMode::Radio && !receiverHasLevel.load()) {
+    radioLevel=vol; radioPrevious=Pvol; radioMuted=muteON;
+  }
+#endif
   if (volumeSavePending &&
 #if ENABLE_MUSE_LMS
       !receiverHasLevel.load() &&
 #endif
       (uint32_t)(millis() - volumeChangedAtMs) >= 750) {
+#if ENABLE_MUSE_LMS
+    if (saveStoredInt(volumePath, radioMuted ? radioPrevious : radioLevel)) {
+#else
     if (saveStoredInt(volumePath, vol)) {
+#endif
       volumeSavePending = false;
     } else {
       printf("Failed to persist volume %d; retrying\n", vol);

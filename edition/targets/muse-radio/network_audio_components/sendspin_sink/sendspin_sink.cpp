@@ -3,6 +3,9 @@
 #include "../../RadioV01/PlaybackLayout.h"
 #include "sendspin/client.h"
 #include "sendspin/player_role.h"
+#if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_CONTROLLER)
+#include "sendspin/controller_role.h"
+#endif
 #include "sendspin/metadata_role.h"
 #include "sendspin/artwork_role.h"
 #include "esp_netif.h"
@@ -80,6 +83,20 @@ extern "C" const char *mn_sendspin_diagnostics(bool *synchronized) {
 static std::mutex feedback_mutex;
 static PlayerRole *feedback_player = nullptr;
 static uint32_t feedback_epoch = 0;
+#if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_CONTROLLER)
+static ControllerRole* voice_controller=nullptr;
+#endif
+extern "C" bool mn_sendspin_pause(void) {
+#if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_CONTROLLER)
+    std::lock_guard<std::mutex> lock(feedback_mutex);
+    if (!voice_controller || !feedback_epoch || !output.owns(feedback_epoch)) return false;
+    ClientCommandControllerObject cmd{};
+    cmd.command=SendspinControllerCommand::PAUSE;
+    return voice_controller->send_command(cmd);
+#else
+    return false;
+#endif
+}
 static std::mutex web_mutex;
 static std::string web_snapshot="{}";
 static std::string active_name="Muse Radio Sendspin";
@@ -418,6 +435,9 @@ static void run_client() {
     pc.psram_stack=true;
 #endif
     auto &player=client.add_player(std::move(pc));
+#if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_CONTROLLER)
+    auto& controller=client.add_controller();
+#endif
     listener.player=&player; listener.client=&client;
     player.set_listener(&listener);
     client.set_listener(&listener);
@@ -449,7 +469,13 @@ static void run_client() {
             std::lock_guard<std::mutex> lock(pairing_mutex);
             pairing_token=client.pairing_token().value_or("");
         }
-        { std::lock_guard<std::mutex> lock(feedback_mutex); feedback_player=&player; }
+        {
+            std::lock_guard<std::mutex> lock(feedback_mutex);
+            feedback_player=&player;
+#if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_CONTROLLER)
+            voice_controller=&controller;
+#endif
+        }
         bool advertised=false;
         int64_t next_snapshot=0;
         unsigned records=0;
@@ -532,7 +558,13 @@ static void run_client() {
             }
             vTaskDelay(pdMS_TO_TICKS(10));
         }
-        { std::lock_guard<std::mutex> lock(feedback_mutex); feedback_player=nullptr; }
+        {
+            std::lock_guard<std::mutex> lock(feedback_mutex);
+            feedback_player=nullptr;
+#if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_CONTROLLER)
+            voice_controller=nullptr;
+#endif
+        }
         if(advertised) mdns_service_remove("_sendspin","_tcp");
         listener.save_controls(store,true);
 #if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_SOURCE)

@@ -1,8 +1,8 @@
 """Sendspin duplex on an emulated S3. Run under unshare -Urn, in an empty directory.
-Usage: duplex_sim.py LAB WEB BUILD SEED [usb|mic|mic-usb|assist|assist-usb|combo|pair-usb] with aiosendspin and esp-emu installed.
+Usage: duplex_sim.py LAB WEB BUILD SEED [usb|mic|mic-usb|assist|assist-usb|combo|pair-usb|wake-pause] with aiosendspin and esp-emu installed.
 Uses only synthetic audio and throwaway pairing. No physical radio is accessed.
 """
-import threading, asyncio, http.client, json, math, struct, subprocess, sys, time
+import os, threading, asyncio, http.client, json, math, struct, subprocess, sys, time
 from pathlib import Path
 from contextlib import ExitStack
 from layout import APP, FS, T, SEL, SIZE, FF, install, sha256
@@ -90,6 +90,13 @@ if sys.argv[1]=='--pc':
         assert (yield from post(4,b'off'))=={}
         new=yield from post(5,b'pair')
         assert new!=first
+        if os.getenv('MUSE_TEST_WAKE'):
+            body=b'word=2&action=3&stop=2'
+            yield from rpc('B',6,bytes([1,1,len(body),0])+b'/api/wake')
+            yield from rpc('W',6,body)
+            response=yield from rpc('R',6)
+            assert b' 200 ' in response.split(b'\r\n')[0]
+            print('PASS USB voice settings',flush=True)
         print('PASS USB-only key provisioning, retrieval, removal and rotation',flush=True)
     UsbHost.cdc=cdc
     UsbHost.muse_tone=delayed(UsbHost.muse_tone)
@@ -102,7 +109,7 @@ if sys.argv[1]=='--pc':
 
 lab, web, build, seed=map(Path,sys.argv[1:5])
 kind=sys.argv[5]
-assert kind in ('usb','mic','mic-usb','assist','assist-usb','combo','pair-usb')
+assert kind in ('usb','mic','mic-usb','assist','assist-usb','combo','pair-usb','wake-pause')
 voice=kind in ('assist','assist-usb')
 if voice or kind=='combo':import assist_sim
 usb=kind in ('usb','combo')
@@ -115,7 +122,7 @@ import wire
 def make_image():
     image=bytearray(FF*SIZE)
     player=(build/'firmware.bin').read_bytes()
-    assert b'2.0-squeezelite-b28\0' in player and b'Live sources' in player
+    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in (28,29)) and b'Live sources' in player
     assert player[12:14]==b'\x09\0' and sha256(player[:-32]).digest()==player[-32:]
     assert sha256((build/'partitions.bin').read_bytes()).hexdigest()=='72939a5b7e10eaffda4d6696090afdd161999256f465556107cdbc30e400d1ff'
     assert b'Lab FM' in seed.read_bytes() and seed.stat().st_size==917504
@@ -209,6 +216,42 @@ async def run():
         await waitfor(lambda:(client:=server.get_client(t.client_id)) and client.is_connected and client.is_paired,20)
         c=server.get_client(t.client_id)
         print('paired',c.is_paired,c.negotiated_role_ids)
+        if kind=='wake-pause':
+            from aiosendspin.models.types import MediaCommand
+            controller=c.role('controller@v1')
+            assert controller is not None
+            group=controller._group_role
+            commands=[]
+            original=type(group).handle_command
+            def handle(self,cmd):
+                commands.append(cmd.command)
+                return original(self,cmd)
+            type(group).handle_command=handle
+            group.set_supported_commands([MediaCommand.PAUSE])
+            await asyncio.to_thread(api,'/api/wake','word=1&action=3&stop=2')
+            at=clock()
+            wire.send(button,wire.gpio_drive(0,48,0))
+            await waitfor(lambda:clock()>at+3300,45)
+            wire.send(button,wire.gpio_drive(0,48,1))
+            await waitfor(lambda:clock()>at+4100)
+            assert (await asyncio.to_thread(api))['ha']['detecting']
+            stream=c.group.start_stream()
+            packet=b''.join(struct.pack('<hh',s,s) for s in (round(1200*math.sin(math.pi*i/20)) for i in range(4800)))
+            fmt=AudioFormat(48000,16,2)
+            for i in range(85):
+                stream.prepare_audio(packet,fmt)
+                await asyncio.wait_for(stream.commit_audio(),8)
+                await asyncio.sleep(.035)
+                if i==22:
+                    assert (await asyncio.to_thread(api))['audio']['source']=='sendspin'
+                    Path('speak').touch()
+                if commands:break
+            await waitfor(lambda:commands,20)
+            c.group.stop_stream()
+            print('Observed commands',commands)
+            assert commands==[MediaCommand.PAUSE]
+            print('PASS local Stop delivered PAUSE to Sendspin')
+            return
         src=c.role('source@v1')
         assert c.is_paired and isinstance(src,SourceV1Role)
         await waitfor(lambda:src.can_start)
@@ -292,11 +335,18 @@ if __name__=='__main__':
         child([emu,'--chip','esp32s3','--firmware','emu.bin','--psram-size','8M','--i2c-dev','0:0x10','--net','tap,ifname=muse-lab,net=10.89.0.0/24','--wifi-auth','wpa2-psk','--wifi-fw-ap-password','museradio','--cosim-tcp','127.0.0.1:5604','--control-tcp','127.0.0.1:5609','--batch-size','30000','--timeout','260s'],'board.log')
         button=stack.enter_context(wire.connect(5604))
         claims=[wire.ld(5,wire.field(1,wire.varint(1)))]
-        if voice:claims.append(wire.gpio_claim(1<<45))
+        if kind=='wake-pause':claims.append(wire.gpio_claim(1<<48))
+        if voice:claims.append(wire.gpio_claim((1<<45)|(1<<48)))
         wire.send(button,wire.register('panel',*claims))
-        if voice:wire.send(button,wire.gpio_drive(0,45,1))
+        if kind=='wake-pause':wire.send(button,wire.gpio_drive(0,48,1))
+        if voice:
+            wire.send(button,wire.gpio_drive(0,45,1))
+            wire.send(button,wire.gpio_drive(0,48,1))
         threading.Thread(target=read_clock,daemon=True).start()
-        child([sys.executable,tools/'cosim-tcp.py','5604','i2s','--dout','17','--din','4','--wav','played.wav','--wav-by-rate'],'sound.log')
+        codec=[tools/'cosim-tcp.py']
+        if (voice or kind=='wake-pause') and os.getenv('MUSE_TEST_WAKE'):
+            codec=[Path(__file__).with_name('wake_codec.py'),tools]
+        child([sys.executable,*codec,'5604','i2s','--dout','17','--din','4','--wav','played.wav','--wav-by-rate'],'sound.log')
         if kind=='pair-usb':
             async def setup():
                 await waitfor(lambda:clock()>10000,65)
@@ -309,6 +359,7 @@ if __name__=='__main__':
             pc=lambda:child([sys.executable,__file__,'--pc',lab],'pc.log')
             asyncio.run(assist_sim.run(wire,button,clock,waitfor,press,api,pc if kind=='assist-usb' else None))
         else:asyncio.run(run())
+    if kind=="wake-pause" or (voice and os.getenv("MUSE_TEST_WAKE")):sys.exit()
     # Read the emulated DAC after esp-emu has flushed the wave files.
     import wave
     def check_tone(filename,hz):

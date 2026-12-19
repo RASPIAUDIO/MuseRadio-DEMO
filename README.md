@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="460" alt="Install Radio Squeezelite Edition in your browser"></a>
   <br>
-  Use Chrome on a computer and a USB data cable. <a href="#install-b28">Step-by-step guide</a>
+  Use Chrome on a computer and a USB data cable. <a href="#install-b30">Step-by-step guide</a>
 </p>
 
 **We brought our ESP32-S31 Squeezelite player to the Muse Radio S3.** Keep your Lyrion Music Server (LMS) library and multiroom setup, or use the radio on its own. No server is required for Internet radio, USB audio or AirPlay.
@@ -17,11 +17,15 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 *Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-**B28** · [Release notes](edition/recovery/B28.md) · [Voice setup](edition/recovery/VOICE.md) · [Guide vocal FR](edition/recovery/VOIX.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
+**B30** · [Release notes](edition/recovery/B30.md) · [Voice setup](edition/recovery/VOICE.md) · [Guide vocal FR](edition/recovery/VOIX.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
 
-> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B28 web installer includes Recovery B for future Wi-Fi updates.
+> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B30 web installer includes Recovery B for future Wi-Fi updates.
 
-### Talk to your Muse
+### Start a station with a wake word
+
+Choose **Okay Nabu**, **Hey Mycroft** or **Hey Jarvis**. The Muse listens for one phrase locally. Connect a microphone, open **System → Services → Hands-free voice** over USB or Wi-Fi and choose **Play preset 3** under **When heard**. Set **Say “Stop”** to **Off**. Click **Save voice settings**, return to playback and hold the upper **VOL** dial for **3 seconds**. Release it and say your phrase to play button 3’s station.
+
+You can also control playback or choose **Ask Home Assistant**. Hold VOL again to stop listening. Saving or restarting turns listening off. Loud music can mask a wake word. The lower dial still works for push-to-talk.
 
 [**Illustrated setup in English**](edition/recovery/VOICE.md) · [**Guide illustré en français**](edition/recovery/VOIX.md) · [FIP automation](edition/recovery/fip-assist-en.yaml)
 
@@ -156,9 +160,9 @@ On **Recovery B with B26 or later installed**, hold **OK** for about two seconds
 
 After 30 seconds without input, the menu closes and playback continues. Outside the menu, **1**, **2** and **3** recall stations. If LMS disconnects, the menu closes and **CHECK** switches only between radio and USB. Hold **CHECK** for five seconds only when you want Wi-Fi setup.
 
-## Install B28
+## Install B30
 
-**B24–B26** · On Wi-Fi, wait for the B28 banner. Hold the lower dial for 1.5 seconds, release and press again within 12 seconds to install. Leave the power connected. [Already on B28? Open settings](#which-interface-should-i-open).
+**B24–B28** · On Wi-Fi, wait for the B30 banner. Hold the lower dial for 1.5 seconds, release and press again within 12 seconds to install. Leave the power connected. [Already on B30? Open settings](#which-interface-should-i-open).
 
 ### Install directly in Chrome
 
@@ -290,7 +294,7 @@ The release sources are in [edition/](edition/). In that folder, copy `toolchain
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/mb28 28
+python recovery/prepare.py F:/mb30 30
 ```
 
 [Archived Beta 22 application image](edition/releases/beta22/application-fcd6f280eafb9f99.bin) · 4,150,432 bytes · offset `0x400000` on a verified r35 layout.

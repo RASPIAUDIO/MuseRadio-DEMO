@@ -1,5 +1,7 @@
 #if ENABLE_MUSE_LMS
 #include "MuseHA.h"
+#include "MuseWake.h"
+#include "sendspin_sink.h"
 #include "MuseHAProto.h"
 #include "MuseHASpeech.h"
 #include "MuseDuplex.h"
@@ -26,7 +28,7 @@ namespace MuseHA {
 namespace {
 constexpr char ns[]="muse-ha";
 constexpr int port=6053;
-enum class Stage { Idle, Starting, Sending, Thinking, Speaking, Drain, Holding, Pending };
+enum class Stage { Idle, Starting, Sending, Thinking, Speaking, Drain, Holding, AutoCapture, Pending };
 std::atomic<Stage> phase{Stage::Idle};
 std::atomic<bool> configured{false}, online{false}, subscribed{false}, abortRun{false};
 std::atomic<uint32_t> pressedAt{0};
@@ -34,6 +36,31 @@ std::atomic<unsigned> presses{0};
 std::atomic<uint32_t> lastMusic{0};
 std::mutex audioLock, uiLock;
 Speech* audio=nullptr;
+// Wake configuration persists, consent does not. Only the VOL GPIO can arm.
+constexpr unsigned defaults=MuseWake::pack(0,0,1);
+std::atomic<unsigned> prefsWake{defaults},eventWake{0};
+std::atomic<bool> armed{false}, sampling{false},automatic{false},screenOk{false};
+unsigned epoch=1,mask=0;
+uint32_t lastTurn=0;
+MuseWake::Endpoint endpoint{};
+struct LocalSamples {
+  Mono converter{};
+  int16_t block[160]{};
+  unsigned n=0;
+} local;
+void wakeMask(unsigned next) { // audioLock held
+  if (next==mask) return;
+  mask=next;
+  local={};
+  ++epoch;
+  MuseWake::set(MuseWake::keyword(prefsWake),mask,epoch);
+  sampling=mask!=0;
+}
+void disarm() {
+  armed=false; wakeMask(0); eventWake=0;
+  if (automatic) abortRun=true;
+}
+
 char message[256]{};
 uint32_t shownAt=0;
 char host[MDNS_NAME_BUF_LEN], mac[18];
@@ -56,6 +83,7 @@ void release(const char* reason) {
   {
     std::lock_guard<std::mutex> guard(audioLock);
     phase=Stage::Idle;
+    lastTurn=millis(); wakeMask(0); local={}; automatic=false;
     discardMic();
     audio->clear();
   }
@@ -65,7 +93,86 @@ void release(const char* reason) {
 bool enabled() { return configured; }
 bool connected() { return online; }
 bool active() { return phase!=Stage::Idle; }
-bool capturing() { return phase==Stage::Holding && !abortRun && configured && subscribed && millis()-pressedAt<15000U; }
+bool capturing() { return (phase==Stage::Holding || phase==Stage::AutoCapture) && !abortRun && configured && subscribed && millis()-pressedAt<15000U; }
+unsigned wakeConfig() { return prefsWake; }
+bool wakeArmed() { return armed; }
+bool wakeListening() { return sampling; }
+bool wantsSamples() { return capturing() || sampling; }
+bool saveWake(unsigned w,unsigned a,unsigned s) {
+  if (!MuseWake::valid(w,a,s)) return false;
+  const unsigned value=MuseWake::pack(w,a,s);
+  Preferences store;
+  if (!store.begin(ns,false) || store.putUInt("wake",value)!=sizeof(uint32_t)) return false;
+  std::lock_guard<std::mutex> guard(audioLock);
+  disarm(); prefsWake=value;
+  show("Wake mic OFF");
+  return true;
+}
+namespace {
+void hit(unsigned stamp,unsigned event) {
+  std::lock_guard<std::mutex> guard(audioLock);
+  if (!armed || !mask || epoch!=stamp || !screenOk || MuseDuplex::control.mode!=MuseDuplex::Mode::Off) return;
+  if (!event) { disarm(); show("Wake failed   MIC OFF"); return; }
+  if (!(mask&event)) return;
+  wakeMask(0);
+  lastTurn=millis();
+  if (event==MuseWake::Stop) {
+    if (automatic && active()) {
+      abortRun=true;
+      if (phase!=Stage::AutoCapture) return; // Stop the reply only
+    }
+    eventWake=4;
+    return;
+  }
+  if (active()) return;
+  const auto action=MuseWake::action(prefsWake);
+  if (action) { eventWake=action; return; }
+  if (!configured || !audio || !subscribed) { show("Assist unavailable"); return; }
+  audio->mic=static_cast<int16_t*>(heap_caps_malloc(Speech::limit*sizeof(int16_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+  if (!audio->mic) { disarm(); show("Not enough memory   MIC OFF"); return; }
+  audio->clear();
+  automatic=true; abortRun=false; pressedAt=millis();
+  endpoint={};
+  phase=Stage::AutoCapture;
+  if (MuseWake::stop(prefsWake)) wakeMask(MuseWake::Stop);
+  show("MIC ON   Speak now   CHECK exits");
+}
+}
+void toggleWake() {
+  std::lock_guard<std::mutex> guard(audioLock);
+  if (armed) { disarm(); show("Wake mic OFF"); return; }
+  if (!MuseWake::keyword(prefsWake) || !screenOk || active() || MuseDuplex::control.mode!=MuseDuplex::Mode::Off) return;
+  if (!MuseWake::start(hit)) { show("Low memory   MIC OFF"); return; }
+  lastTurn=millis()-2000;
+  armed=true;
+  show("Local wake mic ON");
+}
+unsigned serviceWake(bool visible,bool audible) {
+  screenOk=visible;
+  if (!armed) return 0;
+  std::unique_lock<std::mutex> guard(audioLock,std::try_to_lock);
+  if (!guard) return 0;
+  if (!armed) return 0;
+  if (!visible || MuseDuplex::control.mode!=MuseDuplex::Mode::Off) {
+    wakeMask(0); eventWake=0;
+    if (automatic) cancel();
+    return 0;
+  }
+  const unsigned action=eventWake.exchange(0);
+  const auto c=prefsWake.load();
+  const bool ready=MuseWake::action(c) || (configured && subscribed);
+  unsigned next=0;
+  if (phase==Stage::Idle && millis()-lastTurn>=1600) {
+    if (ready) next|=MuseWake::Main;
+    if (audible && MuseWake::stop(c)==2) next|=MuseWake::Stop;
+  } else if (automatic && !abortRun && MuseWake::stop(c) &&
+           (phase==Stage::AutoCapture || phase==Stage::Speaking || phase==Stage::Drain)) next=MuseWake::Stop;
+  wakeMask(next);
+  guard.unlock();
+  if (action==4 && mn_sendspin_pause()) return 0;
+  return action;
+}
+
 bool needsClock() {
   return (phase==Stage::Speaking || phase==Stage::Drain) && millis()-lastMusic.load()>55;
 }
@@ -79,6 +186,7 @@ void voiceDown() {
   abortRun=false;
   pressedAt=millis();
   show("MIC ON   Release to send");
+  wakeMask(0); automatic=false;
   phase=Stage::Holding;
 }
 void voiceUp() {
@@ -98,7 +206,12 @@ bool banner(char* line,size_t size,bool& listening) {
   std::lock_guard<std::mutex> guard(uiLock);
   unsigned elapsed=millis()-shownAt;
   listening=capturing();
-  if (!message[0] || (!active() && elapsed>5500)) return false;
+  if (!message[0] || (!active() && elapsed>5500)) {
+    if (!armed) return false;
+    const char* words[]={"Off","Okay Nabu","Hey Mycroft","Hey Jarvis"};
+    snprintf(line,size,"Wake %s   VOL 3s off",sampling?words[MuseWake::keyword(prefsWake)]:"paused");
+    return true;
+  }
   const size_t n=strlen(message);
   size_t offset=n>32 && elapsed>1400 ? ((elapsed-1400)/140)%(n+8) : 0;
   if (offset>n-std::min(n,size_t(32))) offset=n-std::min(n,size_t(32));
@@ -107,9 +220,30 @@ bool banner(char* line,size_t size,bool& listening) {
   return true;
 }
 void microphone(const uint8_t* stereo,size_t bytes) {
-  if (!capturing()) return;
-  std::lock_guard<std::mutex> guard(audioLock);
-  if (capturing()) audio->capture(stereo,bytes);
+  if (!wantsSamples()) return;
+  std::unique_lock<std::mutex> guard(audioLock,std::try_to_lock);
+  if (!guard) return;
+  if (MuseDuplex::control.mode!=MuseDuplex::Mode::Off) return;
+  if (phase==Stage::Holding && capturing()) { audio->capture(stereo,bytes); return; }
+  if (!armed || !screenOk || !wantsSamples()) return;
+  local.converter.convert(stereo,bytes,[](int16_t sample) {
+    local.block[local.n++]=sample;
+    if (local.n!=160) return;
+    local.n=0;
+    if (mask) MuseWake::feed(local.block);
+    if (phase!=Stage::AutoCapture || !capturing()) return;
+    if (audio->writeMic+160>Speech::limit) { cancel(); return; }
+    memcpy(audio->mic+audio->writeMic,local.block,sizeof(local.block));
+    audio->writeMic+=160;
+    switch (endpoint.update(local.block)) {
+      case MuseWake::Endpoint::More: break;
+      case MuseWake::Endpoint::Drop: cancel(); break;
+      case MuseWake::Endpoint::Send:
+        phase=Stage::Pending;
+        show("Sending to Assist...");
+        break;
+    }
+  }, phase==Stage::Idle && MuseWake::trackPolarity(MuseWake::keyword(prefsWake.load())));
 }
 bool render(uint32_t rate,int32_t* stereo,size_t frames,bool idle) {
   if (phase==Stage::Idle) return false;
@@ -285,7 +419,7 @@ struct Session {
   }
   void stage(Stage next) { since=millis(); phase=next; }
   bool event(Fields f) {
-    if (phase==Stage::Idle || phase==Stage::Holding || phase==Stage::Pending) return true;
+    if (phase==Stage::Idle || phase==Stage::Holding || phase==Stage::AutoCapture || phase==Stage::Pending) return true;
     unsigned type=0;
     char line[256]{};
     while (f.next()) {
@@ -338,9 +472,9 @@ struct Session {
       case 5: link.send(6); return false;
       case 7: return link.send(8);
       case 9:
-        p.text(2,host); p.text(3,mac); p.text(4,"2.0.28");
+        p.text(2,host); p.text(3,mac); p.text(4,"2.0.30");
         p.text(6,"Muse Radio Squeezelite"); p.text(8,"raspiaudio.muse-squeezelite");
-        p.text(9,"B28"); p.number(10,80); p.text(12,"RaspiAudio"); p.text(13,"Muse Radio");
+        p.text(9,"B30"); p.number(10,80); p.text(12,"RaspiAudio"); p.text(13,"Muse Radio");
         p.number(17,7); // VOICE_ASSISTANT | SPEAKER | API_AUDIO
         p.number(19,1);
         return link.send(10,p);
@@ -389,13 +523,13 @@ struct Session {
     const unsigned pending=presses.exchange(0);
     for (unsigned i=0;i<4;++i) if ((pending>>i)&1U && !press(i)) return false;
     const auto request=phase.load();
-    if (request==Stage::Holding || request==Stage::Pending) {
+    if (request==Stage::Holding || request==Stage::AutoCapture || request==Stage::Pending) {
       if (abortRun || !subscribed || MuseDuplex::control.mode!=MuseDuplex::Mode::Off ||
-          (request==Stage::Holding && millis()-pressedAt>=15000U)) {
+          (request!=Stage::Pending && millis()-pressedAt>=15000U)) {
         release(abortRun?"Assist cancelled":"Assist timed out");
         return true;
       }
-      if (request==Stage::Holding) return true;
+      if (request!=Stage::Pending) return true;
       // Start HA only after release so pauses while holding cannot end this turn.
       expectReply=false;
       stage(Stage::Starting);
@@ -406,7 +540,7 @@ struct Session {
       if (!link.send(90,p)) return false;
     }
     const Stage state=phase.load();
-    if (state==Stage::Idle || state==Stage::Holding || state==Stage::Pending) return true;
+    if (state==Stage::Idle || state==Stage::Holding || state==Stage::AutoCapture || state==Stage::Pending) return true;
     uint32_t elapsed=millis()-since;
     if (abortRun || elapsed>(state==Stage::Starting?6000U:state==Stage::Sending?15000U:
           state==Stage::Drain?4000U:state==Stage::Thinking?30000U:90000U)) {
@@ -493,7 +627,7 @@ void server(void*) {
           String id=mac;
           id.replace(":","");
           id.toLowerCase();
-          mdns_txt_item_t txt[]={{"mac",id.c_str()},{"version","2.0.28"},
+          mdns_txt_item_t txt[]={{"mac",id.c_str()},{"version","2.0.30"},
               {"platform","ESP32"},{"board","esp32-s3"},{"api_encryption","Noise_NNpsk0_25519_ChaChaPoly_SHA256"},
               {"friendly_name","Muse Radio"}};
           advertised=mdns_service_add(host,"_esphomelib","_tcp",port,txt,6)==ESP_OK;
@@ -525,6 +659,9 @@ void server(void*) {
 }
 void begin() {
   uint8_t key[32]{};
+  Preferences prefs;
+  unsigned v=prefs.begin(ns,true)?prefs.getUInt("wake",defaults):defaults;
+  if (MuseWake::valid(MuseWake::keyword(v),MuseWake::action(v),MuseWake::stop(v))) prefsWake=v;
   configured=loadKey(key);
   memset(key,0,sizeof(key));
   if (!configured || running) return;
@@ -551,7 +688,8 @@ void settings() {
   if (op=="off") {
     Preferences store;
     if (store.begin(ns,false) && store.clear()) {
-      configured=false; cancel();
+      std::lock_guard<std::mutex> guard(audioLock);
+      disarm(); prefsWake=defaults; configured=false; cancel();
       web.send(200,"application/json","{}");
       return;
     }

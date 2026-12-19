@@ -15,7 +15,7 @@
 extern void displayON(void);
 
 namespace {
-enum Command : uint8_t { C_KEY, C_HOME, C_RESUME, C_PAUSE };
+enum Command : uint8_t { C_KEY, C_HOME, C_RESUME, C_PAUSE, C_PAUSE_ONLY };
 struct Message {
   Command command;
   BrowserKey key;
@@ -109,10 +109,11 @@ void run(void*)
         // the saved selection without consuming the next click.
         browser.resume();
         break;
+      case C_PAUSE_ONLY:
       case C_PAUSE: {
         char body[128];
         snprintf(body, sizeof body,
-          "{\"id\":3,\"method\":\"slim.request\",\"params\":[\"%s\",[\"pause\"]]}", playerId);
+          "{\"id\":3,\"method\":\"slim.request\",\"params\":[\"%s\",[\"pause\"%s]]}", playerId,message.command==C_PAUSE_ONLY?",1":"");
         free(transport(body, nullptr));
         continue;
       }
@@ -206,6 +207,8 @@ void lmsBrowserKey(BrowserKey key)
   displayON();
   send(C_KEY, key);
 }
+
+void lmsBrowserPauseOnly() { send(C_PAUSE_ONLY); }
 
 void lmsBrowserPauseToggle()
 {

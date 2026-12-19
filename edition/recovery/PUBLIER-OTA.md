@@ -2,7 +2,7 @@
 
 **Exemple de passage de B24 à B25 · Muse Radio S3 · partitionnement B · 8 Mio**
 
-> **La version publiée est la B28.** L’exemple B25 ci-dessous est historique. Vérifier les numéros disponibles et choisir B29 ou plus. Voir le [compte rendu des tests B25](B25-TESTS.md).
+> **La version publiée est la B30.** L’exemple B25 ci-dessous est historique. Vérifier les numéros disponibles et choisir B31 ou plus. Voir le [compte rendu des tests B25](B25-TESTS.md).
 
 La radio consulte la release GitHub marquée **Latest**. Une fois la mise à jour proposée, l’utilisateur décide de l’installer sur la radio. Le webloader USB et la mise à jour Wi-Fi ont des circuits de publication distincts.
 
@@ -32,7 +32,7 @@ Exécuter les blocs dans **la même fenêtre PowerShell**, depuis la racine du d
 ```powershell
 $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.PowerShell.Utility
-$n = 29  # Exemple après B28. Vérifier la disponibilité du numéro.
+$n = 31  # Exemple après B30. Vérifier la disponibilité du numéro.
 $tag = "muse-b-$n"
 $repo = 'RASPIAUDIO/MuseRadio-DEMO'
 $work = "F:\mb$n"

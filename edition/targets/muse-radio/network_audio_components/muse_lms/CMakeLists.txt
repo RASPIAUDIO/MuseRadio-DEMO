@@ -28,3 +28,13 @@ foreach(decl IN LISTS ogg_decl)
 endforeach()
 target_link_libraries(${COMPONENT_LIB} PRIVATE FLAC)
 target_compile_options(FLAC PRIVATE -Wno-error=inline)
+# esp_audio_codec carries a second FLAC decoder. Its ABI lacks Ogg chaining.
+# Isolate the LMS decoder even when an unrelated IDF component changes link order.
+file(READ "${fork}/vendor/flac/include/FLAC/stream_decoder.h" api)
+string(REGEX MATCHALL "FLAC__(stream_decoder_[a-z0-9_]+|StreamDecoder[A-Za-z]+String)" private_api "${api}")
+list(APPEND private_api FLAC_API_SUPPORTS_OGG_FLAC)
+list(REMOVE_DUPLICATES private_api)
+foreach(sym IN LISTS private_api)
+    target_compile_definitions(FLAC PRIVATE "${sym}=sq_${sym}")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE "${sym}=sq_${sym}")
+endforeach()

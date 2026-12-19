@@ -68,6 +68,55 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
                               'enqueue':'replace','media_content_id':'library://radio/123'}
         assert not starts and not audio
         print('PASS HA hold event, station action and no microphone before physical request')
+        if os.getenv('MUSE_TEST_WAKE'):
+            async def status():
+                return (await asyncio.to_thread(api))['ha']
+            assert not (await status())['armed']
+            for body in ('word=4&action=0&stop=1','word=1&action=-1&stop=2','word=1&action=0&stop=3'):
+                try:await asyncio.to_thread(api,'/api/wake',body)
+                except ValueError as ex:assert ex.args[0]==400
+                else:raise AssertionError('invalid wake configuration accepted')
+            chosen=int(os.getenv("MUSE_TEST_WORD","3"))
+            for n in (2,1,3,chosen):
+                await asyncio.to_thread(api,'/api/wake',f'word={n}&action=0&stop=1')
+                current=await status()
+                assert current['word']==n and not current['armed'] and not current['detecting']
+            print('PASS config via Wi-Fi, no remote activation')
+            async def volume():
+                at=clock()
+                wire.send(button,wire.gpio_drive(0,48,0))
+                await waitfor(lambda:clock()>at+3300,50)
+                wire.send(button,wire.gpio_drive(0,48,1))
+                await waitfor(lambda:clock()>at+4300,30)
+            test_stop=bool(os.getenv("MUSE_TEST_STOP"))
+            if test_stop:
+                await asyncio.to_thread(api,'/api/wake','word=1&action=3&stop=2')
+                before=(await asyncio.to_thread(api))['audio']['volume']
+                print('Initial volume',before)
+                assert before>0
+            await volume()
+            current=await status()
+            print('VOL',current)
+            assert current['armed'] and current['detecting']
+            assert not starts and not audio
+            Path('speak').touch()
+            if test_stop:
+                at=clock()
+                await waitfor(lambda:clock()>at+4900,60)
+                after=await asyncio.to_thread(api)
+                print('after Stop',after['ha'],after['audio']['volume'])
+                assert after['audio']['volume']==0 and not audio and not starts
+                print('PASS local Stop silenced radio without opening an Assist session')
+                return
+            await waitfor(lambda:starts or clock()>35000,65)
+            print('after wake',await status(),len(starts),len(audio))
+            await waitfor(lambda:len(audio)>12 and cancels==[False],12)
+            assert len(starts)==1
+            cli.send_voice_assistant_event(V.VOICE_ASSISTANT_RUN_END,{})
+            await volume()
+            assert not (await status())['armed']
+            print('PASS physical arm, local keyword, single Assist turn, automatic endpoint, disarm')
+            return
         async def hold(check=True):
             at=clock()
             wire.send(button,wire.gpio_drive(0,45,0))

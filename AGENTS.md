@@ -45,11 +45,13 @@ request. Answer in my language.
 
 The examples are project ideas. A voice assistant would also need a trigger, speech processing, a privacy choice and a path for the reply. Plugging in microphones alone gives you audio capture.
 
-## B28 local integration
+## B30 local integration
 
-For B28 use `python edition/recovery/prepare.py F:/mb28 28` with a fresh build directory. Preserve the 28-socket network setting, use the [USB installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and never write an old app at 0x400000 on layout B. Hold the station dial for 0.4 seconds to begin local capture and release to send. See the [illustrated voice guide](edition/recovery/VOICE.md).
+[Local wake detection](edition/targets/muse-radio/network_audio_components/muse_wake/README.md) runs one selected keyword at a time. Preserve physical activation on VOL, disarming on save and reboot, and the separation between detection and Assist audio. Use the host tests in `edition/recovery/lab` and check both System settings transports.
 
-Read [the Home Assistant guide](edition/recovery/HOME_ASSISTANT.md) before changing buttons or audio ownership. The B28 Recovery B build uses the same Squeezelite application. Follow `MuseHA.cpp`, `MuseHAProto.h`, `MuseHASpeech.h`, `UsbAudioService.cpp`, the playback footer and `edition/recovery/stage.py` for the dial and OTA precedence. Keep API keys USB-only and preserve the physical microphone gate. Test with `assist_test.cpp` and `duplex_sim.py` in an isolated namespace.
+For B30 use `python edition/recovery/prepare.py F:/mb30 30` with a fresh build directory. Preserve the 28-socket network setting, use the [USB installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and never write an old app at 0x400000 on layout B. Hold the station dial for 0.4 seconds to begin local capture and release to send. See the [illustrated voice guide](edition/recovery/VOICE.md).
+
+Read [the Home Assistant guide](edition/recovery/HOME_ASSISTANT.md) before changing buttons or audio ownership. The B30 Recovery B build uses the same Squeezelite application. Follow `MuseHA.cpp`, `MuseHAProto.h`, `MuseHASpeech.h`, `UsbAudioService.cpp`, the playback footer and `edition/recovery/stage.py` for the dial and OTA precedence. Keep API keys USB-only and preserve the physical microphone gate. Test with `assist_test.cpp` and `duplex_sim.py` in an isolated namespace.
 
 ## Find the right code
 

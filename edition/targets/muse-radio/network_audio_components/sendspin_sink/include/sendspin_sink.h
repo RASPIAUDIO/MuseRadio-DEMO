@@ -24,6 +24,7 @@ typedef struct {
     void (*link_active)(bool active);
 } mn_sendspin_output_t;
 /* Web API: returned JSON/token strings must be freed by the caller. */
+bool mn_sendspin_pause(void);
 bool mn_sendspin_enabled(bool fallback);
 char *mn_sendspin_status_json(void);
 const char *mn_sendspin_diagnostics(bool *synchronized);

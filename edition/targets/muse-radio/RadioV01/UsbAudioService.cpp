@@ -45,8 +45,15 @@ constexpr uint32_t PCM_DISPLAY_SAFE_BUFFER_MS = 60;
 constexpr size_t PCM_BLOCK_COUNT = 128;
 constexpr UBaseType_t PCM_OUTPUT_TASK_PRIORITY = 6;
 constexpr BaseType_t PCM_OUTPUT_TASK_CORE = 0;
+#if ENABLE_MUSE_LMS
+// Keep draining RX while the AAC decoder owns core 1. This task blocks in
+// i2s_channel_read and yields each round, below USB output priority (6).
+constexpr UBaseType_t MONITOR_TASK_PRIORITY = 5;
+constexpr BaseType_t MONITOR_TASK_CORE = 0;
+#else
 constexpr UBaseType_t MONITOR_TASK_PRIORITY = 2;
 constexpr BaseType_t MONITOR_TASK_CORE = 1;
+#endif
 constexpr UBaseType_t EVENT_TASK_PRIORITY = 4;
 constexpr BaseType_t EVENT_TASK_CORE = 1;
 constexpr uint16_t HID_USAGE_CONSUMER_VOLUME_INCREMENT = 0x00E9;
@@ -627,11 +634,11 @@ static std::mutex micReader;
 static std::atomic<uint32_t> lastMicPoll{0};
 static void pumpNetworkMic() {
   using namespace MuseDuplex;
-  if (!s_audio || !(control.accepts(Mode::Mic) || MuseHA::capturing()) || millis()-lastMicPoll.load()<50) return;
+  if (!s_audio || !(control.accepts(Mode::Mic) || MuseHA::wantsSamples()) || millis()-lastMicPoll.load()<50) return;
   static uint8_t block[PCM_BLOCK_TARGET_BYTES];
   const uint32_t ticket=control.generation.load();
   std::unique_lock<std::mutex> guard(micReader,std::try_to_lock);
-  if (!guard || millis()-lastMicPoll.load()<50 || !(control.accepts(Mode::Mic) || MuseHA::capturing())) return;
+  if (!guard || millis()-lastMicPoll.load()<50 || !(control.accepts(Mode::Mic) || MuseHA::wantsSamples())) return;
   const auto bytes=s_audio->readRawPCM16(block,sizeof(block),SAMPLE_RATE,CHANNELS);
   if (bytes) {
     applyMicNoiseGate(block,bytes);
@@ -745,7 +752,7 @@ void monitorTask(void*)
       vTaskDelay(1);
       continue;
     }
-    if (MuseDuplex::control.accepts(MuseDuplex::Mode::Mic) || MuseHA::capturing()) {
+    if (MuseDuplex::control.accepts(MuseDuplex::Mode::Mic) || MuseHA::wantsSamples()) {
       pumpNetworkMic();
       vTaskDelay(1);
       continue;
