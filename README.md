@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="460" alt="Install Radio Squeezelite Edition in your browser"></a>
   <br>
-  Use Chrome on a computer and a USB data cable. <a href="#install-beta-22">Step-by-step guide</a>
+  Use Chrome on a computer and a USB data cable. <a href="#install-b26">Step-by-step guide</a>
 </p>
 
 **We brought our ESP32-S31 Squeezelite player to the Muse Radio S3.** Keep your Lyrion Music Server (LMS) library and multiroom setup, or use the radio on its own. No server is required for Internet radio, USB audio or AirPlay.
@@ -17,9 +17,9 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 *Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-**Beta 22** · [Compare editions](#lms-is-optional) · [Get the USB update kit](edition/releases/beta22/Muse-Radio-Squeezelite-beta22.zip) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
+**B26** · [Release notes](edition/recovery/B26.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
 
-> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The downloadable application-only kit requires the r35 partition layout.
+> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B26 web installer includes Recovery B for future Wi-Fi updates.
 
 ### Make the radio your own
 
@@ -27,7 +27,11 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 The guide includes the [GPIO map](AGENTS.md#hardware-map), [ES8388 commands](AGENTS.md#es8388-field-guide), [build instructions](AGENTS.md#build-the-right-firmware) and [tests you can run without a radio](AGENTS.md#run-the-firmware-without-a-radio).
 
-### What changed in Beta 22
+### New in B26
+
+Use the [infrared remote](#muse-infrared-remote) for station selection, volume, source changes and the LMS browser. [Signed updates](edition/recovery/OTA.md) need your approval and can be postponed.
+
+### Earlier changes in Beta 22
 
 - **Keep the station name on screen.** The title and artist scroll on a separate line. LMS radio streams use the station name when the server supplies it.
 - **Recover missing artwork.** If the small FIP image is unavailable, the radio tries the original. Other supported radio logos get another chance to load. LMS can supply an alternate cover through the server.
@@ -103,6 +107,24 @@ If two network sources compete, **AirPlay** has first priority, followed by **Se
 | **CHECK** · short press | Cycle through Radio → USB → Squeezelite → Radio. Squeezelite appears only while LMS is connected. During an incoming network stream, return to the local source. |
 | **CHECK** · hold 5 seconds | Open the Wi-Fi setup portal. Press again to leave setup. |
 
+## Muse infrared remote
+
+Point the supplied remote at the radio. No pairing is needed.
+
+| Key | Playback | LMS browser |
+| --- | --- | --- |
+| **VOL + / −** | Adjust the volume. Hold to repeat. | Same |
+| **Mute** | Mute or restore the volume once per press | Same |
+| **← / ↑** or **→ / ↓** | Browse saved stations. Hold to scroll. | Previous or next row |
+| **OK** | Play the highlighted station. Otherwise toggle audio info, or play/pause on the LMS playback screen. | Open or select the highlighted row |
+| **Back** | Cancel station selection or close audio info | Go back one level |
+| **Home** | Same as a short CHECK press, including returning from AirPlay or Sendspin | Jump to the top menu |
+| **Heart** | Cycle through presets 1, 2 and 3, skipping empty slots | Return to Now Playing |
+
+The trash button never deletes stations. Use the front panel to open the setup portal.
+
+On **Recovery B with B26 already installed**, hold **OK** for about two seconds when an update is offered, then release. Wait for the confirmation screen. Tap **OK** again to install, or press **Back** to postpone. B24 and B25 still need the front-panel dials to approve their next update.
+
 ## Browse LMS on the radio
 
 **Enter** · [Connect to LMS](#connect-lyrion-music-server). From Internet radio, tap **✓ CHECK** twice, first for USB and then for **Squeezelite**. From USB, tap it once. Turn the **lower dial** to open the menu. If LMS is already playing, just turn the lower dial.
@@ -124,20 +146,22 @@ If two network sources compete, **AirPlay** has first priority, followed by **Se
 
 After 30 seconds without input, the menu closes and playback continues. Outside the menu, **1**, **2** and **3** recall stations. If LMS disconnects, the menu closes and **CHECK** switches only between radio and USB. Hold **CHECK** for five seconds only when you want Wi-Fi setup.
 
-## Install Beta 22
+## Install B26
 
-Already running this edition? Skip to [the settings guide](#which-interface-should-i-open).
+**B24 or B25** · On Wi-Fi, wait for the B26 banner. Hold the lower dial for 1.5 seconds, release and press again within 12 seconds to install. Leave the power connected. [Already on B26? Open settings](#which-interface-should-i-open).
 
 ### Install directly in Chrome
 
 1. Open [RaspiAudio Apps → Muse Radio S3](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) in desktop Chrome. Connect a USB data cable.
 2. Hold the BOOT button inside the headphone jack while powering on, then release it. Leave **Erase all** off. Click **Install Radio Squeezelite Edition** and choose the ESP32-S3 bootloader port.
 3. Wait for verification. Restart normally, click **Open settings over USB**, then select the running Muse Radio. Its port name can change after the update.
-4. To roll back, use [Return to r35](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3&v=r35-auto) and click **Install r35**.
+4. To roll back from layout B, restore your own complete backup. A clean r35 reinstall requires **Erase all** and loses your settings.
 
 Compatible Radio Stable and r35 storage keeps its station list. A blank chip or empty station storage gets factory presets. An unknown layout stops the normal installation. **Erase all permanently deletes presets, Wi-Fi networks, pairings and other settings.**
 
-### Use the downloadable kit on r35
+### Archived Beta 22 kit for r35 only
+
+Do not use this kit on layout B.
 
 1. Confirm the r35 layout and keep a private full-flash backup. Download the [update kit](edition/releases/beta22/Muse-Radio-Squeezelite-beta22.zip), extract it and open a terminal in the folder containing `web`.
 2. Run the following command and leave the terminal open.
@@ -256,10 +280,9 @@ The release sources are in [edition/](edition/). In that folder, copy `toolchain
 
 ```powershell
 cd edition
-python firmware.py build muse-radio-s3-squeezelite
-python firmware.py verify muse-radio-s3-squeezelite
+python recovery/prepare.py F:/mb26 26
 ```
 
-[Application image](edition/releases/beta22/application-fcd6f280eafb9f99.bin) · 4,150,432 bytes · offset `0x400000` on a verified r35 layout.
+[Archived Beta 22 application image](edition/releases/beta22/application-fcd6f280eafb9f99.bin) · 4,150,432 bytes · offset `0x400000` on a verified r35 layout.
 
 [Radio source](edition/targets/muse-radio/) · [Shared S31 player](edition/targets/squeezelite-s31/components/squeezelite/) · [USB transport](edition/common/serial/) · [Technical guide and community contributions](edition/MUSE-SQUEEZELITE.md) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)

@@ -62,6 +62,23 @@ bool museUpdateLater(){
     phase=Later;
     return true;
 }
+bool museUpdateRemote(const MuseRemote::Event& event){
+    using MuseRemote::Key;
+    // Only an OK press begun after the review was drawn may approve.
+    // Never replay keys queued during a slow display refresh.
+    const Phase f=phase.load();
+    if(f==Review || f==Accept){
+        if(f==Review && shown && reviewEnd &&
+           int32_t(event.started-(reviewEnd-12000))>0 &&
+           int32_t(millis()-reviewEnd)<0){
+            if(event.key==Key::Ok && event.duration<500) museUpdateTune(0);
+            else if(event.key==Key::Back || event.key==Key::Mute) museUpdateLater();
+        }
+        return true;
+    }
+    return f==Available && event.key==Key::Ok && event.duration>=1500 &&
+           museUpdateTune(event.duration);
+}
 void museUpdateService(TFT_eSPI& tft,bool visible){
     static Phase painted=Idle;
     static uint32_t lastDraw=0;
@@ -109,8 +126,8 @@ void museUpdateService(TFT_eSPI& tft,bool visible){
         tft.setTextDatum(MC_DATUM);
         tft.setTextColor(banner?TFT_BLACK:TFT_LIGHTGREY,color);
         char line[70];
-        if(f==Review)snprintf(line,sizeof(line),"Install B%u? TUNE: yes   VOL: later",unsigned(offered.load()));
-        else if(f==Available)snprintf(line,sizeof(line),"Update B%u   Hold TUNE to review",unsigned(offered.load()));
+        if(f==Review)snprintf(line,sizeof(line),"B%u? TUNE/OK: yes  VOL/BACK: later",unsigned(offered.load()));
+        else if(f==Available)snprintf(line,sizeof(line),"Update B%u   Hold TUNE or OK",unsigned(offered.load()));
         else if(f==Failure)strcpy(line,"Update unavailable. Try again later.");
         else strcpy(line,"Hold VOL: info    Hold CHECK: setup");
         tft.drawString(line,160,229,2);

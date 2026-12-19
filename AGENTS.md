@@ -85,7 +85,7 @@ Board profile `esp32-s3-devkitc1-n8r8`, dual-core ESP32-S3 at 240 MHz, 8 MiB QIO
 | Volume encoder | 42 A1, 3 B1, 48 CLICK1 | Quadrature inputs, active-low push. Normal path attaches **B1, A1** |
 | Station encoder | 6 A2, 7 B2, 45 CLICK2 | Quadrature inputs, active-low push. Attaches **A2, B2** |
 | Front buttons | 1 KEYs_ADC | One 12-bit resistor ladder. Choose the nearest reference if the difference is **under 250** counts |
-| IR receiver | 47 | Input. `irrecv.decode` and `REMOTE_KEY` in the sketch |
+| IR receiver | 47 | Active-low NEC input. See `remote` (RMT), `MuseRemote.h` and `readRemote`. The factory self-test still uses IRrecv |
 | ST7789 SPI | 8 MOSI, 12 SCLK, 40 CS | HSPI write path, SPI clock set to 27 MHz by the build |
 | ST7789 control | 39 DC, 9 reset, 41 backlight | Backlight active high. BGR, 240 × 320 native, rotation 1 gives **320 × 240** |
 | Reserved control | 38 EN_4G | Existing output. Retain the board startup sequence |

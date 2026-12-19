@@ -21,6 +21,9 @@
 //#include "USB.h"
 //#include <IRremoteESP8266.h>
 #include <IRrecv.h>
+#include "MuseRemote.h"
+#include <freertos/queue.h>
+#include <esp32-hal-rmt.h>
 //#include <IRutils.h>
 #include <FS.h>
 #include <SD_MMC.h>
@@ -509,8 +512,6 @@ bool Bdonate = false;
 #define TEMPO 30000
 int displayT = TEMPO;
 
-IRrecv irrecv(IR);
-decode_results results;
 
 
 void displayON(void)
@@ -1299,7 +1300,7 @@ bool muteON = false;
 #define Mute_keyON muteON
 #define CLICK1ON muteON
 #define CLICK1B muteB
-uint16_t REMOTE_KEY;
+static QueueHandle_t remoteEvents = nullptr;
 bool OK_keyE = false;
 bool VALB = false;
 #define CLICK2B VALB
@@ -1314,21 +1315,6 @@ static void scheduleVolumeSave()
   volumeSavePending = true;
   volumeChangedAtMs = millis();
 }
-
-// remote keys
-#define RET_rem       0x906F
-#define MUTE_rem      0x807F
-#define OK_rem        0x609F
-#define UP_rem        0xA05F
-#define DOWN_rem      0x20DF
-#define LEFT_rem      0x40BF
-#define RIGHT_rem     0x50AF
-#define MAIN_rem      0xC03F
-#define LIKE_rem      0xD02F
-#define VOLP_rem      0x02FD
-#define VOLM_rem      0x12ED
-#define TRASH_rem     0x22DD
-
 
 #define MAX_IMAGE_WDITH 320
 #define TFT_GREY 0x5AEB
@@ -3964,14 +3950,6 @@ static void keyb(void* pdata)
       CLICK2E = false;
     }
 
-    if (REMOTE_KEY == MUTE_rem) {
-      muteB = true;
-      REMOTE_KEY = 0;
-    }
-    if (REMOTE_KEY == OK_rem) {
-      CLICK2B = true;
-      REMOTE_KEY = 0;
-    }
     delay(30);
   }
 }
@@ -4108,7 +4086,10 @@ static void stopRuntimeTasksForSettings()
   deletePeripheralTask(keybH);
   deletePeripheralTask(batteryH);
   deletePeripheralTask(jackH);
-  deletePeripheralTask(remoteH);
+  if (remoteH) {
+    deletePeripheralTask(remoteH);
+    rmtDeinit(IR);
+  }
   deletePeripheralTask(displayONOFFH);
 }
 
@@ -4142,9 +4123,9 @@ static void selectUsbOrRadio(bool radio)
 #endif
 }
 
-static void selectRadioPresetDirect(int presetIndex)
+static void selectSavedStation(int presetIndex)
 {
-  if (presetIndex < 0 || presetIndex >= 3) return;
+  if (presetIndex < 0 || presetIndex > MS) return;
   displayON();
   if (!stationSlotHasUrl(presetIndex)) {
     wakeTftBacklight();
@@ -4181,6 +4162,11 @@ static void selectRadioPresetDirect(int presetIndex)
     printf("Failed to persist direct preset %d\n", presetIndex + 1);
   }
   printf("ADC direct preset=%d name=%s\n", presetIndex + 1, Rname(presetIndex));
+}
+
+static void selectRadioPresetDirect(int presetIndex)
+{
+  if (presetIndex >= 0 && presetIndex < 3) selectSavedStation(presetIndex);
 }
 
 static void drawStationSelectScreen()
@@ -4363,22 +4349,35 @@ static void battery(void* data)
 //////////////////////////////////////////////////////////////////////
 // Task monitoring the IR remote
 ////////////////////////////////////////////////////////////////////////
-static void remote(void* data)
+static void enqueueRemote(const MuseRemote::Event& event)
 {
-  while (true)
-  {
-    if (irrecv.decode(&results)) {
-      if (results.decode_type == NEC)
-      {
-        uint32_t v = results.value;
-        if (v != 0xffffffff)REMOTE_KEY = v & 0xFFFF;
-      }
-      irrecv.resume();  // Receive the next value
+  if (event.key != MuseRemote::Key::None) xQueueSend(remoteEvents, &event, 0);
+}
+
+static void remote(void*)
+{
+  // Static internal storage remains valid while the hardware capture is armed.
+  static rmt_data_t symbols[48];
+  static size_t count;
+  MuseRemote::Decoder decoder;
+  bool armed = false;
+  for (;;) {
+    const uint32_t now = millis();
+    enqueueRemote(decoder.poll(now));
+    if (armed && rmtReceiveCompleted(IR)) {
+      const uint32_t raw = MuseRemote::nec(symbols, count);
+      if (raw) enqueueRemote(decoder.frame(now, raw, raw == MuseRemote::repeatCode));
+      else decoder.cancel();
+      armed = false;
     }
-    delay(100);
+    if (!armed) {
+      count = RMT_SYMBOLS_OF(symbols);
+      armed = rmtReadAsync(IR, symbols, &count);
+    }
+    delay(10);
   }
 }
-//////////////////////////////////////////////////////////////////////
+
 // Task managing display on/off
 ////////////////////////////////////////////////////////////////////////
 static void displayONOFF(void* data)
@@ -4943,10 +4942,6 @@ void setup() {
   //////////////////////////////////////////////////////
   if (gpio_get_level(CLICK2) == 0) FactoryTest();
 
-  ///////////////////////////////////////////////////////
-  //enable remote
-  ///////////////////////////////////////////////////////
-  irrecv.enableIRIn();
   forceTftPowerOn();
   tft.init();
 
@@ -5143,7 +5138,11 @@ void setup() {
   // Task managing the jack switch
   startPeripheralTask(jack, "jack", jackH);
   // Task managing the IR remote
-  startPeripheralTask(remote, "remote", remoteH);
+  remoteEvents = xQueueCreate(8, sizeof(MuseRemote::Event));
+  if (remoteEvents && rmtInit(IR, RMT_RX_MODE, RMT_MEM_NUM_BLOCKS_1, 1000000) &&
+      rmtSetRxMaxThreshold(IR, 12000)) {
+    startPeripheralTask(remote, "remote", remoteH);
+  } else Serial.println("IR receiver unavailable");
   // Task managing display turn on:turn off
   startPeripheralTask(displayONOFF, "displayONOFF", displayONOFFH);
 }
@@ -5158,7 +5157,7 @@ static bool radioAfterLms = false;
 // The LMS page is the browser, or LMS's playback screen while LMS plays.
 // There the lower knob and the remote arrows browse; a click selects, or
 // toggles play/pause on the playback screen. Returns true on the LMS page.
-static bool serviceLmsPageInput()
+static bool serviceLmsPageInput(int remoteStep)
 {
   static int64_t base = 0;
   static bool wasPage = false;
@@ -5190,10 +5189,7 @@ static bool serviceLmsPageInput()
   wasPage = true;
   int steps = (int)((count - base) / 2);
   base += (int64_t)steps * 2;
-  if (REMOTE_KEY == LEFT_rem || REMOTE_KEY == RIGHT_rem) {
-    steps += REMOTE_KEY == LEFT_rem ? -1 : 1;
-    REMOTE_KEY = 0;
-  }
+  steps += remoteStep;
   const bool click = CLICK2B;
   CLICK2B = false;
   if (!lmsBrowserIsOpen()) {
@@ -5212,6 +5208,59 @@ static bool serviceLmsPageInput()
   return true;
 }
 #endif
+
+// Only loop() dispatches IR events. The decoder task never draws or writes storage.
+static MuseRemote::Key readRemote()
+{
+  using MuseRemote::Key;
+  MuseRemote::Event event;
+  while (remoteEvents && xQueueReceive(remoteEvents, &event, 0) == pdTRUE) {
+    if (millis() - event.started - event.duration > 700) continue;
+    if (BSettings || captivePortalApReady || Bdonate || usbDisplayActive() || usbDisplayPlaybackActive)
+      return Key::None;
+    displayON();
+#ifdef MUSE_RECOVERY_B
+    if (museUpdateRemote(event)) return Key::None;
+#endif
+    const Key key = event.key;
+    if (key == Key::Mute) muteB = true;
+    else if (key == Key::Back && modSta) {
+      modSta = false;
+      S = VS = station * 2;
+      staEncoder.setCount(S);
+      CLICK2B = false;
+      toDisplay = 2;
+    } else if (key == Key::Back && audioInfoVisible) {
+      audioInfoToggle.store(true);
+#if ENABLE_MUSE_LMS
+    } else if (lmsBrowserIsOpen() && key == Key::Back) {
+      lmsBrowserKey(BrowserKey::Back);
+    } else if (lmsBrowserIsOpen() && key == Key::Home) {
+      lmsBrowserKey(BrowserKey::Home);
+    } else if (lmsBrowserIsOpen() && key == Key::Favorite) {
+      lmsBrowserClose();
+#endif
+    } else if (key == Key::Home) {
+      checkTapPending.store(true);
+    } else if (key == Key::Favorite) {
+      // Only recall existing presets. Never overwrite or delete a station.
+      for (int n = 0; n < 3; ++n) {
+        const int index = ((station >= 0 && station < 3 ? station + 1 : 0) + n) % 3;
+        if (stationSlotHasUrl(index)) { selectRadioPresetDirect(index); break; }
+      }
+    } else if (key == Key::Ok) {
+      if (modSta) selectSavedStation(S / 2);
+#if ENABLE_MUSE_LMS
+      else if (lmsPageVisible()) CLICK2B = true;
+#endif
+      else audioInfoToggle.store(true);
+    } else {
+      return key;
+    }
+    break;
+  }
+  return Key::None;
+}
 
 void loop() {
 
@@ -5234,6 +5283,8 @@ void loop() {
     lmsBrowserOffline();
   }
 #endif
+  const auto irKey = readRemote();
+  const int remoteStep = MuseRemote::direction(irKey);
   if (!captivePortalApReady) {
 #if ENABLE_MUSE_LMS
     const int presetFromUsb=serialPreset.exchange(0);
@@ -5352,7 +5403,6 @@ void loop() {
 #endif
   // Volume via encoder
   //////////////////////////////////////////////////////////////////////
-  //  printf("------%x\n",REMOTE_KEY);
   V = volEncoder.getCount();
   if (V != PV)
   {
@@ -5388,16 +5438,14 @@ void loop() {
   //////////////////////////////////////////////////////////////////////
   // volume via remote keys
   //////////////////////////////////////////////////////////////////////
-  if ((REMOTE_KEY == VOLP_rem) || (REMOTE_KEY == VOLM_rem))
+  if (irKey == MuseRemote::Key::Louder || irKey == MuseRemote::Key::Quieter)
   {
     const int previousVol = vol;
     if (muteON == true) {
       vol = Pvol;
       muteON = false;
     }
-    if (REMOTE_KEY == VOLP_rem)vol++;
-    if (REMOTE_KEY == VOLM_rem)vol--;
-    REMOTE_KEY = 0;
+    vol += irKey == MuseRemote::Key::Louder ? 1 : -1;
     if (vol > maxVol) vol = maxVol;
     if (vol < 0) vol = 0;
     if (vol == 0 && !muteON) {
@@ -5471,7 +5519,7 @@ void loop() {
 
 
 #if ENABLE_MUSE_LMS
-  const bool lmsPage = serviceLmsPageInput();
+  const bool lmsPage = serviceLmsPageInput(remoteStep);
 #endif
   if ((Bdonate == false) && !usbDisplayBusy && !captivePortalApReady
 #if ENABLE_MUSE_LMS
@@ -5504,14 +5552,13 @@ void loop() {
     ////////////////////////////////////////////////////////////////////////////
     // station search via remote keys
     ////////////////////////////////////////////////////////////////////////////
-    if ((REMOTE_KEY == LEFT_rem) || (REMOTE_KEY == RIGHT_rem))
+    if (remoteStep)
     {
       displayON();
       if (modSta == false) S = station * 2;
-      int direction = (REMOTE_KEY == LEFT_rem) ? -1 : 1;
+      int direction = remoteStep;
       if (direction < 0) S -= 2;
       else S += 2;
-      REMOTE_KEY = 0;
       modSta = true;
       CLICK2B = false;
       lastModTime = millis();
@@ -5598,19 +5645,6 @@ void loop() {
 
 
   }
-  /*
-    ///////////////////////////////////////////////////////////////////////////////////
-    //test remote keys
-    ///////////////////////////////////////////////////////////////////////////////////
-    if (irrecv.decode(&results)) {
-      if(results.decode_type == NEC)
-      {
-        uint32_t v = results.value;
-        if(v != 0xffffffff)printf("%08x %04x %04x\n", v, v>>16, v&0xffff);
-      }
-      irrecv.resume();  // Receive the next value
-    }
-  */
   if (volumeSavePending &&
 #if ENABLE_MUSE_LMS
       !receiverHasLevel.load() &&

@@ -2,7 +2,7 @@
 
 **[Publier une version OTA pas à pas · FR](PUBLIER-OTA.md)**
 
-This local build adds opt-in installation to the 8 MiB Muse Radio S3. Use only on the [layout B](layout-b.csv) bench. A B23 board needs a **one-time wired update of both the player and Recovery** because its Recovery only knows one hash. Earlier boards need the wired layout migration too. Do not mix this with the public 0x400000 installer.
+The Muse Radio S3 uses [layout B](layout-b.csv) for signed, user-approved updates. B24 and B25 can upgrade over Wi-Fi. B23 and older releases require a one-time [wired installation](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) of Recovery and the player. Keep a backup. Never flash the old application-only kit at `0x400000` on layout B.
 
 ## Listening and deciding
 
@@ -12,6 +12,16 @@ This local build adds opt-in installation to the 8 MiB Muse Radio S3. Use only o
 4. The local `/api/system` response includes firmware, layout, update, update_version and update_http. A 404 with `no_release` means the stable release has no layout B record. Neither a GitHub error nor a malformed record will launch an installation.
 
 The volume dial stores the level to restore when muted. Press again to unmute. The station dial and the volume dial refer to the lower and upper controls respectively.
+
+## Infrared controls from B26
+
+The installed player handles confirmation. B24 and B25 still require the dial to upgrade. Once B26 is installed, hold **OK** for about two seconds and release while the update notice is visible. Wait for the review prompt, then tap **OK** again. **Back** or **Mute** postpones the offer without changing audio mute. A held key, stale key or expired prompt cannot approve an update. Physical controls remain available.
+
+For the host decoder test run the command in [remote_test.cpp](lab/remote_test.cpp). For the GPIO test use a disposable Linux directory and the synthetic radio-art seed from [the lab guide](README.md#reproducing-the-lab).
+
+```bash
+unshare -Urn python3 -u "$REC/lab/remote.py" "$WEB" "$BUILD" "$SEED" "$EMU"
+```
 
 ## Release contract
 
