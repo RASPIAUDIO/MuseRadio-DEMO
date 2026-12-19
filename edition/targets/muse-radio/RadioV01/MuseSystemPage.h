@@ -10,7 +10,25 @@ section{padding:18px;margin-bottom:14px;background:#1a2535;border:1px solid #334
 label{display:block;margin:7px 0} button,input,select{font:inherit} select{max-width:100%} select,button{padding:6px 12px;border:1px solid #547395;border-radius:6px;color:#edf4ff;background:#263a54;cursor:pointer}
 button.primary{color:#092139;background:#79cfff;border-color:#79cfff;font-weight:650} input[type=text]{min-width:0;width:min(22rem,95%);padding:5px}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0} dd{margin:0;overflow-wrap:anywhere} dt,p{color:#b9c9de}
-.actions,.bands{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.bands label{width:63px;font-size:.85rem}.bands input{width:100%;box-sizing:border-box}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#equalizer{--pad:38px;--ice:#73d8ff;margin-top:20px;background:#0d1828;border:1px solid #354c65;border-radius:12px;padding:14px 8px 14px 0;font-variant-numeric:tabular-nums}
+.eqTop,.eqStep{display:flex;align-items:center;gap:8px}.eqTop{margin:0 6px 6px 16px;justify-content:space-between}
+#eqState{font-size:.77rem;letter-spacing:.08em;text-transform:uppercase;color:#b9c9de}
+#eqState.on{color:#61e0b0}
+.eqStep button{width:36px;height:36px;line-height:1;font-size:1.25rem;padding:0}
+#eqReadout{min-width:118px;text-align:center;font-size:.94rem;color:var(--ice);font-weight:600}
+#eqPlot{height:clamp(164px,29vw,220px);position:relative;margin:0 0 0 var(--pad);touch-action:none;cursor:crosshair;user-select:none}
+#eqPlot svg{width:100%;height:100%;display:block}
+#eqPlot span{position:absolute;right:calc(100% + 4px);color:#9eafc5;transform:translateY(-50%);font-size:.73rem;pointer-events:none}
+#eqPlot i{width:13px;height:13px;box-sizing:border-box;position:absolute;transform:translate(-50%,-50%);border-radius:100%;background:#102436;border:2px solid var(--ice);pointer-events:none}
+#eqPlot i.current{width:16px;height:16px;background:var(--ice);border-color:#e4fbff;box-shadow:0 0 0 6px #62d9ff29}
+.bands{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));margin-left:var(--pad)}
+.bands label{text-align:center;font-size:clamp(10px,2.4vw,14px);color:#b4c6de;margin:0}
+.bands input{appearance:textfield;box-sizing:border-box;display:block;width:94%;margin:5px auto 0;background:#17283d;color:#eef6ff;text-align:center;border:1px solid transparent;border-radius:5px;padding:5px 0;font-size:clamp(12px,2.8vw,15px)}
+.bands input::-webkit-inner-spin-button,.bands input::-webkit-outer-spin-button{appearance:none}
+.bands label.current,.bands label.current input{color:var(--ice);border-color:var(--ice)}
+#sound p{font-size:.88rem;margin:10px 0}
+@media(max-width:540px){body{padding:10px}section{padding:12px}#equalizer{--pad:28px;margin-inline:-7px;padding-right:3px}.eqTop{margin-left:8px}.eqStep{gap:4px}#eqState{font-size:.65rem}#eqReadout{min-width:98px;font-size:.8rem}#eqPlot span{font-size:.64rem}}
 output{display:block;min-height:1.4em;margin:8px 0;color:#a6d9ff;overflow-wrap:anywhere} [hidden]{display:none} .error{color:#ffb6a8}
 #radioSettings .quickSlots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
 #radioSettings .slotKey{overflow-wrap:anywhere;text-align:left;padding:10px}
@@ -83,10 +101,14 @@ R"HTML(<h3>Sendspin Duplex</h3>
 <h3>Hands-free voice · microWakeWord</h3>
 <output id="wakeState" aria-live="polite"></output>
 <label>Wake word <select id="wakeWord"><option value="0">Off</option><option value="1">Okay Nabu</option><option value="2">Hey Mycroft</option><option value="3">Hey Jarvis</option></select></label>
+<label>Sensitivity <select id="wakeLevel"><option value="0">Standard</option><option value="1">More sensitive</option><option value="2">Most sensitive</option></select></label>
+<small>Higher sensitivity may also pick up speech from music or TV.</small>
 <label>When heard <select id="wakeAction"><option value="0">Ask Home Assistant</option><option value="1">Play preset 1</option><option value="2">Play preset 2</option><option value="3">Play preset 3</option><option value="4">Pause or silence playback</option></select></label>
 <label>Say “Stop” <select id="wakeStop"><option value="0">Off</option><option value="1">During a hands-free request or reply</option><option value="2">Also during playback</option></select></label>
+<label><input id="wakeVerify" type="checkbox"> Verify wake word with Home Assistant (preview)</label>
+<p id="verifyStatus"></p>
 <p id="wakeHelp"></p>
-<p>The radio recognizes one wake word locally. Presets and Stop work locally. Only Assist sends the spoken request after wake-up to Home Assistant. Wait for MIC ON, speak, then pause. CHECK cancels.</p>
+<p>The radio recognizes one wake word locally. Presets and Stop work locally. Assist sends your request after local detection. With verification enabled and supported, up to 1.5 seconds of preceding audio also go to Home Assistant so you can speak in one go. Otherwise wait for MIC ON. CHECK cancels.</p>
 <p>Stop pauses LMS or a supported Sendspin group. It stops live radio until unmute and silences other sources locally. Music or TV may trigger it. During a spoken reply it cancels the reply.</p>
 <button class="primary">Save voice settings</button>
 <output id="wakeResult" aria-live="polite"></output>
@@ -105,7 +127,21 @@ R"HTML(
 <section><h2>Sendspin status</h2><dl><dt>Connection</dt><dd id="connection">Connecting…</dd><dt>Server</dt><dd id="server">—</dd><dt>Pairings</dt><dd id="pairs">—</dd><dt>Stream</dt><dd id="stream">—</dd><dt>Track</dt><dd id="track">—</dd></dl></section>
 <section><h2>Audio diagnostics</h2><dl><dt>Source</dt><dd id="source">—</dd><dt>Codec</dt><dd id="codec">—</dd><dt>Input / I²S</dt><dd id="rates">—</dd><dt>Sync</dt><dd id="sync">—</dd><dt>I²S short writes</dt><dd id="shortWrites">—</dd><dt>Buffer events</dt><dd id="buffer">—</dd></dl></section>
 <section><h2>Sound</h2><form id="sound"><label><input id="eq" type="checkbox"> Enable 10-band equalizer</label>
-<label><input id="loudness" type="checkbox"> Loudness compensation</label><div class="bands" id="bands"></div>
+<label><input id="loudness" type="checkbox"> Loudness compensation</label><div id="equalizer" role="group" aria-label="10-band equalizer" aria-describedby="eqHint">
+<div class="eqTop"><strong id="eqState">Bypass</strong>
+<div class="eqStep"><button type="button" id="eqLess" aria-label="Reduce selected band by one decibel">−</button>
+<span id="eqReadout" role="status"></span>
+<button type="button" id="eqMore" aria-label="Raise selected band by one decibel">+</button></div></div>
+<div id="eqPlot" aria-hidden="true">
+<svg viewBox="0 0 1000 300" preserveAspectRatio="none">
+<defs><linearGradient id="eqFill" x2="0" y2="1"><stop stop-color="#55ccff" stop-opacity=".35"/><stop offset="1" stop-color="#3995ef" stop-opacity=".03"/></linearGradient></defs>
+<path id="eqGrid" stroke="#25384e" vector-effect="non-scaling-stroke"/>
+<path d="M0 150H1000" stroke="#58758f" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+<path id="eqShade" fill="url(#eqFill)"/><path id="eqGuide" stroke="#70dfff" stroke-opacity=".48" vector-effect="non-scaling-stroke"/>
+<path id="eqCurve" fill="none" stroke="#73d8ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+</svg></div>
+<div class="bands" id="bands"></div></div>
+<p id="eqHint">Drag a point or enter a gain from −12 to +12 dB. Save to apply.</p>
 <p>Gain in dB at 44.1 and 48 kHz.)HTML"
 #if ENABLE_MUSE_LMS
 R"HTML( Also available at 88.2 and 96 kHz.)HTML"
@@ -115,7 +151,68 @@ R"HTML( Boosts reserve headroom to reduce clipping.</p><div class="actions"><but
 <script>
 const by=id=>document.getElementById(id);
 const centers=[31,62,125,250,500,1000,2000,4000,8000,16000];
-const bands=centers.map(hz=>{const label=document.createElement('label');label.textContent=hz>=1000?`${hz/1000} kHz`:`${hz} Hz`;const input=document.createElement('input');Object.assign(input,{type:'number',min:'-12',max:'12',step:'1',value:'0',required:true});label.append(input);by('bands').append(label);return input;});
+const plot=by('eqPlot'), dots=[];
+let picked=4,drag=null;
+const bands=centers.map((freq,i)=>{
+ const label=document.createElement('label'),input=document.createElement('input'),dot=document.createElement('i');
+ label.textContent=freq>=1000?freq/1000+'k':freq;
+ Object.assign(input,{type:'number',min:'-12',max:'12',step:'1',value:'0',required:true});
+ input.setAttribute('aria-label',freq+' Hz gain in dB');
+ input.onfocus=input.oninput=()=>{picked=i;drawEQ()};
+ label.append(input);by('bands').append(label);
+ dot.style.left=(5+10*i)+'%';plot.append(dot);dots.push(dot);
+ return input;
+});
+for(const db of [12,6,0,-6,-12]){
+ const tag=document.createElement('span');tag.textContent=(db>0?'+':'')+db;
+ tag.style.top=(150-db*10)/3+'%';plot.append(tag);
+}
+by('eqGrid').setAttribute('d',centers.map((f,i)=>'M'+(50+i*100)+' 30v240').join('')+'M0 30H1000M0 90H1000M0 210H1000M0 270H1000');
+function drawEQ(){
+ const gains=bands.map(b=>Math.min(12,Math.max(-12,Math.round(+b.value||0))));
+ const y=gains.map(g=>150-10*g);
+ let path='M0 '+y[0]+'H50';
+ dots.forEach((dot,i)=>{
+   dot.style.top=y[i]/3+'%';
+   dot.classList.toggle('current',i===picked);
+   bands[i].parentNode.classList.toggle('current',i===picked);
+   const x=50+i*100;
+   if(i)path+=' C'+(x-50)+' '+y[i-1]+' '+(x-50)+' '+y[i]+' '+x+' '+y[i];
+ });
+ path+='H1000';
+ by('eqCurve').setAttribute('d',path);
+ by('eqShade').setAttribute('d',path+'V285H0Z');
+ by('eqGuide').setAttribute('d','M'+(50+100*picked)+' 30v240');
+ const f=centers[picked],g=gains[picked];
+ value('eqReadout',(f<1000?f+' Hz':f/1000+' kHz')+'  ·  '+(g>0?'+':'')+g+' dB');
+ by('eqLess').disabled=g<=-12;by('eqMore').disabled=g>=12;
+ value('eqState',by('eq').checked?'EQ on':'Bypass');
+ by('eqState').classList.toggle('on',by('eq').checked);
+}
+function setGain(g){
+ bands[picked].value=Math.min(12,Math.max(-12,Math.round(g)));
+ drawEQ();
+}
+function movePoint(e){
+ if(drag!==e.pointerId)return;
+ const box=plot.getBoundingClientRect();
+ setGain(15-30*(e.clientY-box.top)/box.height);
+}
+plot.onpointerdown=e=>{
+ if(!e.isPrimary||e.button!==0)return;
+ const box=plot.getBoundingClientRect();
+ picked=Math.max(0,Math.min(9,Math.floor(10*(e.clientX-box.left)/box.width)));
+ drag=e.pointerId;plot.setPointerCapture(drag);
+ // Selecting a handle should not nudge its gain on touch-down.
+ if(Math.abs(e.clientY-box.top-(150-10*bands[picked].value)*box.height/300)<9)drawEQ();
+ else movePoint(e);
+};
+plot.onpointermove=movePoint;
+plot.onlostpointercapture=()=>{drag=null};
+by('eqLess').onclick=()=>setGain(+bands[picked].value-1);
+by('eqMore').onclick=()=>setGain(+bands[picked].value+1);
+by('eq').onchange=drawEQ;
+drawEQ();
 const hz=n=>n?`${n/1000} kHz`:'—';
 function value(id,text){by(id).textContent=text??'—';}
 function note(id,text,error=false){value(id,text);by(id).classList.toggle('error',error);}
@@ -129,8 +226,10 @@ R"HTML( const l=d.lms;
  by('haUsb').hidden=!ha?.usb;
  if (!loaded) {
    by('wakeWord').value=ha?.word??0;by('wakeAction').value=ha?.action??0;by('wakeStop').value=ha?.stop??1;
+   by('wakeLevel').value=ha?.level??0;by('wakeVerify').checked=!!ha?.verify;
    wakeHelp();
  }
+ value('verifyStatus',ha?.verifyReady?'Home Assistant verification ready.':ha?.verify?'Waiting for compatible Home Assistant voice support. Local detection remains available.':'Local detection only.');
  value('wakeState',ha?.armed?(ha.detecting?'Local microphone active':'Wake detection paused'):'Hands-free off');
  value('haState',ha?.listening?'Microphone on':ha?.connected?'Connected':ha?.enabled?'Waiting for Home Assistant':'Off');
  const input=d.duplex;
@@ -156,7 +255,7 @@ R"HTML( const l=d.lms;
  }
 )HTML"
 #endif
-R"HTML( if(!loaded){by('apEnabled').checked=d.airplay2_enabled;by('ssEnabled').checked=s.enabled;by('name').value=s.name;by('eq').checked=d.dsp.enabled;by('loudness').checked=d.dsp.loudness;bands.forEach((v,i)=>v.value=d.dsp.bands[i]);loaded=true;}
+R"HTML( if(!loaded){by('apEnabled').checked=d.airplay2_enabled;by('ssEnabled').checked=s.enabled;by('name').value=s.name;by('eq').checked=d.dsp.enabled;by('loudness').checked=d.dsp.loudness;bands.forEach((v,i)=>v.value=d.dsp.bands[i]);drawEQ();loaded=true;}
  value('connection',s.identity_error?'Pairing storage error':s.connected?(s.paired_connection?'Paired and connected':'Connected'):s.running?'Waiting for server':s.enabled?'Starting':'Disabled');
  value('server',s.server||'—');value('pairs',s.pairings??0);value('stream',s.playing?`${s.codec||'—'} · ${hz(s.sample_rate)} · ${s.bit_depth} bit · ${s.channels} channels`:'Idle');
  value('track',s.title||'—');value('source',a.volume==null?a.source:a.source+' · '+(a.volume===0?'Muted':a.volume+'/100'));value('codec',a.codec);value('rates',`${hz(a.input_rate)} / ${hz(a.output_rate)}`);value('sync',a.sync);value('shortWrites',a.short_writes);value('buffer',a.buffer_label?`${a.buffer_label}: ${a.buffer_events}`:'—');
@@ -177,6 +276,9 @@ if(location.pathname==='/advanced'){
 }
 function wakeHelp(){
  const enabled=by('wakeWord').value!=='0', assist=by('wakeAction').value==='0';
+ by('wakeLevel').disabled=!enabled;
+ by('wakeVerify').disabled=!enabled||!assist;
+ if (!enabled||!assist) by('wakeVerify').checked=false;
  by('wakeAction').disabled=!enabled;
  by('wakeStop').disabled=!enabled;
  by('wakeStop').options[1].disabled=!assist;
@@ -185,7 +287,7 @@ function wakeHelp(){
 }
 by('wakeWord').onchange=by('wakeAction').onchange=wakeHelp;
 action('wakeForm',async()=>{
- await request('/api/wake',{word:by('wakeWord').value,action:by('wakeAction').value,stop:by('wakeStop').value});
+ await request('/api/wake',{word:by('wakeWord').value,action:by('wakeAction').value,stop:by('wakeStop').value,level:by('wakeLevel').value,verify:by('wakeVerify').checked?1:0});
  note('wakeResult',by('wakeWord').value==='0'?'Saved. Hands-free off.':'Saved. Hold VOL for 3 seconds on the radio to start.');
  await refresh();
 },'wakeResult');
@@ -214,7 +316,7 @@ action('sendspin',async()=>{await request('/api/sendspin',{enabled:+by('ssEnable
 action('token',async()=>{const result=await request('/api/sendspin/token',{});by('pairing').hidden=false;value('pairing',result.token);});
 action('forget',async()=>{if(!confirm('Forget all Sendspin pairings when the radio restarts?'))return;await request('/api/sendspin/forget',{});by('pairing').hidden=true;value('pairing','');note('serviceResult','Pairings will be removed on restart.');});
 action('restart',async()=>{await request('/api/restart',{});by('pairing').hidden=true;value('pairing','');note('serviceResult','Restarting…');});
-action('flat',()=>bands.forEach(b=>b.value=0),'soundResult');
+action('flat',()=>{bands.forEach(b=>b.value=0);drawEQ();},'soundResult');
 action('sound',async()=>{const d={enabled:+by('eq').checked,loudness:+by('loudness').checked};bands.forEach((b,i)=>d[`b${i}`]=b.value);await request('/api/sound',d);note('soundResult','Sound settings applied.');},'soundResult');
 const presets=by('presets');
 function selectSlot(n){

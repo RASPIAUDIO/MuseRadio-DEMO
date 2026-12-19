@@ -1,6 +1,6 @@
 # Muse Radio B25 · Wi-Fi update verification
 
-18 December 2026 · [GitHub release](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-25) · [Publication guide](PUBLIER-OTA.md)
+18 December 2026 · [GitHub release](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-25) · [Publication guide](PUBLISH-OTA.md)
 
 B25 exercises the signed update path using the same player features as B24. Only units with the signed Recovery B layout can use this release. The original USB installer remains separate.
 

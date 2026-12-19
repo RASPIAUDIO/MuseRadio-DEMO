@@ -1,6 +1,6 @@
 # Muse Radio S3 · Recovery B
 
-**[Publier une version OTA pas à pas · FR](PUBLIER-OTA.md)**
+**[Publish a signed OTA release](PUBLISH-OTA.md)**
 
 See [GitHub OTA, signing and radio controls](OTA.md) and [B25 release verification](B25-TESTS.md). The [first migration results](RESULTS.md) describe the B23 prototype.
 
@@ -10,7 +10,7 @@ This branch targets devices provisioned for Recovery B. The Radio Squeezelite Ed
 
 [Home Assistant technical guide](HOME_ASSISTANT.md) · optional encrypted Assist and station shortcuts in this same player.
 
-[Illustrated voice setup](VOICE.md) · [Guide illustré en français](VOIX.md) · [B30 release notes](B30.md)
+[Illustrated voice setup](VOICE.md) · [B31 release notes and screenshots](B31.md)
 
 ## 8 MiB flash map
 

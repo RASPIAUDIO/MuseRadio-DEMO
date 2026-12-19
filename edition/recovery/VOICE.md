@@ -1,8 +1,38 @@
 # Muse Radio · Wake words and voice controls
 
-[Français](VOIX.md) · [Install B30](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
+[Install B31](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
 
-## B30 · Choose a wake word
+## B31
+
+[Explore the timer screens and automation examples](B31.md#start-a-kitchen-timer)
+
+### Wake sensitivity
+
+In **System → Services → Hands-free voice**, choose your phrase. Start with **Standard**. Try **More sensitive** or **Most sensitive** if the Muse misses your voice. Check for unwanted triggers while music is playing.
+
+![Three sensitivity choices in the System settings](../docs/guide/b31/sensitivity.png)
+
+### Optional Assist wake verification
+
+Turn on **Settings → System → Labs → Next-generation voice** in Home Assistant and wait for Voice Support. Choose **When heard → Ask Home Assistant** on the Muse, enable **Verify wake word with Home Assistant (preview)** and save. Look for **Home Assistant verification ready**, then hold VOL for three seconds and release on the playback screen.
+
+![Verification ready and local microphone active in the B31 settings](../docs/guide/b31/verify.png)
+
+With verification ready, say “Okay Nabu, set a timer for eight minutes” in one breath. Once triggered locally, the Muse includes up to 1.5 seconds of preceding audio with the request. Otherwise, wait for **MIC ON**. Local shortcuts stay on the radio.
+
+These are example states with the sensitivity list expanded. [See the timer screens, six new features and automation examples](B31.md).
+
+### Read timers during playback
+
+| Counting down | Next timer with one more pending |
+|---|---|
+| ![Pasta countdown](../docs/guide/b31/timer-single.png) | ![Tea and one other timer](../docs/guide/b31/timer-multiple.png) |
+| **Paused** | **Finished** |
+| ![Paused Pasta timer](../docs/guide/b31/timer-paused.png) | ![Pasta timer finished](../docs/guide/b31/timer-done.png) |
+
+In these simulator captures **+1** means another timer is pending and **II** means paused. Home Assistant manages the timers and sends the finish event. The chime needs an active connection and audible volume.
+
+## Choose a wake word
 
 Connect a microphone to the Muse. The radio listens locally for **one selected phrase at a time**. Try starting preset 3 first. This works without Home Assistant, a token or a voice server.
 
@@ -22,11 +52,11 @@ Connect a microphone to the Muse. The radio listens locally for **one selected p
 |---|---|
 | **Play preset 1, 2 or 3** | Starts the station on that button. |
 | **Pause or silence playback** | Stops live radio until unmuted, requests pause from LMS or a compatible Sendspin group, or mutes the Muse for other sources. |
-| **Ask Home Assistant** | After pairing, say your wake word, wait for **MIC ON**, ask your question and pause. Press **CHECK** to cancel. |
+| **Ask Home Assistant** | After pairing, say your wake word. Wait for **MIC ON** unless [wake verification](#optional-assist-wake-verification) is ready. Ask your question and pause. Press **CHECK** to cancel. |
 
 **To stop listening**, hold VOL for 3 seconds again. Restarting or saving voice settings also disarms the microphone. To clear the selection, choose **Wake word → Off** and save. You can still hold the lower station dial to talk to Assist.
 
-Wake detection keeps ambient audio on the radio. With Assist, only the request after wake-up goes to Home Assistant. USB microphone capture and Sendspin Duplex sharing have separate controls. End sharing and return to the playback screen before arming. If music masks your voice, turn it down or use the lower dial. Music and TV can trigger the optional **Stop** command. [Tests and limitations](B30.md)
+Wake detection keeps ambient audio on the radio. By default, Assist receives only the request after wake-up. With optional verification ready, a local trigger also sends up to 1.5 seconds of preceding audio. USB microphone capture and Sendspin Duplex sharing have separate controls. End sharing and return to the playback screen before arming. If music masks your voice, turn it down or use the lower dial. Music and TV can trigger the optional **Stop** command. [Tests and limitations](B31.md)
 
 ## Ask Home Assistant to play FIP with the station dial
 
@@ -83,6 +113,6 @@ The first connection is enough to ask for the time. Set up both to play music. *
 
 ### Privacy
 
-The Muse keeps the phrase in RAM until release. Cancel before release to discard it. After release, processing and retention depend on your local or cloud Assist configuration. The PC’s USB microphone operates independently. [Live sharing](DUPLEX.md) uses **CHECK for 2 seconds**, followed by **1** for PC audio or **2** for the microphone. It needs a compatible server. Speaker mute does not stop a shared input. Tap **CHECK** to stop sharing.
+When you use push-to-talk, the Muse keeps the phrase in RAM until release. Cancel before release to discard it. After release, processing and retention depend on your local or cloud Assist configuration. The PC’s USB microphone operates independently. [Live sharing](DUPLEX.md) uses **CHECK for 2 seconds**, followed by **1** for PC audio or **2** for the microphone. It needs a compatible server. Speaker mute does not stop a shared input. Tap **CHECK** to stop sharing.
 
 [Technical guide and tests](HOME_ASSISTANT.md) · [ESPHome integration](https://www.home-assistant.io/integrations/esphome/) · [Custom Assist sentences](https://www.home-assistant.io/voice_control/custom_sentences/)

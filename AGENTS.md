@@ -1,6 +1,6 @@
 # Vibe-code your Muse Radio
 
-**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Radio Squeezelite Edition · Beta 22
+**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Radio Squeezelite Edition · B31
 
 [Copy the prompt](#give-this-to-your-agent) · [Hardware](#hardware-map) · [Audio codec](#es8388-field-guide) · [USB commands](#talk-to-the-radio) · [Build](#build-the-right-firmware) · [Fast tests](#test-in-seconds) · [Emulation](#run-the-firmware-without-a-radio) · [Installation](#put-it-on-a-radio)
 
@@ -17,8 +17,8 @@ previous listening level for next time. Cancel the timer on source change.
 
 You are helping me modify a RASPIAUDIO Muse Radio ESP32-S3, 8 MiB + 8 MiB.
 Use https://github.com/RASPIAUDIO/MuseRadio-DEMO
-Branch codex/muse-radio-squeezelite-beta22. Read the full guide first.
-https://raw.githubusercontent.com/RASPIAUDIO/MuseRadio-DEMO/codex/muse-radio-squeezelite-beta22/AGENTS.md
+Branch codex/muse-radio-recovery-b. Read the full guide first.
+https://raw.githubusercontent.com/RASPIAUDIO/MuseRadio-DEMO/codex/muse-radio-recovery-b/AGENTS.md
 If your context cuts off, reopen the relevant AGENTS.md sections by heading.
 Work under edition/ for the board muse-radio-s3-squeezelite.
 Check the revision and local changes. Keep my other edits intact.
@@ -45,13 +45,17 @@ request. Answer in my language.
 
 The examples are project ideas. A voice assistant would also need a trigger, speech processing, a privacy choice and a path for the reply. Plugging in microphones alone gives you audio capture.
 
-## B30 local integration
+## B31 local integration
 
 [Local wake detection](edition/targets/muse-radio/network_audio_components/muse_wake/README.md) runs one selected keyword at a time. Preserve physical activation on VOL, disarming on save and reboot, and the separation between detection and Assist audio. Use the host tests in `edition/recovery/lab` and check both System settings transports.
 
-For B30 use `python edition/recovery/prepare.py F:/mb30 30` with a fresh build directory. Preserve the 28-socket network setting, use the [USB installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and never write an old app at 0x400000 on layout B. Hold the station dial for 0.4 seconds to begin local capture and release to send. See the [illustrated voice guide](edition/recovery/VOICE.md).
+For B31 use `python edition/recovery/prepare.py F:/mb31 31` with a fresh build directory. Preserve the 28-socket network setting, use the [USB installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and never write an old app at 0x400000 on layout B. Hold the station dial for 0.4 seconds to begin local capture and release to send. See the [illustrated voice guide](edition/recovery/VOICE.md).
 
-Read [the Home Assistant guide](edition/recovery/HOME_ASSISTANT.md) before changing buttons or audio ownership. The B30 Recovery B build uses the same Squeezelite application. Follow `MuseHA.cpp`, `MuseHAProto.h`, `MuseHASpeech.h`, `UsbAudioService.cpp`, the playback footer and `edition/recovery/stage.py` for the dial and OTA precedence. Keep API keys USB-only and preserve the physical microphone gate. Test with `assist_test.cpp` and `duplex_sim.py` in an isolated namespace.
+Read [the Home Assistant guide](edition/recovery/HOME_ASSISTANT.md) before changing buttons or audio ownership. The B31 Recovery B build uses the same Squeezelite application. Follow `MuseHA.cpp`, `MuseHAProto.h`, `MuseHASpeech.h`, `UsbAudioService.cpp`, the playback footer and `edition/recovery/stage.py` for the dial and OTA precedence. Keep API keys USB-only and preserve the physical microphone gate. Test with `assist_test.cpp` and `duplex_sim.py` in an isolated namespace.
+
+See the [B31 guide](edition/recovery/B31.md) for timer and announcement tests. Keep local detection independent of optional server verification.
+
+See the [B31 guide](edition/recovery/B31.md) for timer and announcement tests. Keep local detection independent of optional server verification.
 
 ## Find the right code
 
@@ -223,7 +227,7 @@ Start with a short local path, Git, Python 3.11 and a few GiB of free space for 
 Windows PowerShell recipe from a **new** parent directory, using an isolated Python environment outside the Git checkout.
 
 ```powershell
-git clone --single-branch --branch codex/muse-radio-squeezelite-beta22 https://github.com/RASPIAUDIO/MuseRadio-DEMO.git muse
+git clone --single-branch --branch codex/muse-radio-recovery-b https://github.com/RASPIAUDIO/MuseRadio-DEMO.git muse
 py -3.11 -m venv muse-venv
 $py = (Resolve-Path .\muse-venv\Scripts\python.exe).Path
 $env:Path = (Split-Path -Parent $py) + ";" + $env:Path

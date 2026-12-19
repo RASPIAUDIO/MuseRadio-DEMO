@@ -122,7 +122,7 @@ import wire
 def make_image():
     image=bytearray(FF*SIZE)
     player=(build/'firmware.bin').read_bytes()
-    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in (28,29)) and b'Live sources' in player
+    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in range(28,32)) and b'Live sources' in player
     assert player[12:14]==b'\x09\0' and sha256(player[:-32]).digest()==player[-32:]
     assert sha256((build/'partitions.bin').read_bytes()).hexdigest()=='72939a5b7e10eaffda4d6696090afdd161999256f465556107cdbc30e400d1ff'
     assert b'Lab FM' in seed.read_bytes() and seed.stat().st_size==917504
@@ -382,6 +382,26 @@ if __name__=='__main__':
                 freq=10*sum(a<=0<b for a,b in zip(samples,samples[1:]))
                 tones.append(freq if max(samples)>128 else 0)
         print('USB before / voice / USB after',tones)
+        if os.getenv("MUSE_TEST_SATELLITE"):
+            import cmath
+            with wave.open('played-44100-2-32.wav','rb') as w:
+                windows=[]
+                refs=[[cmath.exp(-2j*math.pi*f*x/44100) for x in range(4410)] for f in (830,1000)]
+                while len(buf:=w.readframes(4410))==4410*8:
+                    samples=struct.unpack('<8820i',buf)[::2]
+                    windows.append([abs(sum(x*y for x,y in zip(samples,r))) for r in refs])
+            high=max(a for a,b in windows)
+            speech=[i for i,(a,b) in enumerate(windows) if a>high*.85]
+            assert len(speech)>=5
+            before=max(b for a,b in windows[:speech[0]])
+            after=max(b for a,b in windows[speech[-1]+1:])
+            ratio=sum(windows[i][1] for i in speech)/len(speech)/before
+            print('Mix gain during / restored',ratio,after/before)
+            assert .075<ratio<.125 and .95<after/before<1.05
+            check_tone('mic.wav',440)
+            assert b'PASS CDC muse-s3' in Path('pc.log').read_bytes()
+            print('PASS 20 dB duck, return, USB microphone and CDC during announcement')
+            sys.exit()
         during=[i for i,f in enumerate(tones) if abs(f-830)<35]
         assert len(during)>=3
         assert sum(abs(f-1000)<35 for f in tones[:during[0]])>=3

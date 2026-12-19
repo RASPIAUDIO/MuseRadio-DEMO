@@ -3,8 +3,8 @@ description: Play FIP on the Muse through Music Assistant and Sendspin
 triggers:
   - trigger: conversation
     command:
-      - "Mets ma radio préférée"
-      - "Lance FIP"
+      - "Play my favorite radio station"
+      - "Play FIP"
       - "French music please"
       - "I want to listen to my favorite French radio station"
       - "I want to listen to my favourite French radio station"

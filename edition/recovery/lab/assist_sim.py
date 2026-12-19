@@ -9,7 +9,8 @@ from aioesphomeapi.model import VoiceAssistantEventType as V, Event, TextState
 def provision(image):
     global key
     key=os.urandom(32)
-    Path('ha.csv').write_text('key,type,encoding,value\nmuse-ha,namespace,,\napi,data,hex2bin,'+key.hex()+'\n')
+    wake='wake,data,u32,65537\n' if os.getenv('MUSE_TEST_VERIFY') else ''
+    Path('ha.csv').write_text('key,type,encoding,value\nmuse-ha,namespace,,\napi,data,hex2bin,'+key.hex()+'\n'+wake)
     subprocess.run([sys.executable,'-m','esp_idf_nvs_partition_gen','generate','ha.csv','ha.bin','0x5000'],check=True)
     data=Path('ha.bin').read_bytes()
     assert len(data)==0x5000
@@ -40,11 +41,11 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
     try:
         info=await cli.device_info()
         print('connected',info.name, info.project_name, info.voice_assistant_feature_flags)
-        assert info.voice_assistant_feature_flags==7
+        assert info.voice_assistant_feature_flags==159
         entities,_=await cli.list_entities_services()
         names={e.name:e.key for e in entities}
         print('entities',list(names))
-        assert len(names)==9
+        assert len(names)==10 and 'Display message' in names
         inputs=[]; calls=[]; starts=[]; audio=[]; cancels=[]
         cli.subscribe_home_assistant_states_and_services(inputs.append,calls.append,lambda *a:None)
         async def begin(*args):
@@ -52,11 +53,15 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
             return 0
         async def cancel(force):cancels.append(force)
         async def mic(data,*args):audio.append(data)
-        cli.subscribe_voice_assistant(handle_start=begin,handle_stop=cancel,handle_audio=mic)
-        await waitfor(lambda:len(inputs)>=5)
+        verify=bool(os.getenv('MUSE_TEST_VERIFY'))
+        if verify:
+            config=await cli.get_voice_assistant_configuration(6)
+            assert list(config.active_wake_words)==['okay_nabu']
+        cli.subscribe_voice_assistant(handle_start=begin,handle_stop=cancel,handle_audio=mic,wake_word_audio=verify)
+        await waitfor(lambda:len(inputs)>=6)
         cli.text_command(names['Music Assistant player'],'media_player.muse_lab')
         cli.text_command(names['Station 1'],'library://radio/123')
-        await waitfor(lambda:len(inputs)>=7)
+        await waitfor(lambda:len(inputs)>=8)
         print('text entity state updates',len(inputs),flush=True)
         # The ADC simulator powers up midrange, which looks like key 1.
         await press(3200,250)
@@ -77,7 +82,10 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
                 except ValueError as ex:assert ex.args[0]==400
                 else:raise AssertionError('invalid wake configuration accepted')
             chosen=int(os.getenv("MUSE_TEST_WORD","3"))
-            for n in (2,1,3,chosen):
+            if verify:
+                h=await status()
+                assert h['verify'] and h['verifyReady'] and not h['armed']
+            for n in (() if verify else (2,1,3,chosen)):
                 await asyncio.to_thread(api,'/api/wake',f'word={n}&action=0&stop=1')
                 current=await status()
                 assert current['word']==n and not current['armed'] and not current['detecting']
@@ -110,12 +118,71 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
                 return
             await waitfor(lambda:starts or clock()>35000,65)
             print('after wake',await status(),len(starts),len(audio))
+            if verify:
+                await waitfor(lambda:sum(map(len,audio))>=50560,18)
+                assert len(starts)==1 and starts[0][-1].audio_bytes==48000
+                cli.send_voice_assistant_event(V.VOICE_ASSISTANT_WAKE_WORD_REJECTED,{})
+                at=clock()
+                await waitfor(lambda:clock()>at+600)
+                assert not (await status())['listening']
+                after=len(audio)
+                await volume()
+                assert after==len(audio) and not (await status())['armed']
+                print("PASS local trigger, 1.5 s pre-roll, rejection closes mic and restores playback")
+                return
             await waitfor(lambda:len(audio)>12 and cancels==[False],12)
             assert len(starts)==1
             cli.send_voice_assistant_event(V.VOICE_ASSISTANT_RUN_END,{})
             await volume()
             assert not (await status())['armed']
             print('PASS physical arm, local keyword, single Assist turn, automatic endpoint, disarm')
+            return
+        if os.getenv("MUSE_TEST_SATELLITE"):
+            import io, wave
+            from aioesphomeapi.model import VoiceAssistantTimerEventType as T
+            async def current():
+                return (await asyncio.to_thread(api))['ha']
+            cli.text_command(names["Display message"],"Pasta is ready")
+            cli.send_voice_assistant_timer_event(T(0),"one","Pasta",8,8,True)
+            cli.send_voice_assistant_timer_event(T(0),"two","Tea",5,5,True)
+            at=clock()
+            await waitfor(lambda:clock()>at+500)
+            h=await current()
+            assert h["messages"]==1 and h["timers"]==2
+            cli.send_voice_assistant_timer_event(T(1),"one","Pasta",8,3,False)
+            cli.send_voice_assistant_timer_event(T(2),"two","Tea",5,0,False)
+            at=clock()
+            await waitfor(lambda:clock()>at+350)
+            assert (await current())["timers"]==1
+            cli.send_voice_assistant_timer_event(T(3),"one","Pasta",8,0,False)
+            at=clock()
+            await waitfor(lambda:clock()>at+2000)
+            h=await current()
+            assert not h["timers"] and h["alarms"]==1
+            print("PASS HA display, two timers, pause/cancel and finish")
+            buf=io.BytesIO()
+            with wave.open(buf,'wb') as wav:
+                wav.setparams((1,2,16000,0,'NONE',''))
+                wav.writeframes(b''.join(struct.pack('<h',round(10500*math.sin(2*math.pi*830*x/16000))) for x in range(16000)))
+            async def respond(reader,writer):
+                await reader.readuntil(b'\r\n\r\n')
+                data=buf.getvalue()
+                writer.write(b'HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: %d\r\nConnection: close\r\n\r\n'%len(data)+data)
+                await writer.drain()
+                writer.close()
+            async with await asyncio.start_server(respond,'10.89.0.1',8112):
+                bad=await cli.send_voice_assistant_announcement_await_response("http://127.0.0.1:8112/no",12)
+                assert not bad.success
+                if pc:
+                    pc()
+                    await waitfor(lambda:Path('pc.log').exists() and b'muse tone: packet 500' in Path('pc.log').read_bytes())
+                ok=await cli.send_voice_assistant_announcement_await_response("http://10.89.0.1:8112/test.wav",18,"Test")
+                assert ok.success
+                if pc:
+                    await waitfor(lambda:b'muse tone: complete' in Path('pc.log').read_bytes())
+            h=await current()
+            assert h['announcements']==h['announceErrors']==1 and not audio and not starts
+            print("PASS foreign URL refused, HA WAV played to completion with no mic")
             return
         async def hold(check=True):
             at=clock()
@@ -235,7 +302,7 @@ async def attach():
     cli=APIClient('10.89.0.2',6053,'',noise_psk=base64.b64encode(key).decode())
     await cli.connect(login=True)
     info=await cli.device_info()
-    assert info.voice_assistant_feature_flags==7
+    assert info.voice_assistant_feature_flags==159
     seen=[]
     cli.subscribe_states(seen.append)
     for _ in range(50):

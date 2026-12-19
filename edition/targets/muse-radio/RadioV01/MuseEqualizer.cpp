@@ -141,11 +141,8 @@ void museEqualizerSetVolume(uint8_t percent) {
   volume.store(std::min<uint8_t>(percent, 100));
 }
 
-void museAudioProcessOutput(uint8_t source, uint32_t rate, int32_t* pcm, size_t frames) {
-#if ENABLE_MUSE_LMS
-  if (MuseHA::render(rate,pcm,frames)) return;
-#endif
-  if (!enabled.load() || (!supportsEqRate(rate))) return;
+static void equalizeProgram(uint8_t source, uint32_t rate, int32_t* pcm, size_t frames) {
+  if (!enabled.load() || !supportsEqRate(rate)) return;
   std::lock_guard<std::mutex> lock(mutex);
   static uint32_t previousRate = 0;
   static uint32_t previousGeneration = 0;
@@ -165,6 +162,14 @@ void museAudioProcessOutput(uint8_t source, uint32_t rate, int32_t* pcm, size_t 
     dirty = false;
   }
   filter.process(pcm, frames);
+}
+
+void museAudioProcessOutput(uint8_t source, uint32_t rate, int32_t* pcm, size_t frames) {
+  // Keep the program EQ running under announcements, including its headroom.
+  equalizeProgram(source, rate, pcm, frames);
+#if ENABLE_MUSE_LMS
+  MuseHA::render(rate, pcm, frames);
+#endif
 }
 #endif
 #endif

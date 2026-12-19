@@ -81,10 +81,11 @@ http:
         for i in range(60):
             await asyncio.sleep(.5)
             ids=[e for e in hass.states.async_entity_ids() if '.muse_radio_' in e]
-            if any(e.startswith('assist_satellite.') for e in ids):break
+            if any(e.startswith('assist_satellite.') for e in ids) and sum(e.startswith('text.') for e in ids)==6:break
         print('HA entities',sorted(ids))
         assert sum(e.startswith('event.') for e in ids)==4
-        assert sum(e.startswith('text.') for e in ids)==5
+        assert sum(e.startswith('text.') for e in ids)==6
+        assert any(e.endswith('_display_message') for e in ids)
         assert any(e.startswith('assist_satellite.') for e in ids)
         actions=[]
         async def play(call):

@@ -141,12 +141,16 @@ void audioStatus(cJSON* output) {
 void saveWake() {
   if (!allow(true)) return;
   const String w=web.arg("word"),a=web.arg("action"),s=web.arg("stop");
-  if (w.length()!=1 || a.length()!=1 || s.length()!=1 ||
-      !MuseWake::valid(w[0]-'0',a[0]-'0',s[0]-'0')) {
+  const unsigned old=MuseHA::wakeConfig();
+  const String l=web.hasArg("level")?web.arg("level"):String(MuseWake::level(old));
+  // Older clients cannot consent to sharing a keyword.
+  const String v=web.hasArg("verify")?web.arg("verify"):String("0");
+  if (l.length()!=1 || v.length()!=1 || w.length()!=1 || a.length()!=1 || s.length()!=1 ||
+      !MuseWake::valid(w[0]-'0',a[0]-'0',s[0]-'0',l[0]-'0',v[0]-'0')) {
     web.send(400,"text/plain","Invalid wake settings");
     return;
   }
-  saved(MuseHA::saveWake(w[0]-'0',a[0]-'0',s[0]-'0'));
+  saved(MuseHA::saveWake(w[0]-'0',a[0]-'0',s[0]-'0',l[0]-'0',v[0]-'0'));
 }
 void savePlayer() {
   if (!allow(true)) return;
@@ -208,6 +212,14 @@ void status() {
     cJSON_AddNumberToObject(ha,"word",MuseWake::keyword(config));
     cJSON_AddNumberToObject(ha,"action",MuseWake::action(config));
     cJSON_AddNumberToObject(ha,"stop",MuseWake::stop(config));
+    cJSON_AddNumberToObject(ha,"level",MuseWake::level(config));
+    cJSON_AddBoolToObject(ha,"verify",MuseWake::verify(config));
+    cJSON_AddBoolToObject(ha,"verifyReady",MuseHA::verificationReady());
+    cJSON_AddNumberToObject(ha,"timers",MuseHA::timerCount());
+    cJSON_AddNumberToObject(ha,"alarms",MuseHA::alarmCount());
+    cJSON_AddNumberToObject(ha,"announcements",MuseHA::announcementCount());
+    cJSON_AddNumberToObject(ha,"announceErrors",MuseHA::announcementErrors());
+    cJSON_AddNumberToObject(ha,"messages",MuseHA::displayCount());
     cJSON_AddNumberToObject(ha,"wakeDrops",MuseWake::drops());
     cJSON_AddNumberToObject(ha,"aecLag",MuseWake::echoLag());
     cJSON_AddNumberToObject(ha,"aecMatch",MuseWake::coherence());

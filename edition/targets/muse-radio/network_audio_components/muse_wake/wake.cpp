@@ -32,6 +32,7 @@ const unsigned char* const weights[]={nullptr,okay_nabu,hey_mycroft,hey_jarvis,s
 using Interpreter=tflite::MicroInterpreter;
 tflite::MicroMutableOpResolver<13> ops;
 FrontendState front{};
+std::atomic<unsigned> sensitivity{0},score{0};
 struct Model {
   alignas(16) unsigned char storage[sizeof(Interpreter)];
   Interpreter* net=nullptr;
@@ -62,7 +63,7 @@ struct Model {
     if (!net) return 0;
     memcpy(net->input(0)->data.int8,data,120);
     if (net->Invoke()!=kTfLiteOk) return -1;
-    return scores.push(net->output(0)->data.uint8[0],cutoff(id));
+    return scores.push(net->output(0)->data.uint8[0],cutoff(id,sensitivity.load()));
   }
 };
 Model mainModel,stopModel;
@@ -135,6 +136,7 @@ void worker(void*) {
         if (++k<3) continue;
         k=0;
         int a=mainModel.infer(features), b=stopModel.infer(features);
+        if (a>0) score=mainModel.scores.total/5;
         if (a || b) dispatch(key>>4,(a<0 || b<0)?0:b?Stop:Main);
       }
     });
@@ -152,7 +154,9 @@ bool start(Callback callback) {
   if (xTaskCreatePinnedToCoreWithCaps(worker,"local-wake",16384,nullptr,2,&task,0,caps)==pdPASS) return true;
   vQueueDeleteWithCaps(queue); queue=nullptr; return false;
 }
-void set(unsigned w,unsigned mask,unsigned epoch) {
+unsigned probability() { return score; }
+void set(unsigned w,unsigned mask,unsigned epoch,unsigned level) {
+  sensitivity=level;
   config.store(mask?((epoch<<4)|(w<<2)|mask):0);
   if (!mask) echo.enabled=false;
 }

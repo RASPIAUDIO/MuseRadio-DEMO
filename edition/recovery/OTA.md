@@ -1,6 +1,6 @@
 # Muse Radio · GitHub updates for layout B
 
-**[Publier une version OTA pas à pas · FR](PUBLIER-OTA.md)**
+**[Publish a signed OTA release](PUBLISH-OTA.md)**
 
 The Muse Radio S3 uses [layout B](layout-b.csv) for signed, user-approved updates. B24 and later can upgrade over Wi-Fi. B23 and older releases require a one-time [wired installation](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) of Recovery and the player. Keep a backup. Never flash the old application-only kit at `0x400000` on layout B.
 
@@ -33,7 +33,7 @@ unshare -Urn python3 -u "$REC/lab/remote.py" "$WEB" "$BUILD" "$SEED" "$EMU"
 
 ### Initial B24 bench provisioning
 
-The example below includes the initial Recovery build. For subsequent player updates, use the [release guide](PUBLIER-OTA.md). Skip `pin_image.py` and the rescue build for ordinary OTA releases.
+The example below includes the initial Recovery build. For subsequent player updates, use the [release guide](PUBLISH-OTA.md). Skip `pin_image.py` and the rescue build for ordinary OTA releases.
 
 ```powershell
 # From edition/recovery on the provisioned builder
