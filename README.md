@@ -1,6 +1,6 @@
 # Muse Radio S3 · Squeezelite Edition
 
-**B35 local preview** · [Changes and test results](edition/recovery/B35.md) · [Run the new simulator](edition/tools/emulator/README.md) · The public button below still installs B34.
+**B35 is available over USB** · [Release notes and tests](edition/recovery/B35.md) · [Try the menus on your computer](edition/tools/emulator/README.md)
 
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="460" alt="Install Radio Squeezelite Edition in your browser"></a>
@@ -28,6 +28,8 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 **Hold ✓ for five seconds.** Pick a clock, change the sound, set a sleep timer or choose how the radio starts, all with the lower dial. Find the same display and source options in **System → Display & sources** over Wi-Fi or USB. [Button guide](#settings-on-the-radio)
 
 The new station list keeps names visible while you browse. The playback screen gives covers more space and shows button hints. With LMS connected, try Podcasts and the longer library lists. Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) for the UI, player and emulator work.
+
+**For developers** · Run `python firmware.py menu` from `edition/` to try the settings and LMS menus at desktop speed with sample data. Hold ✓ for five seconds to open Settings. [Fast UI and full ESP32-S3 emulation](edition/tools/emulator/README.md)
 
 ### Voice improvements from B34
 
@@ -245,11 +247,11 @@ After 30 seconds without input, the menu closes and playback continues. Outside 
 
 ## Install B35
 
-**Local build.** B35 is staged for USB installation only. The public installer and automatic update feed still point to B34. Do not select Erase all to upgrade.
+**USB update.** Install B35 from the webloader. This release does not trigger an OTA notification. Leave **Erase all** unchecked to keep compatible settings.
 
 ### Install directly in Chrome
 
-1. Serve the B35 loader checkout on localhost and open [Muse Radio S3 on this computer](http://127.0.0.1:8735/SerialConfig/?device=muse-s3) in desktop Chrome. Check that the installer shows B35. Connect a USB data cable.
+1. Open the [Muse Radio S3 installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) in desktop Chrome. Check that the installer shows B35. Connect a USB data cable.
 2. Hold the BOOT button inside the headphone jack while powering on, then release it. Leave **Erase all** off. Click **Install Radio Squeezelite Edition** and choose the ESP32-S3 bootloader port.
 3. Wait for verification. Restart normally, click **Open settings over USB**, then select the running Muse Radio. Its port name can change after the update.
 4. To roll back from layout B, restore your own complete backup. A clean r35 reinstall requires **Erase all** and loses your settings.
