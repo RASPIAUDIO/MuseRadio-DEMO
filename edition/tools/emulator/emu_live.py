@@ -7,6 +7,7 @@ stdin, one event per line:
   pin GPIO 0|1          drive a knob pin (encoders 6/7 and 42/3, clicks 45 and 48)
   turn A B              one encoder detent: A falls first, then B
   adc MV                drive the button ladder on ADC1 channel 1 (3200 = released)
+  settings              hold CHECK in guest time, retry once after display wake
   bat MV                battery gauge voltage on GPIO13
   usb 0|1               USB power detect on GPIO21
   quit
@@ -186,6 +187,37 @@ USB_DETECT, BATTERY = 21, 13
 
 class Panel(Device):
     cursor = 0
+    hold_start = None
+    last_progress = None
+    retried = False
+
+    def settings_hold(self, now):
+        # A sleeping Muse consumes the entire first press. Read the actual menu
+        # event from the guest before deciding whether another hold is needed.
+        elapsed = (now - self.hold_start) // MS
+        if elapsed < 0:
+            return
+        if self.last_progress is None:
+            self.bus.send(wire.analog_drive(now + 2 * MS, 1, 728))
+        if elapsed < 5350:
+            remaining = max(1, 5 - elapsed // 1000)
+            if self.last_progress != remaining:
+                print("HOLD", remaining, flush=True)
+                self.last_progress = remaining
+        elif self.last_progress:
+            self.bus.send(wire.analog_drive(now + 2 * MS, 1, 3200))
+            self.last_progress = 0
+        elif elapsed >= 5900:
+            with (a.out / "boot.log").open("rb") as stream:
+                stream.seek(self.log_start)
+                opened = b"Settings menu opened" in stream.read()
+            if not opened and not self.retried:
+                self.retried = True
+                self.hold_start = now
+                self.last_progress = None
+                return
+            self.hold_start = None
+            print("HOLD", "done" if opened else "failed", flush=True)
 
     def claims(self):
         return [wire.analog_claim(1), wire.analog_claim(BATTERY),
@@ -199,6 +231,8 @@ class Panel(Device):
         self.bus.send(wire.analog_drive(now, BATTERY, 1900))
 
     def tick(self, now):
+        if self.hold_start is not None:
+            self.settings_hold(now)
         if a.smoke:
             # Use guest time. Host timing varies by an order of magnitude across lab machines.
             if not self.cursor:
@@ -224,9 +258,18 @@ class Panel(Device):
             at = max(now + 2 * MS, self.cursor)
             if ev[0] == "quit":
                 raise KeyboardInterrupt
+            if self.hold_start is not None:
+                if ev[0] == "settings" or ev[0] == "adc":
+                    continue
+            if ev[0] == "settings":
+                self.hold_start = max(at, 11000 * MS)
+                self.last_progress = None
+                self.retried = False
+                self.log_start = (a.out / "boot.log").stat().st_size
+                continue
             if ev[0] == "pin":
                 self.bus.drive(int(ev[1]), ev[2] == "1", at)
-                self.cursor = at + 5 * MS
+                self.cursor = at + 90 * MS
             elif ev[0] == "turn":
                 first, second = int(ev[1]), int(ev[2])
                 for i, pin in enumerate((first, second, first, second)):
@@ -238,7 +281,8 @@ class Panel(Device):
                 self.bus.drive(USB_DETECT, ev[1] == "1", at)
             elif ev[0] == "adc":
                 self.bus.send(wire.analog_drive(at, 1, int(ev[1])))
-                self.cursor = at + 5 * MS
+                # Even a quick mouse click must survive the 25 ms guest debounce.
+                self.cursor = at + 90 * MS
 
 
 class MuseLcd(LcdView):

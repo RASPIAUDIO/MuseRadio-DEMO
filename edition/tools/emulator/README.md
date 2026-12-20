@@ -29,6 +29,8 @@ The GUI uses a test library by default. To try your own LMS, append `--lms 192.1
 
 ## Controls
 
+**Click Settings just below the LCD or press F2 once.** The panel holds CHECK for five seconds of emulated time, which can take longer on your computer. It retries once if the sleeping display consumed the first press. Wait for the menu, then use Up/Down, Enter, 3 to go back and 1 to exit. To open the menu at startup, add `--settings` to the interactive command.
+
 - **Mouse:** scroll over a knob, or click its arrows, to turn it. Press and
   hold the knobs and buttons as on the radio (hold VOL for audio diagnostics,
   hold CHECK for five seconds for the settings menu).

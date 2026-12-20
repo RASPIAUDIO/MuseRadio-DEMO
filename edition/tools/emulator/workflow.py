@@ -36,6 +36,7 @@ def simulate(args):
     env=dict(os.environ,MUSE_B_IMAGE=str(image),MUSE_PANEL_OUT=str(out),MUSE_EMU_PYTHON=sys.executable)
     if not args.smoke:
         cmd=[sys.executable,str(HERE/"emu_panel.py"),"--lab",str(lab)]
+        if args.settings:cmd.append("--settings")
         if args.lms:cmd.extend(["--lms",args.lms])
         return subprocess.call(cmd,env=env)
     cmd=["unshare","-Urn",sys.executable,"-u",str(HERE/"emu_live.py"),

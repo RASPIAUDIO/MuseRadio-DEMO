@@ -124,6 +124,8 @@ class Panel:
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      text=True, bufsize=1)
         self.state = "Booting the firmware in esp-emu..."
+        self.menu = False
+        self.hold = ""
         threading.Thread(target=self.reader, daemon=True).start()
 
         self.root = tk.Tk()
@@ -143,6 +145,11 @@ class Panel:
         c.create_rectangle(12, 12, cw - 12, ch - 12, fill=FACE, outline="#444a55", width=2)
         c.create_rectangle(36, 36, 44 + sw, 44 + sh, fill="#000", outline="#000")
         self.image_item = c.create_image(40, 40, anchor="nw")
+        self.settings = tk.Button(self.root, text="Settings  ·  F2", command=self.open_settings,
+                                  font=("Sans", 11, "bold"), bg="#2465ca", fg="white",
+                                  activebackground=ACCENT, activeforeground="white",
+                                  disabledforeground="white", takefocus=False, cursor="hand2")
+        self.settings.place(x=40, y=44 + sh + int(13 * scale), width=sw, height=28 + 5 * scale)
         self.knobs = []
         # Volume upper right, stations lower right of the display.
         Knob(self, X(250), Y(88), 36 * u * 0.8, "VOLUME", VOLUME, 48, wheel_up=1)
@@ -188,6 +195,9 @@ class Panel:
                    "1": "b1", "2": "b2", "3": "b3", "c": "check"}
 
         def key(e, down):
+            if e.keysym == "F2" and down:
+                self.open_settings()
+                return
             if e.keysym in keys and down:
                 knob, d = keys[e.keysym]
                 self.knobs[0 if knob == "volume" else 1].step(d)
@@ -205,6 +215,14 @@ class Panel:
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         self.shown = 0
         self.root.after(100, self.refresh)
+        if getattr(args, "settings", False):
+            self.root.after(200, self.open_settings)
+
+    def open_settings(self):
+        if self.menu or self.hold or self.proc.poll() is not None:
+            return
+        self.hold = "starting"
+        self.send("settings")
 
     def button(self, rect, key, down):
         self.canvas.itemconfig(rect, fill="#4a4f5a" if down else KNOB)
@@ -219,9 +237,13 @@ class Panel:
 
     def reader(self):
         for line in self.proc.stdout:
-            if line.startswith("S "):
+            if line.startswith("HOLD "):
+                result = line.split()[1]
+                self.hold = "" if result in ("done", "failed") else result
+            elif line.startswith("S "):
                 try:
                     s = json.loads(line[2:])
+                    self.menu = bool((s.get("display") or {}).get("menu"))
                     lms = s["lms"]
                     self.state = (f"{s['source']}  |  volume {s['volume']}  |  LMS "
                                   f"{'connected' if lms['connected'] else 'offline'}"
@@ -236,6 +258,13 @@ class Panel:
 
     def refresh(self):
         self.canvas.itemconfig(self.status, text=self.state)
+        if self.menu:
+            label = "1 Exit    2 Select    3 Back"
+        elif self.hold:
+            label = "Opening Settings…" if self.hold == "starting" else f"Holding CHECK… {self.hold}"
+        else:
+            label = "Settings  ·  F2"
+        self.settings.configure(text=label, state="disabled" if self.menu or self.hold else "normal")
         png = self.out / "screen.png"
         try:
             mtime = png.stat().st_mtime_ns
@@ -264,6 +293,7 @@ def main():
     p.add_argument("--lms", help="real LMS as HOST:9000; default: RaspiAudio's test library")
     p.add_argument("--lab", type=Path, default=Path.home() / "muse-lab")
     p.add_argument("--scale", type=int, default=2)
+    p.add_argument("--settings", action="store_true", help="Open Settings after boot")
     a = p.parse_args()
     if not os.environ.get("MUSE_B_IMAGE") and not (a.lab / "sta-littlefs.bin").exists():
         sys.exit(f"No lab in {a.lab}: follow AGENTS.md, 'Run the firmware without a radio'")

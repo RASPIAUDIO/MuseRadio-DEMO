@@ -242,10 +242,12 @@ def main():
     sim.add_argument("--web",type=Path,required=True,help="SerialConfig/firmware/s3 folder")
     sim.add_argument("--output",type=Path,required=True,help="New output directory")
     sim.add_argument("--smoke",action="store_true",help="Exercise GPIO and capture LCD frames without a window")
+    sim.add_argument("--settings", action="store_true", help="Open Settings after the panel boots")
     sim.add_argument("--lms",help="Optional real server HOST:9000 for interactive use")
     args = parser.parse_args()
     if args.command=="simulate":
         if args.lms and args.smoke: parser.error("Use virtual LMS during automated tests")
+        if args.settings and args.smoke: parser.error("--settings requires the interactive panel")
         from tools.emulator.workflow import simulate
         return simulate(args)
     boards = configurations()
