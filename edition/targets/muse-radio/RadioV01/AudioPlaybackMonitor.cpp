@@ -28,7 +28,7 @@ uint32_t captureStartedAt = 0;
 uint32_t captureRate = 0;
 size_t captureCount = AUDIO_SPECTRUM_SAMPLES;
 bool captureReady = false;
-int16_t capturedPcm[AUDIO_SPECTRUM_SAMPLES];
+int16_t capturedPcm[AUDIO_SPECTRUM_SAMPLES][2];
 }
 
 void museAudioWriteObserved(uint8_t source, const char* codec, uint32_t inputRate,
@@ -66,7 +66,8 @@ void museAudioWriteObserved(uint8_t source, const char* codec, uint32_t inputRat
     for (size_t frame = 0; frame < frames && captureCount < AUDIO_SPECTRUM_SAMPLES; ++frame) {
       const int32_t left = pcm[2 * frame] >> 16;
       const int32_t right = pcm[2 * frame + 1] >> 16;
-      capturedPcm[captureCount++] = static_cast<int16_t>((left + right) / 2);
+      capturedPcm[captureCount][0]=left;
+      capturedPcm[captureCount++][1]=right;
       captureReady = captureCount == AUDIO_SPECTRUM_SAMPLES;
     }
   }
@@ -100,7 +101,7 @@ uint32_t audioPlaybackReadSpectrum(AudioMode mode, float* fftInput) {
   portENTER_CRITICAL(&monitorMux);
   const uint32_t rate = captureReady && mode == captureSource ? captureRate : 0;
   if (rate) {
-    for (size_t i = 0; i < AUDIO_SPECTRUM_SAMPLES; ++i) samples[i] = capturedPcm[i];
+    for (size_t i = 0; i < AUDIO_SPECTRUM_SAMPLES; ++i) samples[i] = (int32_t(capturedPcm[i][0])+capturedPcm[i][1])/2;
     captureReady = false;
   }
   portEXIT_CRITICAL(&monitorMux);
@@ -111,4 +112,30 @@ uint32_t audioPlaybackReadSpectrum(AudioMode mode, float* fftInput) {
     }
   }
   return rate;
+}
+
+#include <cmath>
+bool audioPlaybackReadVu(AudioMode mode, float (&values)[2]) {
+  int16_t block[AUDIO_SPECTRUM_SAMPLES][2];
+  portENTER_CRITICAL(&monitorMux);
+  const bool ready=captureReady && mode==captureSource;
+  if (ready) {
+    for(size_t i=0;i<AUDIO_SPECTRUM_SAMPLES;i++) {
+      block[i][0]=capturedPcm[i][0];
+      block[i][1]=capturedPcm[i][1];
+    }
+    captureReady=false;
+  }
+  portEXIT_CRITICAL(&monitorMux);
+  if (!ready) return false;
+  for (int c=0;c<2;c++) {
+    float power=0;
+    for (auto& sample:block) {
+      const float normalized=sample[c]/32768.f;
+      power+=normalized*normalized;
+    }
+    const float db=10*log10f(power/AUDIO_SPECTRUM_SAMPLES+1e-10f);
+    values[c]=fminf(1.f,fmaxf(0.f,(db+42.f)/39.f));
+  }
+  return true;
 }

@@ -53,6 +53,9 @@ struct SettingsValues {
   int eq=0, loud=0, gain[10]={};
   int word=0, sensitivity=0, follow=0, action=0;
   bool armed=false, paired=false, ha=false;
+  // Volume is zero-based in the settings API (0..99 -> 1..100 on the codec).
+  int alarmOn=0, hour=7, minute=0, days=0, preset=0, target=33, ramp=2, snooze=1;
+  int meters=0, fade=1;
   int sleepTimer = 0;         // not stored: off at every start
 };
 

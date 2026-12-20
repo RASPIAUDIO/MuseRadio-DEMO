@@ -2,6 +2,8 @@
 
 **B35 is available over USB** · [Release notes and tests](edition/recovery/B35.md) · [Try the menus on your computer](edition/tools/emulator/README.md)
 
+**Local development build** · [B36 alarm clock, preset shortcuts, station search, meters and transitions](edition/recovery/B36.md)
+
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="460" alt="Install Radio Squeezelite Edition in your browser"></a>
   <br>

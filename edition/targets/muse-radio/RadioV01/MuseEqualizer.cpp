@@ -1,6 +1,7 @@
 #if ENABLE_MUSE_NETWORK_AUDIO || defined(MUSE_EQ_HOST_TEST)
 
 #include "MuseEqualizer.h"
+#include "MuseTransition.h"
 
 #include <algorithm>
 #include <cmath>
@@ -168,6 +169,23 @@ void museAudioProcessOutput(uint8_t source, uint32_t rate, int32_t* pcm, size_t 
   // Keep the program EQ running under announcements, including its headroom.
   equalizeProgram(source, rate, pcm, frames);
 #if ENABLE_MUSE_LMS
+  static MuseMix::Envelope envelope;
+  const uint32_t now=millis();
+  MuseMix::lastProgram=now;
+  MuseMix::lastSource=source;
+  if (MuseMix::tone.load()) {
+    MuseMix::bell(rate,pcm,frames);
+    return;
+  }
+  if (!source) {
+    for(size_t j=0;j<frames*2;j+=8) {
+      if(pcm[j]>65536 || pcm[j]<-65536 || pcm[j+1]>65536 || pcm[j+1]<-65536) {
+        MuseMix::lastRadioSignal=now;
+        break;
+      }
+    }
+  }
+  envelope.process(source,rate,pcm,frames,MuseMix::enabled.load(),MuseMix::leaving.load()==source);
   MuseHA::render(rate, pcm, frames);
 #endif
 }

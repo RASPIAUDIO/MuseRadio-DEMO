@@ -6,6 +6,7 @@ struct cJSON;
 void museUiStatus(cJSON*);
 bool museUiApply(const int*,int);
 bool museUiBusy();
+bool museAlarmAction(bool nap);
 #endif
 
 void museSystemWebBegin();

@@ -428,15 +428,24 @@ void museSystemWebRegister() {
     web.on("/api/display", HTTP_POST, []{
       if(!allow(true)) return;
       if(museUiBusy()) { web.send(409,"text/plain","Exit the radio menu first."); return; }
-      int indexes[9];
-      for(int j=0;j<9;j++) {
+      if (web.hasArg("alarm")) {
+        const auto cmd=web.arg("alarm");
+        if ((cmd!="stop" && cmd!="snooze") || !museAlarmAction(cmd=="snooze")) {
+          web.send(409,"text/plain","No matching active alarm."); return;
+        }
+        saved(true); return;
+      }
+      int indexes[19];
+      int count=9;
+      for(int j=9;j<19;j++) if(web.hasArg(String("s")+j)) count=19;
+      for(int j=0;j<count;j++) {
         const auto v=web.arg(String("s")+j);
         if (!v.length() || v.length()>2 || strspn(v.c_str(),"0123456789")!=v.length()) {
           web.send(400,"text/plain","Missing or invalid choice."); return;
         }
         indexes[j]=v.toInt();
       }
-      if (!museUiApply(indexes,9)) { web.send(400,"text/plain","Invalid setting or storage failure."); return; }
+      if (!museUiApply(indexes,count)) { web.send(400,"text/plain","Invalid setting or storage failure."); return; }
       saved(true);
     });
     web.on("/api/wake", HTTP_POST, saveWake);

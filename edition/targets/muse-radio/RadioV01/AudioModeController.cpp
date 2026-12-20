@@ -197,3 +197,19 @@ const char* audioModeName(AudioMode mode)
     default: return "unknown";
   }
 }
+
+#ifdef ARDUINO
+#include "MuseTransition.h"
+#endif
+void museLeaveSource(AudioMode expected) {
+#ifdef ARDUINO
+  if (!MuseMix::enabled || MuseMix::tone || audioModeCurrent()!=expected ||
+      MuseMix::lastSource!=int(expected) || millis()-MuseMix::lastProgram.load()>80) return;
+  int idle=-1;
+  if (!MuseMix::leaving.compare_exchange_strong(idle,int(expected))) return;
+  delay(52);
+  MuseMix::leaving=-1;
+#else
+  (void)expected;
+#endif
+}

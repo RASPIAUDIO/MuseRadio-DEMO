@@ -52,7 +52,7 @@ def exercise(panel):
         assert ui.get_selection() == 1-i%2
     print(f"80 wheel events, mean {statistics.mean(times):.2f} ms, max {max(times):.2f} ms")
     for j,title in enumerate(["Connections","Settings > Screen","Settings > Sources",None,
-                              "Audio","Voice","Settings > System","About"]):
+                              "Audio","Voice","Settings > System","About","Alarm clock"]):
         if j:
             turn()
         select()
@@ -65,6 +65,12 @@ def exercise(panel):
             select()
             turn()
             select()
+        if j==1:
+            for _ in range(6): turn()
+            select()
+            turn()
+            select()
+            assert ui.render_vu(panel.meters,100)
         press(571,855)
         assert ui.get_title() == b"Settings"
     press(360,683)

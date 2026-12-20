@@ -1,3 +1,4 @@
+#include "MuseTransition.h"
 #include "UsbAudioService.h"
 #include "AudioModeController.h"
 #if ENABLE_MUSE_NETWORK_AUDIO
@@ -747,6 +748,16 @@ void monitorTask(void*)
       lastUnderruns = underruns;
     }
 #if ENABLE_MUSE_LMS
+    if (MuseMix::tone.load() && s_audio && millis()-MuseMix::lastProgram.load()>55) {
+      static int32_t bellPcm[512];
+      const auto rate=s_audio->museClock();
+      if (rate && MuseMix::tone.load()) {
+        MuseMix::bell(rate,bellPcm,256);
+        s_audio->museIdleWrite(bellPcm,rate);
+      }
+      vTaskDelay(1);
+      continue;
+    }
     if (MuseHA::needsClock() && s_audio) {
       // No ongoing program audio. Use the existing clock and DMA, never retune it.
       static int32_t idle[512];

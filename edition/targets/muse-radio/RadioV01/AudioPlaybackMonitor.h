@@ -29,3 +29,5 @@ uint32_t audioPlaybackReadSpectrum(AudioMode mode, float* fftInput);
 void museAudioWriteObserved(uint8_t source, const char* codec, uint32_t inputRate,
                             uint32_t outputRate, const int32_t* pcm, size_t frames,
                             bool incomplete);
+
+bool audioPlaybackReadVu(AudioMode mode, float (&values)[2]);

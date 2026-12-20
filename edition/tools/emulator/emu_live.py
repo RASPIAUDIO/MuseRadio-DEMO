@@ -237,10 +237,26 @@ class Panel(Device):
             # Use guest time. Host timing varies by an order of magnitude across lab machines.
             if not self.cursor:
                 self.cursor=1
-                self.sequence=iter([(10000,"usb 1"),(12000,"playback"),(12500,"adc 728"),
+                sequence=[(10000,"usb 1"),(12000,"playback"),(12500,"adc 728"),
                                     (18000,"adc 3200"),(19100,"settings"),(19500,"adc 1830"),
                                     (19700,"adc 3200"),(20600,"connections"),(21000,"adc 728"),
-                                    (21200,"adc 3200"),(22300,"returned"),(22600,"quit")])
+                                    (21200,"adc 3200"),(22300,"returned")]
+                if os.environ.get("MUSE_SMOKE_36")=="1":
+                    # Overwrite slot 2 in the disposable Lab FM filesystem only.
+                    sequence.extend([(22600,"adc 1830"),(25000,"adc 3200"),(26200,"favorite"),
+                                     (27000,"adc 728"),(32600,"adc 3200")])
+                    sequence.extend((33600+230*i,"turn 7 6") for i in range(8))
+                    sequence.extend([(36100,"adc 1830"),(36300,"adc 3200"),(37500,"alarm"),
+                                     (37900,"adc 383"),(38100,"adc 3200")])
+                    sequence.extend((38900+225*i,"turn 6 7") for i in range(7))
+                    sequence.extend([(41100,"adc 1830"),(41300,"adc 3200")])
+                    sequence.extend((42200+220*i,"turn 7 6") for i in range(6))
+                    sequence.extend([(44400,"adc 1830"),(44650,"adc 3200"),(45300,"turn 7 6"),
+                                     (46100,"adc 1830"),(46300,"adc 3200"),(48200,"meters"),
+                                     (48600,"adc 728"),(48800,"adc 3200"),(50600,"vu"),(51000,"quit")])
+                else:
+                    sequence.append((22600,"quit"))
+                self.sequence=iter(sequence)
                 self.next=next(self.sequence)
             if now>=self.next[0]*MS:
                 action=self.next[1]

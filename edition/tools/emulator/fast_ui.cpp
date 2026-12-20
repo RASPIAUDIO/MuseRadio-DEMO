@@ -5,6 +5,27 @@
 #include "LmsBrowser.h"
 #include <TFT_eSPI.h>
 #include <cstring>
+#define MC_DATUM 4
+#include <algorithm>
+#include "MuseVu.h"
+
+// Adapt the same meter drawing routine to the native panel's RGB565 canvas.
+struct HostMeter {
+  TFT_eSPI panel;
+  void fillRect(int x,int y,int w,int h,int color) {
+    assert(x>=0 && y>=0 && x+w<=136 && y+h<=52);
+    panel.fillRect(x,y+24,w,h,color);
+  }
+  void fillSprite(int color) { fillRect(0,0,136,52,color); }
+  void setTextDatum(int) { panel.setTextDatum(TC_DATUM); }
+  void setTextColor(int ink,int bg) { panel.setTextColor(ink,bg); }
+  void drawString(const char* text,int x,int y,int) { panel.drawString(text,x,y+16,2); }
+  void drawLine(int x,int y,int xx,int yy,int ink) {
+    int count=std::max(std::abs(xx-x),std::abs(yy-y));
+    if(!count) { fillRect(x,y,1,1,ink); return; }
+    for(int i=0;i<=count;i++) fillRect(x+(xx-x)*i/count,y+(yy-y)*i/count,1,1,ink);
+  }
+};
 
 namespace {
 SettingsMenu settings;
@@ -60,7 +81,7 @@ void settingsKey(ListKey key) {
 
 extern "C" void open_settings() {
   settings.open(saved);
-  settings.setAboutLine(0,"Firmware","B35");
+  settings.setAboutLine(0,"Firmware","B36");
   settings.setAboutLine(1,"Mode","PC preview");
   settings.setAboutLine(2,"Network","Offline");
   page = Settings;
@@ -138,4 +159,18 @@ extern "C" void render(unsigned char* rgb) {
       *rgb++ = (c&31)*255/31;
     }
   }
+}
+
+extern "C" int render_vu(unsigned char* rgb, int ms) {
+  if(!saved.meters) return 0;
+  static HostMeter meter;
+  const float pos[]={0.55f+0.29f*sinf(ms/172.f),0.50f+0.31f*sinf(ms/116.f)};
+  drawTwinVu(meter,pos);
+  for(int y=24;y<76;y++) for(int x=0;x<136;x++) {
+    const auto c=meter.panel.screen[y][x];
+    *rgb++=(c>>11)*255/31;
+    *rgb++=((c>>5)&63)*255/63;
+    *rgb++=(c&31)*255/31;
+  }
+  return 1;
 }

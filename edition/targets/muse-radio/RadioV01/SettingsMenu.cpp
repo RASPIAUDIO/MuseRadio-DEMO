@@ -7,12 +7,13 @@ namespace {
 enum Item : int {
   I_PORTAL, I_STARTUP, I_RADIO_AFTER_LMS, I_SCREEN, I_SOURCES, I_SYSTEM, I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB,
   I_CLOCK, I_TIME_ZONE, I_SLEEP, I_ABOUT, I_RESTART, I_FORGET_WIFI, I_AUDIO, I_VOICE, I_CONNECTIONS, I_DIAG, I_CHECK, I_HA, I_SPIN, I_MIC,
-  I_WORD, I_LEVEL, I_FOLLOW, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_COUNT
+  I_WORD, I_LEVEL, I_FOLLOW, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_COUNT
 };
 // The lists: the main menu (what is used often) and its submenus.
-constexpr Item kMainItems[] = {I_CONNECTIONS, I_SCREEN, I_SOURCES, I_SLEEP, I_AUDIO, I_VOICE, I_SYSTEM, I_ABOUT};
-constexpr Item kScreenItems[] = {I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB, I_CLOCK, I_TIME_ZONE};
-constexpr Item kSourcesItems[] = {I_STARTUP, I_RADIO_AFTER_LMS};
+constexpr Item kMainItems[] = {I_CONNECTIONS, I_SCREEN, I_SOURCES, I_SLEEP, I_AUDIO, I_VOICE, I_SYSTEM, I_ABOUT, I_ALARM};
+constexpr Item kAlarm[] = {I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE};
+constexpr Item kScreenItems[] = {I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB, I_CLOCK, I_TIME_ZONE, I_METERS};
+constexpr Item kSourcesItems[] = {I_STARTUP, I_RADIO_AFTER_LMS, I_FADE};
 constexpr Item kSystemItems[] = {I_CHECK, I_RESTART, I_FORGET_WIFI};
 constexpr Item kConnections[] = {I_PORTAL, I_HA, I_SPIN};
 constexpr Item kAudio[] = {I_DIAG, I_EQ, I_LOUD, I_B0, Item(I_B0+1), Item(I_B0+2), Item(I_B0+3), Item(I_B0+4),
@@ -29,6 +30,7 @@ constexpr Page kPages[] = {
   PAGE("Connections", kConnections, I_CONNECTIONS),
   PAGE("Audio", kAudio, I_AUDIO),
   PAGE("Voice", kVoice, I_VOICE),
+  PAGE("Alarm clock", kAlarm, I_ALARM),
   PAGE("Settings > System", kSystemItems, I_SYSTEM),
 };
 #undef PAGE
@@ -119,6 +121,16 @@ void SettingsMenu::change(int step)
     return;
   }
   switch (item(selected_)) {
+    case I_ALARMON: values_.alarmOn=!values_.alarmOn; break;
+    case I_HOUR: values_.hour=(values_.hour+step+24)%24; break;
+    case I_MINUTE: values_.minute=(values_.minute+step+60)%60; break;
+    case I_DAYS: values_.days=clampIndex(values_.days+step,3); break;
+    case I_PRESET: values_.preset=clampIndex(values_.preset+step,100); break;
+    case I_TARGET: values_.target=clampIndex(values_.target+step,100); break;
+    case I_RAMP: values_.ramp=clampIndex(values_.ramp+step,5); break;
+    case I_SNOOZE: values_.snooze=clampIndex(values_.snooze+step,4); break;
+    case I_METERS: values_.meters=!values_.meters; break;
+    case I_FADE: values_.fade=!values_.fade; break;
     case I_EQ: values_.eq=!values_.eq; break;
     case I_LOUD: values_.loud=!values_.loud; break;
     case I_WORD:
@@ -249,12 +261,25 @@ void SettingsMenu::snapshot(ListView& out) const
   for (int i = top; i < count() && out.rows < kListRows; i++) {
     ListRow& row = out.row[out.rows++];
     const char* name = "";
+    static const char* const ramps[]={"Off","10 s","30 s","60 s","120 s"};
+    static const char* const minutes[]={"5 min","9 min","10 min","15 min"};
     const int band=item(i)-I_B0;
     if (band>=0 && band<10) {
       static constexpr const char* names[]={"31 Hz","62 Hz","125 Hz","250 Hz","500 Hz","1 kHz","2 kHz","4 kHz","8 kHz","16 kHz"};
       name=names[band];
       snprintf(row.value,sizeof row.value,"%+d dB",values_.gain[band]);
     } else switch (item(i)) {
+      case I_ALARMON: name="Alarm"; setValue(row,values_.alarmOn?"On":"Off"); break;
+      case I_HOUR: name="Hour"; snprintf(row.value,sizeof row.value,"%02d",values_.hour); break;
+      case I_MINUTE: name="Minute"; snprintf(row.value,sizeof row.value,"%02d",values_.minute); break;
+      case I_DAYS: name="Repeat"; setValue(row,values_.days==0?"Daily":values_.days==1?"Mon-Fri":"Sat-Sun"); break;
+      case I_PRESET: name="Sound"; if (!values_.preset) setValue(row,"Chime"); else snprintf(row.value,sizeof row.value,"Preset %d",values_.preset); break;
+      case I_TARGET: name="Volume"; snprintf(row.value,sizeof row.value,"%d",values_.target+1); break;
+      case I_RAMP: name="Fade in"; setValue(row,ramps[values_.ramp]); break;
+      case I_SNOOZE: name="Snooze"; setValue(row,minutes[values_.snooze]); break;
+      case I_METERS: name="Meters"; setValue(row,values_.meters?"Analog VU":"Spectrum"); break;
+      case I_FADE: name="Source fade"; setValue(row,values_.fade?"On":"Off"); break;
+      case I_ALARM: name="Alarm clock"; row.folder=true; break;
       case I_CHECK: name="Check for updates"; break;
       case I_DIAG: name="Diagnostics"; break;
       case I_CONNECTIONS: name="Connections"; row.folder=true; break;

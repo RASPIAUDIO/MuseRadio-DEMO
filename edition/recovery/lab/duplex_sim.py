@@ -1,5 +1,5 @@
 """Sendspin duplex on an emulated S3. Run under unshare -Urn, in an empty directory.
-Usage: duplex_sim.py LAB WEB BUILD SEED [usb|mic|mic-usb|assist|assist-usb|combo|pair-usb|wake-pause] with aiosendspin and esp-emu installed.
+Usage: duplex_sim.py LAB WEB BUILD SEED [usb|mic|mic-usb|assist|assist-usb|combo|pair-usb|wake-pause|settings|alarm] with aiosendspin and esp-emu installed.
 Uses only synthetic audio and throwaway pairing. No physical radio is accessed.
 """
 import os, threading, asyncio, http.client, json, math, struct, subprocess, sys, time
@@ -109,7 +109,7 @@ if sys.argv[1]=='--pc':
 
 lab, web, build, seed=map(Path,sys.argv[1:5])
 kind=sys.argv[5]
-assert kind in ('usb','mic','mic-usb','assist','assist-usb','combo','pair-usb','wake-pause','settings')
+assert kind in ('usb','mic','mic-usb','assist','assist-usb','combo','pair-usb','wake-pause','settings','alarm')
 voice=kind in ('assist','assist-usb')
 if voice or kind=='combo':import assist_sim
 usb=kind in ('usb','combo')
@@ -122,7 +122,7 @@ import wire
 def make_image():
     image=bytearray(FF*SIZE)
     player=(build/'firmware.bin').read_bytes()
-    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in range(28,36)) and b'Live sources' in player
+    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in range(28,37)) and b'Live sources' in player
     assert player[12:14]==b'\x09\0' and sha256(player[:-32]).digest()==player[-32:]
     assert sha256((build/'partitions.bin').read_bytes()).hexdigest()=='72939a5b7e10eaffda4d6696090afdd161999256f465556107cdbc30e400d1ff'
     assert b'Lab FM' in seed.read_bytes() and seed.stat().st_size==917504
@@ -133,7 +133,7 @@ def make_image():
     Path('emu.bin').write_bytes(image)
 
 def api(path='/api/system',body=None):
-    c=http.client.HTTPConnection('10.89.0.2',80,timeout=8)
+    c=http.client.HTTPConnection('10.89.0.2',80,timeout=25 if kind=="alarm" else 8)
     try:
         c.request('POST' if body is not None else 'GET',path,body,
                   {'X-Muse-Settings':'1','Content-Type':'application/x-www-form-urlencoded'})
@@ -328,10 +328,36 @@ async def run():
         await server.close()
 
 if __name__=='__main__':
+    if kind=='alarm':
+        import socket,datetime
+        if (os.stat('/proc/self/ns/net').st_ino==int(os.environ['BEFORE_NET'])
+                or {name for _,name in socket.if_nameindex()}!={'lo'}):
+            raise RuntimeError('The alarm fixture needs an isolated network namespace')
     make_image()
     for step in ['link set lo up','tuntap add dev muse-lab mode tap','addr add 10.89.0.1/24 dev muse-lab','link set muse-lab up']:
         subprocess.run(['ip',*step.split()],check=True)
     with ExitStack() as stack:
+        if kind=='alarm':
+            # DNS + SNTP are confined to the synthetic lab network.
+            subprocess.run(['ip','route','add','local','default','dev','lo'],check=True)
+            def listen(port):
+                server=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+                server.setsockopt(socket.SOL_IP,8,1)  # Linux IP_PKTINFO
+                server.bind(('0.0.0.0',port))
+                while True:
+                    data,anc,_,peer=server.recvmsg(1024,128)
+                    addr=anc[0][2][-4:]
+                    if port==53:
+                        q=data[12:data.index(b'\0',12)+5]
+                        ans=b'\xc0\x0c\x00\x01\x00\x01'+struct.pack('!IH',60,4)+socket.inet_aton('10.89.0.1')
+                        response=data[:2]+bytes.fromhex('8180')+struct.pack('!HHHH',1,1,0,0)+q+ans
+                        server.sendmsg([response],[(socket.SOL_IP,8,bytes(4)+addr+bytes(4))],0,peer)
+                    else:
+                        t=datetime.datetime(2026,12,20,5,59,39,tzinfo=datetime.timezone.utc)
+                        ntp=struct.pack('!II',int(t.timestamp()+2208988800),0)
+                        response=bytes([0x24,1,6,0xec])+bytes(8)+b'LOCL'+ntp+data[40:48]+ntp+ntp
+                        server.sendto(response,peer)
+            for port in [53,123]:threading.Thread(target=listen,args=(port,),daemon=True).start()
         child([emu,'--chip','esp32s3','--firmware','emu.bin','--psram-size','8M','--i2c-dev','0:0x10','--net','tap,ifname=muse-lab,net=10.89.0.0/24','--wifi-auth','wpa2-psk','--wifi-fw-ap-password','museradio','--cosim-tcp','127.0.0.1:5604','--control-tcp','127.0.0.1:5609','--batch-size','30000','--timeout','260s'],'board.log')
         button=stack.enter_context(wire.connect(5604))
         claims=[wire.ld(5,wire.field(1,wire.varint(1)))]
@@ -347,11 +373,37 @@ if __name__=='__main__':
         if (voice or kind=='wake-pause') and os.getenv('MUSE_TEST_WAKE'):
             codec=[Path(__file__).with_name('wake_codec.py'),tools]
         child([sys.executable,*codec,'5604','i2s','--dout','17','--din','4','--wav','played.wav','--wav-by-rate'],'sound.log')
+        if kind=='alarm':
+            async def test_alarm():
+                await waitfor(lambda:clock()>11000,100)
+                d=api()['display']
+                print(d,flush=True)
+                for i in range(10):
+                    if 'Waiting' not in d['time']: break
+                    await asyncio.sleep(.8)
+                    d=api()['display']
+                assert 'Waiting' not in d['time']
+                new=d['choices'][:9]+[1,7,0,0,99,19,1,0,1,1]
+                api('/api/display','&'.join(f's{j}={v}' for j,v in enumerate(new)))
+                for _ in range(60):
+                    await asyncio.sleep(2)
+                    d=api()['display']
+                    print(d['time'],d['alarm'],d['gain'],d['chimeFrames'],flush=True)
+                    if d['alarm']=='Chime' and d['chimeFrames']>100000:
+                        await press(1455,220)
+                        assert api()['display']['alarm']=='Snoozed'
+                        await press(383,220)
+                        assert api()['display']['alarm']=='Idle'
+                        print('PASS synthetic NTP and ADC alarm controls')
+                        return
+                raise AssertionError('Alarm did not start')
+            asyncio.run(test_alarm())
+            sys.exit()
         if kind=='settings':
             async def check_menu():
                 await waitfor(lambda:clock()>11000,75)
                 status=await asyncio.to_thread(api)
-                assert status['firmware']=='2.0-squeezelite-b35'
+                assert status['firmware'] in ('2.0-squeezelite-b35','2.0-squeezelite-b36')
                 old=status['display']['choices']
                 def form(values):
                     return '&'.join(f's{j}={v}' for j,v in enumerate(values))
@@ -369,7 +421,17 @@ if __name__=='__main__':
                 new=[1,2,3,2,1,1,0,2,1]
                 await asyncio.to_thread(api,'/api/display',form(new))
                 d=(await asyncio.to_thread(api))['display']
-                assert d['choices']==new and 850<d['remaining']<=900,d
+                assert d['choices']==new+old[9:] and 850<d['remaining']<=900,d
+                if status['firmware'].endswith('b36'):
+                    assert len(old)==19
+                    settings=new+[1,23,59,1,3,18,4,0,1,1]
+                    await reject(settings[:10]+[24]+settings[11:],400)
+                    await asyncio.to_thread(api,'/api/display',form(settings))
+                    current=(await asyncio.to_thread(api))['display']
+                    assert current['choices']==settings and current['alarm']=='Idle',current
+                    await asyncio.to_thread(api,'/api/display',form(new))
+                    assert (await asyncio.to_thread(api))['display']['choices']==settings
+                    print('PASS alarm, VU, fade, old web client and invalid hour')
                 await asyncio.to_thread(api,'/api/display',form(old))
                 assert (await asyncio.to_thread(api))['display']['choices']==old
                 print('PASS 5 s CHECK, menu, exit, write lock, bounds, clock, theme, source, sleep, restore')

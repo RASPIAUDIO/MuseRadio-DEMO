@@ -1,5 +1,7 @@
 #include "PlaybackDisplay.h"
 #include "UiTheme.h"
+#include "MuseTransition.h"
+#include "MuseVu.h"
 
 #include <Audio.h>
 #include <algorithm>
@@ -147,6 +149,30 @@ bool drawControls(TFT_eSPI& screen, const PlaybackDisplayData& data, bool redraw
 }
 
 void drawSpectrum(TFT_eSPI& screen, const PlaybackDisplayData& data, bool redraw) {
+  static bool vuShown=false;
+  if (MuseMix::analog) {
+    static TFT_eSprite panel(&screen);
+    static float position[2]{};
+    if (panel.created() || panel.createSprite(PlaybackLayout::column,PlaybackLayout::spectrumH)) {
+      float levels[2]{};
+      const bool ready=audioPlaybackReadVu(data.mode,levels);
+      if (ready || !data.output.receivingPcm || !vuShown || redraw) {
+        for(int i=0;i<2;i++) {
+          if (redraw || !vuShown || !data.output.receivingPcm) position[i]=0;
+          position[i]+=(levels[i]-position[i])*(levels[i]>position[i]?0.72f:0.33f);
+        }
+        drawTwinVu(panel,position);
+        panel.pushSprite(X,SPECTRUM_Y);
+      }
+      vuShown=true;
+      return;
+    }
+  }
+  if(vuShown) {
+    screen.fillRect(X,SPECTRUM_Y,PlaybackLayout::column,PlaybackLayout::spectrumH,TFT_BLACK);
+    redraw=true;
+    vuShown=false;
+  }
   static uint8_t heights[BAND_COUNT] = {};
   static AudioMode lastMode = AudioMode::Radio;
   static auto* work = static_cast<SpectrumWork*>(nullptr);

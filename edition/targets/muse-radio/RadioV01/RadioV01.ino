@@ -48,6 +48,8 @@
 #include "AudioModeController.h"
 #include "PlaybackDisplay.h"
 #include "SettingsMenu.h"
+#include "MuseAlarm.h"
+#include "MuseTransition.h"
 #include "UiTheme.h"
 #if ENABLE_MUSE_NETWORK_AUDIO
 #include "MuseEqualizer.h"
@@ -370,6 +372,7 @@ static void recoverStoredFiles()
   recoverAtomicFile(RADIO_CATALOG_PATH);
   recoverAtomicFile(USB_DISPLAY_PROFILE_PATH);
   recoverAtomicFile("/station");
+  recoverAtomicFile("/alarm36");
   recoverAtomicFile("/volume");
   recoverAtomicFile(volumePath);
   recoverAtomicPair(RADIO_NAME_PATH, RADIO_LINK_PATH);
@@ -530,8 +533,15 @@ static std::atomic<uint32_t> screenActivityMs{0};
 static std::atomic<int> screenState{SCREEN_ON};
 static std::atomic<bool> screenForceIdle{false};    // the sleep timer ran out
 static SettingsValues uiSettings;                    // loaded in setup()
+static MuseAlarm alarmClock;
+static std::atomic<int> alarmGain{-1}, storeFavorite{-1};
+static std::atomic<bool> alarmSounding{false};
+static std::atomic<MuseAlarm::Command> alarmRequest{MuseAlarm::None};
+static uint32_t favoriteUntil=0;
+static int favoriteSlot=-1;
 static SettingsValues storedSettings;                // what LittleFS holds
-// The settings kept in LittleFS, one file each. Defaults come from SettingsValues.
+// Legacy keys keep their own files. All fields with a null path form a
+// single, versioned record. An interrupted write cannot split hour and enable.
 struct StoredSetting { const char* path; int SettingsValues::*field; int max; };
 static const StoredSetting kStoredSettings[] = {
   {"/scroffb", &SettingsValues::screenOffBattery, kScreenTimeoutCount - 1},
@@ -542,7 +552,33 @@ static const StoredSetting kStoredSettings[] = {
   {"/radiolms", &SettingsValues::radioAfterLms, 1},
   {"/tz", &SettingsValues::timeZone, kTimeZoneCount - 1},
   {"/startup", &SettingsValues::startup, kStartupSourceCount - 1},
+  {nullptr, &SettingsValues::alarmOn, 1},
+  {nullptr, &SettingsValues::hour, 23},
+  {nullptr, &SettingsValues::minute, 59},
+  {nullptr, &SettingsValues::days, 2},
+  {nullptr, &SettingsValues::preset, 99},
+  {nullptr, &SettingsValues::target, 99},
+  {nullptr, &SettingsValues::ramp, 4},
+  {nullptr, &SettingsValues::snooze, 3},
+  {nullptr, &SettingsValues::meters, 1},
+  {nullptr, &SettingsValues::fade, 1},
 };
+static void loadAlarmRecord() {
+  File f=LittleFS.open("/alarm36",FILE_READ);
+  if (!f || f.size()>64) return;
+  const String raw=f.readString();
+  const char* cursor=raw.c_str();
+  SettingsValues next=uiSettings;
+  for (const auto& field:kStoredSettings) if (!field.path) {
+    if (*cursor<'0' || *cursor>'9') return;
+    char* end=nullptr;
+    const long n=strtol(cursor,&end,10);
+    if (*end!=',' || n<0 || n>field.max) return;
+    next.*field.field=int(n);
+    cursor=end+1;
+  }
+  if (!*cursor) uiSettings=next;
+}
 static std::atomic<bool> settingsMenuOpen{false};
 constexpr int kClockBacklightPercent = 6;
 
@@ -2650,13 +2686,14 @@ void refreshVolume(void)
 #if ENABLE_MUSE_NETWORK_AUDIO
   museEqualizerSetVolume(MuseVolume::loudnessPercent(vol));
 #endif
-  // audio.setVolume(vol, 0);
+  const int overrideGain=alarmGain.load();
+  const int outputVolume=overrideGain<0 ? vol : overrideGain;
   if (gpio_get_level(JACK_DETECT) == 1)
   {
-    if (vol == 0) gpio_set_level(PA, 0);
+    if (outputVolume == 0) gpio_set_level(PA, 0);
     else gpio_set_level(PA, 1);
   }
-  ES8388vol_Set(vol);
+  ES8388vol_Set(outputVolume);
 #if ENABLE_MUSE_LMS
   appliedVolume.store(vol);
 #endif
@@ -4145,15 +4182,20 @@ static void keyb(void* pdata)
     if (candidate != adcHeldButton && now - candidateSince >= 25) {
 #if ENABLE_MUSE_LMS
       if (haDeferred) {
-        if (candidate==-1 && !MuseHA::stationHold(adcHeldButton,now-adcPressedAtMs))
-          pushAdcButtonEvent(adcHeldButton);
+        if (candidate==-1) {
+          const auto held=now-adcPressedAtMs;
+          if (alarmSounding) pushAdcButtonEvent(adcHeldButton);
+          else if (held>=2000 && audioModeCurrent()==AudioMode::Radio)
+            storeFavorite=adcHeldButton;
+          else if (!MuseHA::stationHold(adcHeldButton,held)) pushAdcButtonEvent(adcHeldButton);
+        }
         haDeferred=false;
       }
 #endif
       if (adcHeldButton == sw3 && candidate == -1 && !adcLongPressSent &&
           !captivePortalApReady && !BSettings) {
 #if ENABLE_MUSE_LMS
-        if (settingsMenuOpen.load()) checkTapPending.store(true);
+        if (alarmSounding || settingsMenuOpen.load()) checkTapPending.store(true);
         else if (MuseDuplex::control.mode!=MuseDuplex::Mode::Off) {
           MuseDuplex::control.stop();
         } else if (now-adcPressedAtMs>=2000 && MuseDuplex::control.paired) {
@@ -4173,7 +4215,7 @@ static void keyb(void* pdata)
       adcLongPressSent = waking;
       if (!waking && adcButton >= sw0 && adcButton <= sw2) {
 #if ENABLE_MUSE_LMS
-        haDeferred=!settingsMenuOpen.load() && MuseHA::connected() && MuseDuplex::control.mode==MuseDuplex::Mode::Off &&
+        haDeferred=!settingsMenuOpen.load() && (MuseHA::connected() || audioModeCurrent()==AudioMode::Radio) && MuseDuplex::control.mode==MuseDuplex::Mode::Off &&
             !captivePortalApReady && !BSettings && !Bdonate && !lmsBrowserIsOpen() && !modSta;
         if (!haDeferred)
 #endif
@@ -4387,6 +4429,8 @@ static void enterSettingsFromButton()
 static void selectUsbOrRadio(bool radio)
 {
 #if ENABLE_USB_AUDIO
+  const auto leaving=audioModeCurrent();
+  if ((radio && leaving==AudioMode::UsbAudio) || (!radio && leaving==AudioMode::Radio)) museLeaveSource(leaving);
   if (!audioModeSelectRadioOverUsb(radio)) return;
   displayON();
   if (audioModeAllows(AudioMode::UsbAudio)) audio.stopSong();
@@ -4436,7 +4480,7 @@ static void selectSavedStation(int presetIndex)
   modSta = false;
   CLICK2B = false;
   toDisplay = 2;
-  if (!saveStoredInt("/station", station)) {
+  if (!alarmSounding && !saveStoredInt("/station", station)) {
     printf("Failed to persist direct preset %d\n", presetIndex + 1);
   }
   printf("ADC direct preset=%d name=%s\n", presetIndex + 1, Rname(presetIndex));
@@ -5498,8 +5542,11 @@ void setup() {
   ///////////////////////////////////////////////////////////////
 
   station = loadStoredInt("/station", 0, 0, RADIO_PRESET_MAX - 1);
-  for (const auto& s : kStoredSettings) uiSettings.*s.field = loadStoredInt(s.path, uiSettings.*s.field, 0, s.max);
+  for (const auto& s : kStoredSettings) if(s.path) uiSettings.*s.field = loadStoredInt(s.path, uiSettings.*s.field, 0, s.max);
+  loadAlarmRecord();
   storedSettings = uiSettings;
+  MuseMix::enabled=uiSettings.fade;
+  MuseMix::analog=uiSettings.meters;
   applyTimeZone();
   uiSetTheme(uiSettings.theme);
 #if ENABLE_MUSE_LMS
@@ -5588,11 +5635,23 @@ constexpr uint32_t kSettingsIdleCloseMs = 30000;
 static int saveUiSettings(bool check = false)
 {
   int differ = 0;
+  bool changedRecord=false;
   for (const auto& s : kStoredSettings) {
     const int value = uiSettings.*s.field;
     if (value == storedSettings.*s.field) continue;
     differ++;
-    if (!check && saveStoredInt(s.path, value)) storedSettings.*s.field = value;
+    if (!s.path) changedRecord=true;
+    else if (!check && saveStoredInt(s.path, value)) storedSettings.*s.field = value;
+  }
+  if (!check && changedRecord) {
+    String record;
+    if (!record.reserve(64)) return differ;
+    for (const auto& item:kStoredSettings) if (!item.path) {
+      record+=String(uiSettings.*item.field);
+      record+=',';
+    }
+    if (writeTextAtomically("/alarm36",record))
+      for (const auto& item:kStoredSettings) if (!item.path) storedSettings.*item.field=uiSettings.*item.field;
   }
   return differ;
 }
@@ -5686,6 +5745,8 @@ static void closeSettingsMenu()
 static void applyScreenSettings(int previousSleep)
 {
   if (strcmp(getenv("TZ") ? getenv("TZ") : "", timeZonePosix(uiSettings.timeZone))) applyTimeZone();
+  MuseMix::enabled=uiSettings.fade;
+  MuseMix::analog=uiSettings.meters;
   if (uiSettings.sleepTimer != previousSleep) {
     const int minutes = sleepTimerMinutes(uiSettings.sleepTimer);
     sleepAtMs = minutes ? millis() + uint32_t(minutes) * 60000 : 0;
@@ -5708,22 +5769,43 @@ void museUiStatus(cJSON* obj)
   if (!obj) return;
   cJSON_AddBoolToObject(obj,"menu",museUiBusy());
   auto a=cJSON_AddArrayToObject(obj,"choices");
-  for(const auto& item:kStoredSettings) cJSON_AddItemToArray(a,cJSON_CreateNumber(uiSettings.*item.field));
-  cJSON_AddItemToArray(a,cJSON_CreateNumber(uiSettings.sleepTimer));
+  int j=0;
+  for(const auto& item:kStoredSettings) {
+    if(j++==8) cJSON_AddItemToArray(a,cJSON_CreateNumber(uiSettings.sleepTimer));
+    cJSON_AddItemToArray(a,cJSON_CreateNumber(uiSettings.*item.field));
+  }
+  time_t epoch=time(nullptr);
+  tm localNow{};
+  localtime_r(&epoch,&localNow);
+  char stamp[32]="Waiting for network time";
+  if(localNow.tm_year>=124) strftime(stamp,sizeof stamp,"%a %H:%M:%S",&localNow);
+  cJSON_AddStringToObject(obj,"time",stamp);
+  cJSON_AddStringToObject(obj,"alarm",MuseAlarm::label(alarmClock.state));
+  cJSON_AddNumberToObject(obj,"gain",alarmGain.load());
+  cJSON_AddNumberToObject(obj,"chimeFrames",MuseMix::toneFrames.load());
+  cJSON_AddNumberToObject(obj,"snoozeLeft",alarmClock.state==MuseAlarm::Snoozed ?
+      std::max<int32_t>(0,int32_t(alarmClock.deadline-millis()))/1000:0);
   const int32_t remain=(int32_t)(sleepAtMs-millis());
   cJSON_AddNumberToObject(obj,"remaining",sleepAtMs && remain>0 ? (remain+999)/1000:0);
 }
+bool museAlarmAction(bool nap) {
+  if (nap ? !alarmClock.ringing() : alarmClock.state==MuseAlarm::Idle) return false;
+  alarmRequest=nap?MuseAlarm::Nap:MuseAlarm::Stop;
+  return true;
+}
 bool museUiApply(const int* values,int count)
 {
-  if(museUiBusy() || count!=1+int(sizeof(kStoredSettings)/sizeof(kStoredSettings[0]))) return false;
+  if(museUiBusy() || (count!=9 && count!=1+int(sizeof(kStoredSettings)/sizeof(kStoredSettings[0])))) return false;
   auto next=uiSettings;
   int j=0;
   for(const auto& item:kStoredSettings) {
+    if (j==8) ++j;
+    if (j>=count) break;
     if (values[j]<0 || values[j]>item.max) return false;
     next.*item.field=values[j++];
   }
-  if(values[j]<0 || values[j]>=kSleepTimerCount) return false;
-  next.sleepTimer=values[j];
+  if(values[8]<0 || values[8]>=kSleepTimerCount) return false;
+  next.sleepTimer=values[8];
   const int oldSleep=uiSettings.sleepTimer;
   uiSettings=next;
   applyScreenSettings(oldSleep);
@@ -6131,6 +6213,22 @@ static bool duplexFooter(bool visible) {
     previous=0;
     return false;
   }
+  if (alarmSounding || favoriteUntil || alarmClock.state==MuseAlarm::Snoozed) {
+    char text[44];
+    if (alarmSounding) snprintf(text,sizeof text,"Alarm %s   1 Snooze   3 Stop",MuseAlarm::label(alarmClock.state));
+    else if (favoriteUntil && favoriteSlot) snprintf(text,sizeof text,"Saved to preset %d",favoriteSlot);
+    else if (favoriteUntil) snprintf(text,sizeof text,"Save failed");
+    else {
+      const auto seconds=(alarmClock.deadline-millis()+999)/1000;
+      snprintf(text,sizeof text,"Snooze %02u:%02u    3 Stop",unsigned(seconds/60),unsigned(seconds%60));
+    }
+    tft.fillRect(0,218,320,22,0xFCE0);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_BLACK,0xFCE0);
+    tft.drawString(text,160,229,2);
+    previous=0;
+    return true;
+  }
   char line[35]{};
   bool listening=false;
   MuseHA::TimerGauge gauge;
@@ -6243,6 +6341,92 @@ static void serviceRadioFallback()
   toDisplay = 2;
 }
 
+#if ENABLE_MUSE_LMS
+static void serviceAlarmClock() {
+  const uint32_t now=millis();
+  const int slot=storeFavorite.exchange(-1);
+  if(slot>=0 && slot<3 && audioModeCurrent()==AudioMode::Radio && !alarmSounding &&
+      !settingsMenuOpen && !captivePortalApReady && !modSta && stationSlotHasUrl(station)) {
+    const String name(Rname(station)), url(Rlink(station));
+    favoriteSlot=(slot==station || setStationPreset(slot,name,url)) ? slot+1 : 0;
+    MS=maxStation()-1;
+    favoriteUntil=now+1800;
+    footerDirty=true;
+  }
+  if (favoriteUntil && int32_t(now-favoriteUntil)>=0) { favoriteUntil=0; footerDirty=true; }
+  if (!uiSettings.alarmOn && !storedSettings.alarmOn && alarmClock.state==MuseAlarm::Idle) return;
+  auto cmd=alarmRequest.exchange(MuseAlarm::None);
+  if (alarmClock.ringing()) {
+    if (consumeAdcButtonEvent(0)) cmd=MuseAlarm::Nap;
+    if (checkTapPending.exchange(false)) cmd=MuseAlarm::Stop;
+    if (consumeAdcButtonEvent(2)) cmd=MuseAlarm::Stop;
+    consumeAdcButtonEvent(1);
+    displayON();
+  } else if (alarmClock.state==MuseAlarm::Snoozed && !settingsMenuOpen && consumeAdcButtonEvent(2)) {
+    cmd=MuseAlarm::Stop;
+  }
+
+  const time_t epoch=time(nullptr);
+  tm localNow{};
+  localtime_r(&epoch,&localNow);
+  // Editing hours or minutes must not fire an intermediate selection.
+  const SettingsValues& schedule=storedSettings;
+  const int pick=schedule.preset-1;
+  const bool available=pick>=0 && pick<=MS && stationSlotHasUrl(pick) && WiFi.status()==WL_CONNECTED;
+  const uint32_t signal=MuseMix::lastRadioSignal.load();
+  const bool fresh=audioModeCurrent()==AudioMode::Radio && station==pick && signal &&
+                   int32_t(signal-alarmClock.started)>0 && now-signal<400;
+  const auto old=alarmClock.state;
+  const bool wasRinging=alarmClock.ringing();
+  alarmClock.tick(schedule,localNow,now,available,fresh,cmd);
+  static int previousStation=-1;
+  static bool fromUsb=false;
+  const bool ringing=alarmClock.ringing();
+  if (old!=alarmClock.state) {
+    printf("Alarm: %s\n",MuseAlarm::label(alarmClock.state));
+    footerDirty=true;
+    displayON();
+  }
+  const int level=alarmClock.state==MuseAlarm::Snoozed ? 0 : alarmClock.level(uiSettings,now);
+  if (!ringing) MuseMix::tone=false;
+  if (alarmGain.exchange(level)!=level) {
+    const int value=level<0 ? vol : level;
+    if (gpio_get_level(JACK_DETECT)==1) gpio_set_level(PA,value>0);
+    ES8388vol_Set(value);
+  }
+  alarmSounding=ringing;
+  if (!wasRinging && ringing) {
+    closeSettingsMenu();
+    lmsBrowserClose();
+    audioInfoVisible=false;
+    if (MuseDuplex::control.mode!=MuseDuplex::Mode::Off) MuseDuplex::control.stop();
+    if (MuseHA::active()) MuseHA::cancel();
+    sleepAtMs=0;
+    uiSettings.sleepTimer=0;
+    screenForceIdle=false;
+    if (alarmClock.state==MuseAlarm::Connecting) {
+      previousStation=station;
+      fromUsb=audioModeCurrent()==AudioMode::UsbAudio;
+      stopLiveRadio=false;
+      selectSavedStation(pick);
+    }
+  }
+  if (alarmClock.state==MuseAlarm::Chime && !MuseMix::tone) {
+    MuseMix::toneFrames=0;
+    MuseMix::tone=true;
+  }
+  if (wasRinging && !ringing && previousStation>=0) {
+    station=previousStation;
+    S=VS=station*2;
+    staEncoder.setCount(S);
+    previousStation=-1;
+    if (fromUsb) selectUsbOrRadio(false);
+    if (muteON) stopLiveRadio=true;
+    toDisplay=2;
+  }
+}
+#endif
+
 void startOnlineServices() {
     spotifyConnectBegin(audio, handleSpotifyConnectEvent);
 #if ENABLE_MUSE_NETWORK_AUDIO
@@ -6298,7 +6482,7 @@ void loop() {
   }
 #endif
 #if ENABLE_MUSE_LMS
-  const auto wakeAction=MuseHA::serviceWake(!settingsMenuOpen.load() && !captivePortalApReady && !BSettings && !Bdonate &&
+  const auto wakeAction=MuseHA::serviceWake(!alarmSounding && !settingsMenuOpen.load() && !captivePortalApReady && !BSettings && !Bdonate &&
       !modSta && !emptyPresetAt && !lmsBrowserIsOpen() && !audioInfoVisible &&
       !usbDisplayPlaybackActive && !usbDisplayActive() && true /* wake update gate */,
       !muteON && vol>0 && !(audioModeCurrent()==AudioMode::Lms && muse_lms_paused()));
@@ -6316,6 +6500,9 @@ void loop() {
 #endif
   const auto irKey = readRemote();
   const int remoteStep = MuseRemote::direction(irKey);
+#if ENABLE_MUSE_LMS
+  serviceAlarmClock();
+#endif
   serviceStartupSource();
   serviceRadioFallback();
 #if ENABLE_MUSE_LMS

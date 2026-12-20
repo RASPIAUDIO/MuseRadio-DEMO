@@ -47,6 +47,10 @@ output{display:block;min-height:1.4em;margin:8px 0;color:#a6d9ff;overflow-wrap:a
 R"HTML(
 <style>
 a{color:#8ad6ff}nav{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
+#displayOptions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px 16px;margin-bottom:16px}
+#displayOptions label{margin:0;color:#b9c9de}#displayOptions select{display:block;width:100%;margin-top:4px}
+#displayOptions h3,#displayOptions p{grid-column:1/-1;margin:0}#displayOptions h3{margin-top:10px;color:#79cfff}
+#alarmState{font-variant-numeric:tabular-nums}#directory{margin:12px 0}#rbStations{margin:10px 0}
 #player small,#lmsHint{color:#b9c9de}#player label{display:block;margin:10px 0}
 #player input[type=text]{display:block;margin-top:5px}#lmsStatus{color:#9fe9ca}
 #consoleLog{white-space:pre-wrap;overflow-wrap:anywhere;max-height:13rem;overflow:auto}
@@ -54,8 +58,10 @@ a{color:#8ad6ff}nav{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
 <section id="screen"><h2>Display &amp; sources</h2>
 <p>Hold CHECK for 5 seconds to open Settings on the radio. Turn the station knob to move and press to select. Tap CHECK to exit.</p>
 <form id="displayForm"><div id="displayOptions"></div>
-<button class="primary">Save display and sources</button> <output id="displayResult"></output></form>
-<small id="sleepLeft"></small></section>
+<button class="primary">Save display, sources and alarm</button> <output id="displayResult"></output></form>
+<small id="sleepLeft"></small>
+<p id="alarmState" aria-live="polite"></p>
+<button id="nap" type="button" hidden>Snooze</button> <button id="alarmOff" type="button" hidden>Stop alarm</button></section>
 <section id="player"><h2>Squeezelite / LMS</h2>
 <form id="playerForm"><label><input id="lmsEnabled" type="checkbox"> Enable Squeezelite</label>
 <dl><dt>Connection</dt><dd id="lmsStatus">Connecting…</dd><dt>Active server</dt><dd id="activeServer">—</dd></dl>
@@ -140,8 +146,16 @@ R"HTML(<section id="irPanel"><h2>Infrared remote</h2>
 )HTML"
 #endif
 R"HTML(<section id="radioSettings"><h2>Radio Settings</h2>
-<p>Press 1, 2 or 3 on the radio to play a preset, even during USB playback. Tap CHECK to switch back. Hold CHECK for 5 seconds to open setup.</p>
+<p>Press 1, 2 or 3 on the radio to play a preset, even during USB playback. Hold 1, 2 or 3 for two seconds during internet radio playback to replace that favorite. Tap CHECK to switch back. Hold CHECK for 5 seconds to open setup.</p>
 <p>Select a button below to edit its station.</p>
+<details id="directory"><summary>Find stations with Radio Browser</summary>
+<p>Search the public directory by country code, genre or language. Your browser needs internet access.</p>
+<div class="row"><div><label>Country code<input id="rbCountry" maxlength="2" placeholder="FR"></label></div>
+<div><label>Genre<input id="rbGenre" maxlength="36" placeholder="Jazz"></label></div>
+<div><label>Language<input id="rbLang" maxlength="36" placeholder="French"></label></div></div>
+<button id="rbFind" type="button">Search stations</button> <output id="rbNote"></output>
+<select aria-label="Stations" id="rbStations" size="6" hidden></select>
+<button id="rbUse" type="button" hidden>Use this stream</button></details>
 <output id="presetResult" aria-live="polite"></output><div id="presets"></div>
 <button id="reloadPresets" type="button" hidden>Retry</button></section>
 <section><h2>Sendspin status</h2><dl><dt>Connection</dt><dd id="connection">Connecting…</dd><dt>Server</dt><dd id="server">—</dd><dt>Pairings</dt><dd id="pairs">—</dd><dt>Stream</dt><dd id="stream">—</dd><dt>Track</dt><dd id="track">—</dd></dl></section>
@@ -245,17 +259,33 @@ R"HTML( const l=d.lms;
  const ha=d.ha;
  if(d.display){
    const timeout=['Never','15 s','30 s','1 min','2 min','5 min'];
+   const range=(n,label)=>Array.from({length:n},(_,i)=>label(i)), pad=i=>String(i).padStart(2,'0');
    const lists=[['Screen off on battery',timeout],['Screen off on USB',timeout],
    ['Colour',['Azure','Red','Yellow','Green','Violet','Purple','Orange','Brown']],
    ['Brightness',['10%','25%','50%','75%','100%']],['When idle',['Black screen','Dim clock']],
    ['After playback',['Restore previous source','Radio when USB is idle']],
    ['Time zone',['UTC','London, Lisbon','Central Europe','Eastern Europe','Moscow, Istanbul','India','China','Japan','Sydney','Sao Paulo','New York','Chicago','Denver','Los Angeles']],
    ['Start-up source',['Last used','Radio','USB audio','Squeezelite']],
-   ['Sleep timer',['Off','15 min','30 min','45 min','60 min','90 min']]];
+   ['Sleep timer',['Off','15 min','30 min','45 min','60 min','90 min']],
+   ['Alarm',['Off','On']],['Hour',range(24,pad)],['Minute',range(60,pad)],['Repeat',['Daily','Mon–Fri','Sat–Sun']],
+   ['Sound',range(100,i=>i?'Preset '+i:'Local chime')],['Target volume',range(100,i=>i+1)],
+   ['Fade in',['Off','10 seconds','30 seconds','1 minute','2 minutes']],
+   ['Snooze',['5 minutes','9 minutes','10 minutes','15 minutes']],
+   ['Meters',['Spectrum','Analog VU']],['Source fade',['Off','On']]];
    const form=by('displayForm');
    if (!form.dataset.ready){
      lists.forEach(([label,choices],j)=>{
        const l=document.createElement('label'),select=document.createElement('select');
+       if(j===9 || j===17){
+         const title=document.createElement('h3');
+         title.textContent=j===9?'Alarm clock':'Playback';
+         by('displayOptions').appendChild(title);
+         if(j===9){
+           const help=document.createElement('p');
+           help.textContent='Leave the radio powered. After a cold start, connect to Wi-Fi to set the clock. A local chime covers missing stations or a lost stream. While ringing, tap 1 to snooze or 3 to stop.';
+           by('displayOptions').appendChild(help);
+         }
+       }
        l.textContent=label+' ';select.name='s'+j;
        choices.forEach((v,k)=>select.add(new Option(v,k)));
        l.appendChild(select);by('displayOptions').appendChild(l);
@@ -269,6 +299,10 @@ R"HTML( const l=d.lms;
      };
    }
    if(!form.dataset.dirty && !d.display.menu)d.display.choices.forEach((v,j)=>form.elements['s'+j].value=v);
+   const ringing=['Radio','Chime','Connecting'].includes(d.display.alarm);
+   by('nap').hidden=!ringing;
+   by('alarmOff').hidden=!ringing && d.display.alarm!=='Snoozed';
+   value('alarmState',d.display.time+' · '+(d.display.alarm==='Snoozed'?'Snoozed · '+Math.ceil(d.display.snoozeLeft/60)+' min':ringing?d.display.alarm:d.display.choices[9]?'Alarm set':'Alarm off'));
    value('sleepLeft',d.display.menu?'Exit Settings on the radio before saving.':d.display.remaining?'Sleep in '+Math.ceil(d.display.remaining/60)+' min':'Sleep timer off');
  }
  by('haUsb').hidden=!ha?.usb;
@@ -387,6 +421,9 @@ action('forget',async()=>{if(!confirm('Forget all Sendspin pairings when the rad
 action('restart',async()=>{await request('/api/restart',{});by('pairing').hidden=true;value('pairing','');note('serviceResult','Restarting…');});
 action('flat',()=>{bands.forEach(b=>b.value=0);drawEQ();},'soundResult');
 action('sound',async()=>{const d={enabled:+by('eq').checked,loudness:+by('loudness').checked};bands.forEach((b,i)=>d[`b${i}`]=b.value);await request('/api/sound',d);note('soundResult','Sound settings applied.');},'soundResult');
+for(const [id,alarm] of [['nap','snooze'],['alarmOff','stop']]) action(id,async()=>{
+  await request('/api/display',{alarm});await refresh();
+},'displayResult');
 const presets=by('presets');
 function selectSlot(n){
   by('slot_pick').value=by('slot_manual').value=n;
@@ -420,6 +457,55 @@ async function loadPresets(message='',slot=''){
     note('presetResult',message);
   }catch(e){note('presetResult','Cannot load radio presets. Try again.',true);by('reloadPresets').hidden=false}
 }
+const directoryList=by('rbStations');
+by('rbFind').onclick=async()=>{
+  const q=new URLSearchParams({limit:40,order:'votes',reverse:true,hidebroken:true});
+  for(const [key,id] of [['countrycode','rbCountry'],['tag','rbGenre'],['language','rbLang']]){
+    const input=by(id).value.trim();
+    if(input)q.set(key,key==='countrycode'?input.toUpperCase():input.toLowerCase());
+  }
+  directoryList.replaceChildren();
+  directoryList.hidden=by('rbUse').hidden=true;
+  if(q.has('countrycode')&&!/^[A-Z]{2}$/.test(q.get('countrycode')))return note('rbNote','Use a two-letter code such as FR.',true);
+  by('rbFind').disabled=true;
+  note('rbNote','Searching…');
+  try{
+    const usb=!!window.serialSettingsContext;
+    let rows;
+    for(const node of usb?['usb']:['de1','fi1','de2']){
+      try{
+        const base=usb?'/directory?':'https://'+node+'.api.radio-browser.info/json/stations/search?';
+        const reply=await fetch(base+q,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(6000)});
+        if(reply.ok){rows=await reply.json();break}
+      }catch{}
+    }
+    if(!Array.isArray(rows))throw Error();
+    const seen=new Set(), bytes=new TextEncoder();
+    for(const item of rows){
+      const name=String(item.name||'').trim().replace(/[\x00-\x1f]/g,' ');
+      const url=String(item.url_resolved||item.url||'').trim();
+      if(!name||!/^[a-zA-Z]+:\/\//.test(url)||bytes.encode(url).length>191||seen.has(url)||/[\x00-\x20]/.test(url))continue;
+      try{const u=new URL(url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)continue}catch{continue}
+      const option=new Option(name+' · '+(item.countrycode||'')+' · '+(item.codec||'')+' '+(item.bitrate||''),url);
+      let short='';
+      for(const ch of name){if(bytes.encode(short+ch).length>47)break;short+=ch}
+      option.dataset.name=short;
+      directoryList.add(option);seen.add(url);
+    }
+    directoryList.hidden=by('rbUse').hidden=!seen.size;
+    if(seen.size)directoryList.selectedIndex=0;
+    note('rbNote',seen.size?seen.size+' results. Check the URL and preset before saving.':'No results. Try fewer filters.');
+  }catch{note('rbNote','Directory unavailable. Try Wi-Fi System or use the local catalog.',true)}
+  finally{by('rbFind').disabled=false}
+};
+by('rbUse').onclick=()=>{
+  const choice=directoryList.selectedOptions[0];
+  if(!choice||!by('radio_url'))return;
+  by('radio_url').value=choice.value;
+  by('radio_name').value=choice.dataset.name;
+  by('slot_manual').focus();
+  by('slot_manual').scrollIntoView({block:'center'});
+};
 by('reloadPresets').onclick=()=>loadPresets();
 presets.addEventListener('submit',async e=>{
   e.preventDefault();

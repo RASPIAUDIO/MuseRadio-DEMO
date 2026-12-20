@@ -28,5 +28,11 @@ int main() {
   page(6);assert(select()==R::Update);down(1);assert(select()==R::None && select()==R::Restart);
   down(1);assert(select()==R::None && select()==R::ForgetWifi);
   page(7);assert(menu.inAbout());assert(press(K::Home)==R::Close);
-  puts("PASS 8 sections, 10 bands and limits, conversation, sleep, source, confirmation");
+  page(8);select();down(1);select();assert(menu.values().alarmOn);
+  down(1);select();down(17);select();assert(menu.values().hour==0);
+  down(1);select();press(K::Up);select();assert(menu.values().minute==59);
+  down(2);select();down(101);select();assert(menu.values().preset==99);
+  page(1);down(6);select();down(1);select();assert(menu.values().meters);
+  page(2);down(2);select();down(1);select();assert(!menu.values().fade);
+  puts("PASS 9 sections, alarm, meters, fade, 10 bands and limits, conversation, sleep, source, confirmation");
 }

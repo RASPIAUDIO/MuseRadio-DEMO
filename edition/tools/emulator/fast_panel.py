@@ -26,9 +26,9 @@ def compile_ui():
                                     ("SettingsMenu", "ListViewDraw", "UiTheme", "LmsBrowser")]
     cache = Path.home() / ".cache/muse-radio"
     cache.mkdir(parents=True, exist_ok=True, mode=0o700)
-    lib = cache / "b35-menu.so"
+    lib = cache / "b36-menu.so"
     deps = code + [include[0]/"TFT_eSPI.h", libs/"TFT_eSPI/Fonts/Font16.c"]
-    deps += [src/(name+".h") for name in ("SettingsMenu","UiTheme","LmsBrowser","ListView","PlaybackLayout")]
+    deps += [src/(name+".h") for name in ("SettingsMenu","UiTheme","LmsBrowser","ListView","PlaybackLayout","MuseVu")]
     if not lib.exists() or any(p.stat().st_mtime_ns > lib.stat().st_mtime_ns for p in deps):
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             out = Path(tmp) / lib.name
@@ -45,6 +45,7 @@ def compile_ui():
 class FastPanel(FrontPanel):
     def __init__(self, args):
         self.ui = compile_ui()
+        self.meters = ctypes.create_string_buffer(136*52*3)
         self.body = ctypes.create_string_buffer(320*196*3)
         frames = EDITION / "docs/guide/b35"
         self.playback = Image.open(frames/"playback.png").convert("RGB")
@@ -56,7 +57,7 @@ class FastPanel(FrontPanel):
         self.consumed = False
         self.last = time.monotonic()
         self.make_window(args, offline=True)
-        self.root.title("Muse Radio B35  •  Fast UI  •  Offline")
+        self.root.title("Muse Radio B36  •  Fast UI  •  Offline")
         self.draw()
 
     def open_settings(self):
@@ -127,7 +128,9 @@ class FastPanel(FrontPanel):
             else:
                 self.ui.input_key(BACK)
             self.draw()
-        self.root.after(200,self.refresh)
+        if self.ui.get_page()==PLAY and self.ui.render_vu(self.meters,int(time.monotonic()*1000)%100000):
+            self.draw()
+        self.root.after(150,self.refresh)
 
     def draw(self):
         page, source = self.ui.get_page(), self.ui.get_source()
@@ -147,6 +150,8 @@ class FastPanel(FrontPanel):
             text = PRESETS[self.ui.get_station()] if not source else SOURCES[source]
             pen.text((160,110),text,fill="white",anchor="mm",font_size=22)
             pen.text((160,145),"Offline preview",fill="#a0a9ba",anchor="mm",font_size=13)
+        if page==PLAY and self.ui.render_vu(self.meters,int(time.monotonic()*1000)%100000):
+            img.paste(Image.frombytes("RGB",(136,52),self.meters.raw),(12,72))
         if source:
             pen.rectangle((40,0,279,23),fill="black")
             pen.text((160,12),SOURCES[source],fill="#57adff",anchor="mm",font_size=13)

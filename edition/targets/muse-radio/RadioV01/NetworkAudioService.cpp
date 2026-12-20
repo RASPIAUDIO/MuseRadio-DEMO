@@ -105,6 +105,7 @@ class Stream {
 
   uint32_t begin(uint32_t rate, uint8_t sampleBytes = 2) {
     if (rate != 44100 && rate != 48000) return 0;
+    if (audioModeCurrent()!=source && audioModeCanActivate(source)) museLeaveSource(audioModeCurrent());
     OutputTransition output;
     std::lock_guard<std::mutex> sessionLock(networkSessionMutex);
     const uint32_t currentGeneration = audioModeTryActivate(source);
@@ -141,6 +142,7 @@ class Stream {
   }
 
   void interrupt() {
+    museLeaveSource(source);
     OutputTransition output;
     std::lock_guard<std::mutex> sessionLock(networkSessionMutex);
     if (!ownsLocked(epoch)) return;

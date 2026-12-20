@@ -29,3 +29,6 @@ bool audioModeRadioReady();
 bool audioModeSelectRadioOverUsb(bool preferRadio);
 bool audioModeUsbBypassed();
 const char* audioModeName(AudioMode mode);
+
+// Request a short fade before taking the output lock. A no-op in host fixtures.
+void museLeaveSource(AudioMode expected);
