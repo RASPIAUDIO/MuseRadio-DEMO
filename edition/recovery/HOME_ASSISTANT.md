@@ -1,6 +1,6 @@
 # Muse Radio · Optional Home Assistant
 
-[Illustrated setup](VOICE.md) · [Install B34](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3)
+[Illustrated setup](VOICE.md) · [Install the current USB build](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3)
 
 For Muse Radio ESP32-S3 with Recovery B. This is the Squeezelite application with a small encrypted ESPHome Native API endpoint. There is no second application to install, and no Home Assistant account token is stored on the radio.
 

@@ -1,6 +1,6 @@
 # Muse Radio · Wake words and voice controls
 
-[Install B34](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
+[Install the current USB build](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
 
 ## B34 · Answer quietly
 
