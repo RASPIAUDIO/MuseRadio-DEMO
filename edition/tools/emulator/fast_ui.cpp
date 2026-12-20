@@ -179,8 +179,8 @@ extern "C" void render(unsigned char* rgb) {
 extern "C" int render_vu(unsigned char* rgb, int ms) {
   if(!saved.meters) return 0;
   static HostMeter meter;
-  const float pos[]={0.55f+0.29f*sinf(ms/172.f),0.50f+0.31f*sinf(ms/116.f)};
-  drawTwinVu(meter,pos);
+  const float pos=0.55f+0.29f*sinf(ms/172.f)+0.10f*sinf(ms/116.f);
+  drawMonoVu(meter,pos);
   for(int y=24;y<76;y++) for(int x=0;x<136;x++) {
     const auto c=meter.panel.screen[y][x];
     *rgb++=(c>>11)*255/31;

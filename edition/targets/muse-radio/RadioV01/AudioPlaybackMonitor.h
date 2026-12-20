@@ -30,4 +30,4 @@ void museAudioWriteObserved(uint8_t source, const char* codec, uint32_t inputRat
                             uint32_t outputRate, const int32_t* pcm, size_t frames,
                             bool incomplete);
 
-bool audioPlaybackReadVu(AudioMode mode, float (&values)[2]);
+bool audioPlaybackReadVu(AudioMode mode, float& level);

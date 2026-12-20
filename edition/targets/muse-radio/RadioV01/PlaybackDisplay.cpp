@@ -152,16 +152,14 @@ void drawSpectrum(TFT_eSPI& screen, const PlaybackDisplayData& data, bool redraw
   static bool vuShown=false;
   if (MuseMix::analog) {
     static TFT_eSprite panel(&screen);
-    static float position[2]{};
+    static float position=0;
     if (panel.created() || panel.createSprite(PlaybackLayout::column,PlaybackLayout::spectrumH)) {
-      float levels[2]{};
-      const bool ready=audioPlaybackReadVu(data.mode,levels);
+      float level=0;
+      const bool ready=data.output.receivingPcm && audioPlaybackReadVu(data.mode,level);
       if (ready || !data.output.receivingPcm || !vuShown || redraw) {
-        for(int i=0;i<2;i++) {
-          if (redraw || !vuShown || !data.output.receivingPcm) position[i]=0;
-          position[i]+=(levels[i]-position[i])*(levels[i]>position[i]?0.72f:0.33f);
-        }
-        drawTwinVu(panel,position);
+        if (redraw || !vuShown || !data.output.receivingPcm) position=0;
+        position+=(level-position)*(level>position?0.72f:0.33f);
+        drawMonoVu(panel,position);
         panel.pushSprite(X,SPECTRUM_Y);
       }
       vuShown=true;

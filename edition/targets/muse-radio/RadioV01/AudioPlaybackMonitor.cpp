@@ -115,7 +115,7 @@ uint32_t audioPlaybackReadSpectrum(AudioMode mode, float* fftInput) {
 }
 
 #include <cmath>
-bool audioPlaybackReadVu(AudioMode mode, float (&values)[2]) {
+bool audioPlaybackReadVu(AudioMode mode, float& level) {
   int16_t block[AUDIO_SPECTRUM_SAMPLES][2];
   portENTER_CRITICAL(&monitorMux);
   const bool ready=captureReady && mode==captureSource;
@@ -128,14 +128,13 @@ bool audioPlaybackReadVu(AudioMode mode, float (&values)[2]) {
   }
   portEXIT_CRITICAL(&monitorMux);
   if (!ready) return false;
-  for (int c=0;c<2;c++) {
-    float power=0;
-    for (auto& sample:block) {
-      const float normalized=sample[c]/32768.f;
-      power+=normalized*normalized;
-    }
-    const float db=10*log10f(power/AUDIO_SPECTRUM_SAMPLES+1e-10f);
-    values[c]=fminf(1.f,fmaxf(0.f,(db+42.f)/39.f));
+  // Combine power before converting to dB. Opposite phases must not cancel.
+  float power=0;
+  for (const auto& sample:block) {
+    const float left=sample[0]/32768.f, right=sample[1]/32768.f;
+    power+=left*left+right*right;
   }
+  const float db=10*log10f(power/(2*AUDIO_SPECTRUM_SAMPLES)+1e-10f);
+  level=fminf(1.f,fmaxf(0.f,(db+42.f)/39.f));
   return true;
 }
