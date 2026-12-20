@@ -38,8 +38,8 @@ public:
     return w;
   }
   void drawString(const char *s, int x, int y, int font) {
-    if (datum)
-      x -= textWidth(s, font) / 2;
+    if (datum == TR_DATUM) x -= textWidth(s, font);
+    if (datum == TC_DATUM) x -= textWidth(s, font) / 2;
     for (; *s; s++) {
       int i = *s - 32;
       assert(i >= 0 && i < 96);

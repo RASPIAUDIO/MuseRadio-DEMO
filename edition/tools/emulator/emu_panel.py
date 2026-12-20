@@ -105,7 +105,122 @@ class Knob:
         self.app.send(f"pin {self.click_pin} {0 if down else 1}")
 
 
-class Panel:
+class FrontPanel:
+    def make_window(self, args, offline=False):
+        self.root = tk.Tk()
+        self.root.title("Muse Radio in esp-emu")
+        self.root.configure(bg=BG)
+        scale = args.scale
+        sw, sh = 320 * scale, 240 * scale
+        # Positions from edition/docs/guide/front.svg, in its units relative to the
+        # display's top left (the display is 200 units wide there).
+        u = sw / 200
+        X = lambda v: 40 + v * u
+        Y = lambda v: 40 + (min(v, 201) + max(0, v-201) * (0.82 if offline else 1)) * u
+        cw, ch = int(X(250 + 36) + 60), int(Y(266 + 20) + (58 if offline else 110))
+        self.scale = scale
+        self.canvas = c = tk.Canvas(self.root, width=cw, height=ch, bg=BG, highlightthickness=0)
+        c.pack()
+        c.create_rectangle(12, 12, cw - 12, ch - 12, fill=FACE, outline="#444a55", width=2)
+        c.create_rectangle(36, 36, 44 + sw, 44 + sh, fill="#000", outline="#000")
+        self.image_item = c.create_image(40, 40, anchor="nw")
+        self.hint = c.create_text(40 + sw/2, 40 + sh + int(22 * scale),
+                                  text="Hold CHECK for settings", fill="#9abddd", font=("Sans", 11))
+        self.knobs = []
+        # Volume upper right, stations lower right of the display.
+        Knob(self, X(250), Y(88), 36 * u * 0.8, "VOLUME", VOLUME, 48, wheel_up=1)
+        Knob(self, X(250), Y(230), 36 * u * 0.8, "STATIONS / BROWSE", LOWER, 45, wheel_up=-1)
+
+        def wheel(e, up):
+            if 40 <= e.x < 40+sw and 40 <= e.y < 40+sh:
+                self.knobs[1].wheel(up)
+                return
+            for k in self.knobs:
+                if k.under(e.x, e.y):
+                    k.wheel(up)
+        c.bind("<MouseWheel>", lambda e: wheel(e, e.delta > 0))
+        c.bind("<Button-4>", lambda e: wheel(e, True))
+        c.bind("<Button-5>", lambda e: wheel(e, False))
+
+        # CHECK under the middle of the display between two blank caps; 1 2 3 below.
+        for bx in (34, 166):
+            c.create_oval(X(bx) - 16 * u, Y(201) - 16 * u, X(bx) + 16 * u, Y(201) + 16 * u,
+                          fill="#15181d", outline="#555b66", width=2)
+        for bx, byy, label, key in ((100, 201, "✔", "check"), (34, 266, "1", "b1"),
+                                    (100, 266, "2", "b2"), (166, 266, "3", "b3")):
+            r = 20 * u
+            o = c.create_oval(X(bx) - r, Y(byy) - r, X(bx) + r, Y(byy) + r, fill=KNOB,
+                              outline=ACCENT if key == "check" else "#555b66", width=2)
+            t = c.create_text(X(bx), Y(byy), text=label, fill="#e6e8ec", font=("Sans", int(6 * u), "bold"))
+            for tag in (o, t):
+                c.tag_bind(tag, "<ButtonPress-1>", lambda e, o=o, k=key: self.button(o, k, True))
+                c.tag_bind(tag, "<ButtonRelease-1>", lambda e, o=o, k=key: self.button(o, k, False))
+        self.status = c.create_text(40, ch - 24, anchor="w", fill="#9aa0ab", font=("Sans", 10), text="")
+        if not offline:
+            # Battery gauge (GPIO13, the firmware maps about 1550-2170 mV to 0-100 %) and USB power (GPIO21).
+            self.usb = tk.IntVar(value=0)
+            tk.Checkbutton(self.root, text="USB power", variable=self.usb, bg=FACE, fg="#c8ccd4", selectcolor=BG,
+                           activebackground=FACE, highlightthickness=0,
+                           command=lambda: self.send(f"usb {self.usb.get()}")).place(x=40, y=ch - 74)
+            self.battery = tk.IntVar(value=1900)   # the emulator's starting level (emu_live.py)
+            tk.Scale(self.root, from_=1500, to=2250, orient="horizontal", label="Battery mV", length=130,
+                     variable=self.battery,
+                     bg=FACE, fg="#c8ccd4", highlightthickness=0, troughcolor=BG, showvalue=False,
+                     command=lambda v: self.send(f"bat {int(float(v))}")).place(x=160, y=ch - 92)
+
+        self.held = set()
+        self.pending_release = {}
+        keys = {"Up": ("lower", -1), "Down": ("lower", 1), "plus": ("volume", 1), "KP_Add": ("volume", 1),
+                "equal": ("volume", 1), "minus": ("volume", -1), "KP_Subtract": ("volume", -1)}
+        presses = {"Return": "pin 45", "KP_Enter": "pin 45", "m": "pin 48",
+                   "1": "b1", "2": "b2", "3": "b3", "c": "check"}
+
+        def key(e, down):
+            if e.keysym == "F2" and down:
+                self.open_settings()
+                return
+            if e.keysym in keys and down:
+                knob, d = keys[e.keysym]
+                self.knobs[0 if knob == "volume" else 1].step(d)
+            elif e.keysym in presses:
+                # X11 emits release/press pairs while the key is held.
+                if e.keysym in self.pending_release:
+                    self.root.after_cancel(self.pending_release.pop(e.keysym))
+                if down and e.keysym in self.held:
+                    return
+                if not down:
+                    self.pending_release[e.keysym] = self.root.after(25, press, e.keysym, False)
+                    return
+                press(e.keysym, True)
+
+        def press(sym, down):
+            self.pending_release.pop(sym, None)
+            (self.held.add if down else self.held.discard)(sym)
+            p = presses[sym]
+            if p.startswith("pin"):
+                self.send(f"{p} {0 if down else 1}")
+            else:
+                self.send(f"adc {ADC[p] if down else RELEASED}")
+        self.root.bind("<KeyPress>", lambda e: key(e, True))
+        self.root.bind("<KeyRelease>", lambda e: key(e, False))
+        def release_keys(_):
+            for sym in list(self.held):
+                if sym in self.pending_release:
+                    self.root.after_cancel(self.pending_release[sym])
+                press(sym,False)
+        self.root.bind("<FocusOut>", release_keys)
+        self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        self.shown = 0
+        self.root.after(100, self.refresh)
+        if getattr(args, "settings", False):
+            self.root.after(200, self.open_settings)
+
+    def button(self, rect, key, down):
+        self.canvas.itemconfig(rect, fill="#4a4f5a" if down else KNOB)
+        self.send(f"adc {ADC[key] if down else RELEASED}")
+
+
+class Panel(FrontPanel):
     def __init__(self, args):
         self.out = Path(os.environ["MUSE_PANEL_OUT"]) if "MUSE_PANEL_OUT" in os.environ else Path(tempfile.mkdtemp(prefix="muse-emu-"))
         print(f"Emulator files (boot.log, screen.png): {self.out}", flush=True)
@@ -128,105 +243,13 @@ class Panel:
         self.hold = ""
         threading.Thread(target=self.reader, daemon=True).start()
 
-        self.root = tk.Tk()
-        self.root.title("Muse Radio in esp-emu")
-        self.root.configure(bg=BG)
-        scale = args.scale
-        sw, sh = 320 * scale, 240 * scale
-        # Positions from edition/docs/guide/front.svg, in its units relative to the
-        # display's top left (the display is 200 units wide there).
-        u = sw / 200
-        X = lambda v: 40 + v * u
-        Y = lambda v: 40 + v * u
-        cw, ch = int(X(250 + 36) + 60), int(Y(266 + 20) + 110)
-        self.scale = scale
-        self.canvas = c = tk.Canvas(self.root, width=cw, height=ch, bg=BG, highlightthickness=0)
-        c.pack()
-        c.create_rectangle(12, 12, cw - 12, ch - 12, fill=FACE, outline="#444a55", width=2)
-        c.create_rectangle(36, 36, 44 + sw, 44 + sh, fill="#000", outline="#000")
-        self.image_item = c.create_image(40, 40, anchor="nw")
-        self.settings = tk.Button(self.root, text="Settings  ·  F2", command=self.open_settings,
-                                  font=("Sans", 11, "bold"), bg="#2465ca", fg="white",
-                                  activebackground=ACCENT, activeforeground="white",
-                                  disabledforeground="white", takefocus=False, cursor="hand2")
-        self.settings.place(x=40, y=44 + sh + int(13 * scale), width=sw, height=28 + 5 * scale)
-        self.knobs = []
-        # Volume upper right, stations lower right of the display.
-        Knob(self, X(250), Y(88), 36 * u * 0.8, "VOLUME", VOLUME, 48, wheel_up=1)
-        Knob(self, X(250), Y(230), 36 * u * 0.8, "STATIONS / BROWSE", LOWER, 45, wheel_up=-1)
-
-        def wheel(e, up):
-            for k in self.knobs:
-                if k.under(e.x, e.y):
-                    k.wheel(up)
-        c.bind("<MouseWheel>", lambda e: wheel(e, e.delta > 0))
-        c.bind("<Button-4>", lambda e: wheel(e, True))
-        c.bind("<Button-5>", lambda e: wheel(e, False))
-
-        # CHECK under the middle of the display between two blank caps; 1 2 3 below.
-        for bx in (34, 166):
-            c.create_oval(X(bx) - 16 * u, Y(201) - 16 * u, X(bx) + 16 * u, Y(201) + 16 * u,
-                          fill="#15181d", outline="#555b66", width=2)
-        for bx, byy, label, key in ((100, 201, "✔", "check"), (34, 266, "1", "b1"),
-                                    (100, 266, "2", "b2"), (166, 266, "3", "b3")):
-            r = 20 * u
-            o = c.create_oval(X(bx) - r, Y(byy) - r, X(bx) + r, Y(byy) + r, fill=KNOB,
-                              outline=ACCENT if key == "check" else "#555b66", width=2)
-            t = c.create_text(X(bx), Y(byy), text=label, fill="#e6e8ec", font=("Sans", int(6 * u), "bold"))
-            for tag in (o, t):
-                c.tag_bind(tag, "<ButtonPress-1>", lambda e, o=o, k=key: self.button(o, k, True))
-                c.tag_bind(tag, "<ButtonRelease-1>", lambda e, o=o, k=key: self.button(o, k, False))
-        self.status = c.create_text(40, ch - 24, anchor="w", fill="#9aa0ab", font=("Sans", 10), text="")
-        # Battery gauge (GPIO13, the firmware maps about 1550-2170 mV to 0-100 %) and USB power (GPIO21).
-        self.usb = tk.IntVar(value=0)
-        tk.Checkbutton(self.root, text="USB power", variable=self.usb, bg=FACE, fg="#c8ccd4", selectcolor=BG,
-                       activebackground=FACE, highlightthickness=0,
-                       command=lambda: self.send(f"usb {self.usb.get()}")).place(x=40, y=ch - 74)
-        self.battery = tk.IntVar(value=1900)   # the emulator's starting level (emu_live.py)
-        tk.Scale(self.root, from_=1500, to=2250, orient="horizontal", label="Battery mV", length=130,
-                 variable=self.battery,
-                 bg=FACE, fg="#c8ccd4", highlightthickness=0, troughcolor=BG, showvalue=False,
-                 command=lambda v: self.send(f"bat {int(float(v))}")).place(x=160, y=ch - 92)
-
-        self.held = set()
-        keys = {"Up": ("lower", -1), "Down": ("lower", 1), "plus": ("volume", 1), "KP_Add": ("volume", 1),
-                "equal": ("volume", 1), "minus": ("volume", -1), "KP_Subtract": ("volume", -1)}
-        presses = {"Return": "pin 45", "KP_Enter": "pin 45", "m": "pin 48",
-                   "1": "b1", "2": "b2", "3": "b3", "c": "check"}
-
-        def key(e, down):
-            if e.keysym == "F2" and down:
-                self.open_settings()
-                return
-            if e.keysym in keys and down:
-                knob, d = keys[e.keysym]
-                self.knobs[0 if knob == "volume" else 1].step(d)
-            elif e.keysym in presses:
-                if down and e.keysym in self.held:   # key repeat
-                    return
-                (self.held.add if down else self.held.discard)(e.keysym)
-                p = presses[e.keysym]
-                if p.startswith("pin"):
-                    self.send(f"{p} {0 if down else 1}")
-                else:
-                    self.send(f"adc {ADC[p] if down else RELEASED}")
-        self.root.bind("<KeyPress>", lambda e: key(e, True))
-        self.root.bind("<KeyRelease>", lambda e: key(e, False))
-        self.root.protocol("WM_DELETE_WINDOW", self.quit)
-        self.shown = 0
-        self.root.after(100, self.refresh)
-        if getattr(args, "settings", False):
-            self.root.after(200, self.open_settings)
+        self.make_window(args)
 
     def open_settings(self):
         if self.menu or self.hold or self.proc.poll() is not None:
             return
         self.hold = "starting"
         self.send("settings")
-
-    def button(self, rect, key, down):
-        self.canvas.itemconfig(rect, fill="#4a4f5a" if down else KNOB)
-        self.send(f"adc {ADC[key] if down else RELEASED}")
 
     def send(self, line):
         try:
@@ -263,8 +286,8 @@ class Panel:
         elif self.hold:
             label = "Opening Settings…" if self.hold == "starting" else f"Holding CHECK… {self.hold}"
         else:
-            label = "Settings  ·  F2"
-        self.settings.configure(text=label, state="disabled" if self.menu or self.hold else "normal")
+            label = "Hold CHECK for settings"
+        self.canvas.itemconfig(self.hint, text=label)
         png = self.out / "screen.png"
         try:
             mtime = png.stat().st_mtime_ns

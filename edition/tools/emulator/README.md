@@ -1,10 +1,25 @@
 # Muse Radio B35 front panel
 
-This panel drives the real ESP32-S3 application in esp-emu. It feeds the knob GPIOs and button ADC and displays the simulated ST7789 pixels. The controls and LCD work without a radio or a real LMS server. Simulation runs slower than hardware.
+Choose **Fast UI** to try menus with normal button timing. Choose **esp-emu** to exercise the compiled player, its GPIO/ADC inputs and ST7789 output.
+
+## Fast UI on the desktop
+
+From `edition/` on Linux or WSL2, use a graphical session with Tk, g++ (C++17) and a Python environment with Pillow 10 or later.
+
+~~~bash
+python -m pip install "Pillow>=10"
+python firmware.py menu
+~~~
+
+Hold **✓** or the **C** key for five real seconds. Scroll over the LCD or the lower dial. Click that dial or press Enter to select. Use 1 to exit, 2 to select and 3 to go back in Settings. A short tap on ✓ cycles radio, USB and the sample LMS library. Add `--scale 1` for a smaller view or `--settings` to open Settings directly.
+
+The first run compiles the firmware's SettingsMenu, ListViewDraw, UiTheme and LmsBrowser on the computer. Compiled code is cached under `~/.cache/muse-radio`. The panel draws with the firmware font and uses B35 LCD captures for the playback background and controls. The station list and player use local examples, with sample JSON replies for LMS. Settings last for this process only. The preview has no audio, physical radio access, real timers, network, update or persistent storage effects. Switch to full emulation for those firmware paths.
+
+To check the actual mouse bindings, hold duration and rendering latency run `python tools/emulator/check_fast_panel.py` in a graphical session. Timings measure Tk dispatch and redraw, excluding monitor latency.
 
 ![Playback](../../docs/guide/b35/playback.png) ![Settings](../../docs/guide/b35/settings.png)
 
-## Build once, then test the same application
+## Full firmware with esp-emu
 
 1. Build the [B35 player](../../recovery/B35.md) and keep its `firmware.bin` and `partitions.bin` together.
 2. On x86-64 Linux or WSL2, follow [the lab setup](../../../AGENTS.md) for esp-emu 1.4.0, matching cosim_tcp tools, a Python virtual environment with NumPy, user namespaces and TAP. Use only its tool installation steps. The layout B seed comes from the radio artwork fixture below. Install Tk and enable a graphical session for the window. Automated checks also work without a display.
@@ -29,7 +44,7 @@ The GUI uses a test library by default. To try your own LMS, append `--lms 192.1
 
 ## Controls
 
-**Click Settings just below the LCD or press F2 once.** The panel holds CHECK for five seconds of emulated time, which can take longer on your computer. It retries once if the sleeping display consumed the first press. Wait for the menu, then use Up/Down, Enter, 3 to go back and 1 to exit. To open the menu at startup, add `--settings` to the interactive command.
+In full emulation, the five-second hold uses the ESP32 clock and may take longer on the computer. Press F2 to let the panel time this hold automatically. To open the menu at startup, add `--settings` to the interactive command.
 
 - **Mouse:** scroll over a knob, or click its arrows, to turn it. Press and
   hold the knobs and buttons as on the radio (hold VOL for audio diagnostics,
