@@ -44,7 +44,7 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 [Illustrated B36 guide](edition/recovery/B36.md) · [Hardware tests and known issues](edition/recovery/B36.md#verification-and-known-issues)
 
-> **USB release.** We observed network dropouts on two starts and a failed online update check. A further restart restored playback. [Test details](edition/recovery/B36.md#verification-and-known-issues)
+> **B36 USB 2** keeps more internal memory free during update checks. FIP can still fall silent while Wi-Fi remains connected. Switch to another station, then back to FIP to resume. [Test details](edition/recovery/B36.md#verification-and-known-issues)
 
 ### On-device controls introduced in B35
 

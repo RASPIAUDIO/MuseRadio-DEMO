@@ -53,6 +53,14 @@ Recovery verifies the signed request again and reads the saved list from LittleF
 
 This is single-slot recovery. It cannot automatically roll back an authentic image that boots but fails later. Service access over USB remains necessary for a failed partition table or damaged Recovery. Neither the bootloader nor the table is updated over Wi-Fi.
 
+## Checking for updates during playback
+
+The original B36 player allocated a 12 KiB internal stack for each GitHub lookup. On the test Muse playing FIP, the first manual lookup reduced free internal memory from 21,767 to 8,919 bytes. The local HTTP endpoint and ping stopped responding, then the audio buffer ran dry. The USB console stayed responsive. The revised player uses a single sleeping worker with a PSRAM stack for the read-only lookup. Approval, flash operations and Recovery still run on their original paths.
+
+To check for regressions, start FIP and run `python lab/radio_soak.py RADIO_IP --minutes 60 > fip.jsonl` from this directory. Replace `RADIO_IP` with the device's IPv4 address. Follow the initial automatic check with five `ota check` commands over USB, waiting for each to finish. Verify the update state and HTTP status separately from the stream. An unreachable release server must never interrupt playback.
+
+The script samples the local API every five seconds and emits a final event count. Check that uptime advances, the station stays selected, the buffer stays nonempty and the audio error counters stay flat. HTTP failures are counted separately from audio events. This measures firmware telemetry and network reachability. It cannot certify the analog output or detect every brief interruption between samples.
+
 ## Emulator
 
 Prepare the simulated player in a separate short build directory with `python prepare.py F:/mfx --fixture` and pin that player with `python pin_image.py F:/mfx/build-b/muse_radio_squeezelite/firmware.bin --fixture`. Build the `fixture` environment afterwards. This isolated B23 test sender/receiver pair uses the LAN-only test feed and the same public key, and installs the signed candidate from RELEASE. For the full suite, set BASELINE to the original build pinned to rescue and BUILD to the new player build. Set FIXTURE to the simulated build folder and RELEASE to the local release folder, in addition to the variables in [the migration guide](README.md). Run the tests from a disposable directory. The separate `probe` environment tests HTTPS in esp-emu with public GitHub data and no device backup.

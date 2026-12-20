@@ -4,6 +4,8 @@
 #include <TFT_eSPI.h>
 #include <WiFi.h>
 #include <atomic>
+#include "esp_heap_caps.h"
+#include "freertos/idf_additions.h"
 namespace {
 using namespace museota;
 enum Phase { Idle, Checking, Current, NoRelease, Offline, Invalid, Available, Review, Accept, Later, Failure };
@@ -13,7 +15,7 @@ std::atomic<uint32_t> offered{0};
 std::atomic<bool> shown{false}, manual{false};
 Release candidate{};
 uint32_t nextCheck=0,reviewEnd=0;
-void scan(void*) {
+void scan() {
     Release x{};
     String url=String(base)+"latest/download/muse-b.v1";
     int code=fetch(url.c_str(),&x,sizeof(x));
@@ -31,7 +33,25 @@ void scan(void*) {
     } else if(code==-3)outcome=Invalid;
     Serial.printf("MUSE OTA HTTP %d state %d candidate %u\n",code,int(outcome),unsigned(offered.load()));
     phase.store(outcome);
-    vTaskDelete(nullptr);
+}
+// Only the read-only release lookup runs here. Keep flash writes and
+// boot selection on the original task after explicit user approval.
+void releaseWorker(void*) {
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+        scan();
+    }
+}
+bool startLookup() {
+    // The display task is the sole caller. Reuse an external stack so
+    // TLS and streaming don't compete with a 12 KiB internal stack.
+    static TaskHandle_t worker=nullptr;
+    if(!worker && xTaskCreatePinnedToCoreWithCaps(releaseWorker,"releaseCheck",12288,
+            nullptr,1,&worker,tskNO_AFFINITY,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)!=pdPASS){
+        worker=nullptr;
+        return false;
+    }
+    return xTaskNotifyGive(worker)==pdPASS;
 }
 }
 const char* museUpdateState(){
@@ -98,7 +118,7 @@ void museUpdateService(TFT_eSPI& tft,bool visible){
         nextCheck=now+86400000UL;
         offered=0;
         phase=Checking;
-        if(xTaskCreate(scan,"releaseCheck",12288,nullptr,1,nullptr)!=pdPASS)phase=Offline;
+        if(!startLookup()){result=-1;phase=Offline;}
         f=Checking;
     }
     if(f==Offline && painted!=Offline)nextCheck=now+3600000UL;
