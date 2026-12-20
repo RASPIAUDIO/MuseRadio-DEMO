@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="460" alt="Install Radio Squeezelite Edition in your browser"></a>
   <br>
-  Use Chrome on a computer and a USB data cable. <a href="#install-b33">Step-by-step guide</a>
+  Use Chrome on a computer and a USB data cable. <a href="#install-b34">Step-by-step guide</a>
 </p>
 
 **We brought our ESP32-S31 Squeezelite player to the Muse Radio S3.** Keep your Lyrion Music Server (LMS) library and multiroom setup, or use the radio on its own. No server is required for Internet radio, USB audio or AirPlay.
@@ -17,11 +17,17 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 *Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-**B33** · [Release notes](edition/recovery/B33.md) · [Voice setup](edition/recovery/VOICE.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
+**B34** · [Release notes](edition/recovery/B34.md) · [Voice setup](edition/recovery/VOICE.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
 
-> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B33 web installer includes Recovery B for future Wi-Fi updates.
+> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B34 web installer includes Recovery B for future Wi-Fi updates.
 
-### What’s new in B33
+### What’s new in B34
+
+**A short answer is enough.** When Assist asks “Red or blue?”, wait for **MIC ON** and say “Blue” or “The second one.” The radio picks up quieter voices and lets you pause briefly in the middle of a sentence.
+
+With FIP playing, the test Muse delivered all five sample phrases to Assist. Whisper transcribed all five correctly. Two conversations also continued without another wake word. [See the test setup and limitations](edition/recovery/B34.md#physical-results-on-the-office-muse-radio).
+
+### Conversations and remote controls in B33
 
 **Read the answer as you hear it.** Ask Home Assistant to play a station. If it asks “Which one?”, wait for **MIC ON** and say “FIP” without repeating the wake word.
 
@@ -208,9 +214,11 @@ After 30 seconds without input, the menu closes and playback continues. Outside 
 
 <a id="install-b31"></a>
 
-## Install B33
+<a id="install-b33"></a>
 
-**B24–B32** · On Wi-Fi, wait for the B33 banner. Hold the lower dial for 1.5 seconds, release and press again within 12 seconds to install. Leave the power connected. [Already on B33? Open settings](#which-interface-should-i-open).
+## Install B34
+
+**B24–B33 on Recovery B** · On Wi-Fi, wait for the B34 banner. Hold the lower dial for 1.5 seconds, release and press again within 12 seconds to install. Leave the power connected. [Already on B34? Open settings](#which-interface-should-i-open).
 
 ### Install directly in Chrome
 
@@ -342,7 +350,7 @@ The release sources are in [edition/](edition/). In that folder, copy `toolchain
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/mb33 33
+python recovery/prepare.py F:/mb34 34
 ```
 
 [Archived Beta 22 application image](edition/releases/beta22/application-fcd6f280eafb9f99.bin) · 4,150,432 bytes · offset `0x400000` on a verified r35 layout.

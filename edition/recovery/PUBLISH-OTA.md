@@ -5,7 +5,7 @@ The Muse checks the **Latest** release of [RASPIAUDIO/MuseRadio-DEMO](https://gi
 ## Check the starting point
 
 - Use a Muse Radio ESP32-S3 with 8 MiB flash and signed Recovery B from B24 or later. Check `layout` and `firmware` at `http://<radio-ip>/api/system`. Earlier layouts need USB migration. See [the B25 test record](B25-TESTS.md) for a previous update.
-- Check existing tags, drafts and deployed versions. Choose a strictly higher number and never reuse it. For example, after B33 use 34 if still available. Keep the two asset names fixed.
+- Check existing tags, drafts and deployed versions. Choose a strictly higher number and never reuse it. For example, after B34 use 35 if still available. Keep the two asset names fixed.
 - Review and commit the source, public trust header and release notes. Exclude private keys, local test credentials, flash backups and build folders. Verify the origin and use the exact source commit that produced the candidate.
 - Use the provisioned Windows account on the [build workstation](../../AGENTS.md). Keep a recoverable private backup of the signing key. Never run `--init` for an update. Installed radios trust the existing public key.
 
@@ -15,7 +15,7 @@ Run these blocks in one PowerShell session at the repository root. Adjust the dr
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$n = 34
+$n = 35
 $tag = "muse-b-$n"
 $repo = 'RASPIAUDIO/MuseRadio-DEMO'
 $work = "F:\mb$n"

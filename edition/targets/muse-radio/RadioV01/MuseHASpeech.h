@@ -8,7 +8,7 @@ namespace MuseHA {
 struct Mono {
   uint32_t down=0, sumFrames=0;
   int32_t sum=0;
-  // Only for the local Nabu detector. Select the coherent sum on boards
+  // For selected wake models and automatic turns, sum coherently on boards
   // where the mic channels have opposite polarity. Use 50 ms windows and
   // hysteresis so a momentary null or silence does not flip the mix.
   unsigned window=0;

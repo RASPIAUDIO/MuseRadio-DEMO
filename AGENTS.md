@@ -1,6 +1,6 @@
 # Vibe-code your Muse Radio
 
-**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Radio Squeezelite Edition · B33
+**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Radio Squeezelite Edition · B34
 
 [Copy the prompt](#give-this-to-your-agent) · [Hardware](#hardware-map) · [Audio codec](#es8388-field-guide) · [USB commands](#talk-to-the-radio) · [Build](#build-the-right-firmware) · [Fast tests](#test-in-seconds) · [Emulation](#run-the-firmware-without-a-radio) · [Installation](#put-it-on-a-radio)
 
@@ -45,13 +45,15 @@ request. Answer in my language.
 
 The examples are project ideas. A voice assistant would also need a trigger, speech processing, a privacy choice and a path for the reply. Plugging in microphones alone gives you audio capture.
 
-## B33 local integration
+## B34 local integration
 
 [Local wake detection](edition/targets/muse-radio/network_audio_components/muse_wake/README.md) runs one selected keyword at a time. Preserve physical activation on VOL, disarming on save and reboot, and the separation between detection and Assist audio. Use the host tests in `edition/recovery/lab` and check both System settings transports.
 
-For B33 use `python edition/recovery/prepare.py F:/mb33 33` with a fresh build directory. Preserve the 28-socket network setting, use the [USB installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and never write an old app at 0x400000 on layout B. Hold the station dial for 0.4 seconds to begin local capture and release to send. See the [illustrated voice guide](edition/recovery/VOICE.md).
+For B34 use `python edition/recovery/prepare.py F:/mb34 34` with a fresh build directory. Preserve the 28-socket network setting, use the [USB installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and never write an old app at 0x400000 on layout B. Hold the station dial for 0.4 seconds to begin local capture and release to send. See the [illustrated voice guide](edition/recovery/VOICE.md).
 
-Read [the Home Assistant guide](edition/recovery/HOME_ASSISTANT.md) before changing buttons or audio ownership. The B33 Recovery B build uses the same Squeezelite application. Follow `MuseHA.cpp`, `MuseHAProto.h`, `MuseHASpeech.h`, `UsbAudioService.cpp`, the playback footer and `edition/recovery/stage.py` for the dial and OTA precedence. Keep API keys USB-only and preserve the physical microphone gate. Test with `assist_test.cpp` and `duplex_sim.py` in an isolated namespace.
+Read [the Home Assistant guide](edition/recovery/HOME_ASSISTANT.md) before changing buttons or audio ownership. The B34 Recovery B build uses the same Squeezelite application. Follow `MuseHA.cpp`, `MuseHAProto.h`, `MuseHASpeech.h`, `UsbAudioService.cpp`, the playback footer and `edition/recovery/stage.py` for the dial and OTA precedence. Keep API keys USB-only and preserve the physical microphone gate. Test with `assist_test.cpp` and `duplex_sim.py` in an isolated namespace.
+
+Read [B34 quiet speech](edition/recovery/B34.md) before changing WakePolicy.h or the Assist microphone path. Run wake_test.cpp and the two-turn Assist emulation with MUSE_TEST_QUIET_REPLY=1. Keep gain and pause handling limited to locally buffered automatic turns.
 
 Read [B33 conversations and IR](edition/recovery/B33.md) before changing MuseHA.cpp or MuseRemote.h. Keep follow-ups opt-in and limited to explicit Assist requests after spoken playback. Test /api/remote over Wi-Fi and USB. Learned keys must never authorize OTA.
 

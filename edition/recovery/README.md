@@ -10,7 +10,7 @@ This branch targets devices provisioned for Recovery B. The Radio Squeezelite Ed
 
 [Home Assistant technical guide](HOME_ASSISTANT.md) · optional encrypted Assist and station shortcuts in this same player.
 
-[Illustrated voice setup](VOICE.md) · [B33 conversations and infrared controls](B33.md) · [B32 timers](B32.md)
+[Illustrated voice setup](VOICE.md) · [B34 quiet speech tests](B34.md) · [B33 conversations and infrared controls](B33.md) · [B32 timers](B32.md)
 
 ## 8 MiB flash map
 

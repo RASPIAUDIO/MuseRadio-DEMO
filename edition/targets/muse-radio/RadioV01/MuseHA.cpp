@@ -169,6 +169,7 @@ void hit(unsigned stamp,unsigned event) {
     show("MIC ON   CHECK exits");
     return;
   }
+  const bool reverse=local.converter.reverseRight;
   wakeMask(0);
   lastTurn=millis();
   if (event==MuseWake::Stop) {
@@ -187,6 +188,9 @@ void hit(unsigned stamp,unsigned event) {
   if (!audio->mic) { disarm(); show("Not enough memory   MIC OFF"); return; }
   audio->clear();
   automatic=true; abortRun=false; pressedAt=millis();
+  // Keep the channel polarity found during wake detection, never the
+  // previous samples. Otherwise opposite-polarity mics cancel quiet words.
+  local.converter.reverseRight=reverse;
   endpoint={};
   phase=Stage::AutoCapture;
   if (MuseWake::stop(prefsWake)) wakeMask(MuseWake::Stop);
@@ -303,7 +307,7 @@ void microphone(const uint8_t* stereo,size_t bytes) {
         show("Sending to Assist...");
         break;
     }
-  }, (quick || phase==Stage::Idle) && MuseWake::trackPolarity(MuseWake::keyword(prefsWake.load())));
+  }, (quick || phase==Stage::Idle || phase==Stage::AutoCapture) && MuseWake::trackPolarity(MuseWake::keyword(prefsWake.load())));
 }
 bool render(uint32_t rate,int32_t* stereo,size_t frames,bool idle) {
   if (phase==Stage::Idle) return false;
@@ -449,7 +453,9 @@ struct Session {
     discardMic();
     audio->mic=static_cast<int16_t*>(heap_caps_malloc(Speech::limit*sizeof(int16_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
     if (!audio->mic) return false;
+    const bool reverse=local.converter.reverseRight;
     wakeMask(0); local={}; endpoint={}; audio->clear();
+    local.converter.reverseRight=reverse;
     quick=false; historyBytes=0; continuing=true;
     ++rounds; ++followups;
     pressedAt=lastTurn=millis();
@@ -787,8 +793,12 @@ bool timerEvent(Fields f) {
       if (continuing.exchange(false)) p.text(2,conversation);
       else rounds=0;
       conversation[0]=0;
-      p.number(3,1);
-      const uint8_t settings[]={8,2,16,24}; // noise suppression 2, AGC 24 dBFS
+      // Buffered automatic turns already have a local endpoint. A second
+      // server VAD can discard words after a hesitation. Keep USE_VAD for
+      // live verification and the existing push-to-talk path.
+      const bool buffered=automatic && !quick;
+      p.number(3,buffered ? 0 : 1);
+      const uint8_t settings[]={8,uint8_t(buffered ? 0 : 2),16,24}; // suppression, AGC target
       p.bytes(4,settings,sizeof(settings));
       if (quick) {
         const auto c=prefsWake.load();
@@ -816,8 +826,13 @@ bool timerEvent(Fields f) {
         {
           std::lock_guard<std::mutex> guard(audioLock);
           if (quick && !verificationReady()) { cancel(); break; }
+          if (automatic && !quick) audio->readMic=endpoint.resumeAt(audio->readMic);
           n=std::min(320U,audio->writeMic-audio->readMic);
           if (n && !audio->take(block,n)) return false;
+          if (n && automatic && !quick) {
+            const int gain=int(endpoint.gain());
+            for (unsigned j=0;j<n;++j) block[j]=int16_t(block[j]*gain);
+          }
           if (!n && capturing()) break;
         }
         auto p=link.packet();

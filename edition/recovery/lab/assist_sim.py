@@ -158,9 +158,22 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
                 assert h['replies']==1 and not starts[0][0]
                 if follow=='yes':
                     assert h['followups']==1 and h['listening']
+                    previous_packets=len(audio)
                     Path('reply').touch()
                     await waitfor(lambda:len(starts)==2 and len(cancels)==2,25)
                     assert starts[1][0]=='test-turn' and not starts[1][3]
+                    if os.getenv("MUSE_TEST_QUIET_REPLY"):
+                        # Only buffered turns should disable the second VAD.
+                        assert not (starts[0][1] & 1 or starts[1][1] & 1)
+                        data=b"".join(audio[previous_packets:])
+                        pcm=[v[0] for v in struct.iter_unpack("<h",data)]
+                        # Check both words actually reached Assist, not just a start event.
+                        peaks=[i for i,v in enumerate(pcm) if abs(v)>35]
+                        assert peaks and 9800 < peaks[-1]-peaks[0] < 13200
+                        assert any(6000 < b-a < 8500 for a,b in zip(peaks,peaks[1:]))
+                        assert 150 < max(map(abs, pcm)) <= 16384
+                        assert len(pcm)-peaks[-1]>19200
+                        print("PASS quiet reply and second syllable across 1 s gap")
                     event('INTENT_END',speech='Playing FIP',conversation_id='test-turn',continue_conversation='0')
                     event('RUN_END')
                 else:

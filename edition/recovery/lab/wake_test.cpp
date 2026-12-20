@@ -40,19 +40,60 @@ int main() {
   feedPair(-32768,32767,true); assert(last==-32767);
   feedPair(32767,-32768,true); assert(last==32767);
   feedPair(1024,0,true); assert(last==512);
-  int16_t block[160]{};
   Endpoint e{};
-  for(int i=0;i<359;i++) assert(e.update(block)==Endpoint::More);
-  assert(e.update(block)==Endpoint::Drop);
-  e={};
-  for(auto& x:block)x=-320;
-  for(int i=0;i<120;i++) assert(e.update(block)==Endpoint::More);
-  for(auto& x:block)x=0;
-  for(int i=0;i<89;i++) assert(e.update(block)==Endpoint::More);
-  assert(e.update(block)==Endpoint::Send);
-  e={};
-  for(auto& x:block)x=-32768;
-  for(int i=0;i<1199;i++) assert(e.update(block)==Endpoint::More);
-  assert(e.update(block)==Endpoint::Drop);
-  puts("PASS 60 configurations, invalid inputs, scores, silence, endpoint, sustained noise");
+  auto step=[&](int amplitude, int offset=0) {
+    int16_t block[160]{};
+    for (unsigned i=0;i<160;i++) block[i]=int16_t(offset+(i%32<16?amplitude:-amplitude));
+    return e.update(block);
+  };
+  auto more=[&](unsigned count,int amplitude,int offset=0) {
+    while(count--) assert(step(amplitude,offset)==Endpoint::More);
+  };
+  auto finished=[&](unsigned floor) {
+    unsigned ms=0;
+    for(;;) {
+      auto r=step(int(floor));
+      ms+=10;
+      if(r==Endpoint::Send) break;
+      assert(r==Endpoint::More && ms<1500);
+    }
+    assert(ms>=1300 && ms<=1420);
+  };
+  for(int noise:{0,6,16,30}) {
+    e={}; more(359,noise,550);
+    assert(step(noise,550)==Endpoint::Drop);
+  }
+  for (unsigned v=0;v<=32768;v++) {
+    e.peak=v;
+    assert(e.gain()>=1 && e.gain()<=8);
+    assert(e.gain()==1 || v*e.gain()<=16384);
+  }
+  e={}; more(15,0); more(7,80); assert(e.gain()==8);
+  more(1,0,-32768); assert(e.gain()==1);
+  // Strong playback tail, then isolated clicks. No cumulative starts.
+  e={}; more(10,1100); more(9,4);
+  for(unsigned i=0;i<17;i++){more(1,1800);more(19,5);}
+  assert(step(5)==Endpoint::Drop);
+  // A quiet short reply, followed by a quiet trailing syllable.
+  e={}; more(30,6); more(8,38); assert(e.started);
+  more(105,6); more(7,22); finished(6);
+  // A word broken by one unvoiced gap with a raised noise floor.
+  e={}; more(22,17);more(4,75);more(4,16);more(4,75);assert(e.started);
+  finished(17);
+  // Return to speech after a one-second hesitation.
+  e={}; more(18,3); more(45,200); more(110,3); more(18,88); finished(3);
+  assert(e.nGaps==1);
+  assert(e.gaps[0].first>=160*(18+45+22));
+  assert(e.gaps[0].next<160*(18+45+110));
+  for (unsigned i=0;i<e.frames*160;i+=320) {
+    auto next=e.resumeAt(i);
+    if (i==e.gaps[0].first) assert(next==e.gaps[0].next);
+    else assert(next==i);
+  }
+  e={}; more(25,4); more(16,60); more(50,4); more(16,60); finished(4);
+  assert(!e.nGaps);
+  e={}; more(25,2); more(1174,3200); assert(step(3200)==Endpoint::Drop);
+  // Silence and a saturated DC input both time out locally.
+  e={};more(359,0,-32768);assert(step(0,-32768)==Endpoint::Drop);
+  puts("PASS wake settings, polarity, short quiet turns, gaps, clicks, DC, noise and timeout");
 }

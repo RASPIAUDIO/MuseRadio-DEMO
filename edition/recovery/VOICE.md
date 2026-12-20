@@ -1,6 +1,14 @@
 # Muse Radio · Wake words and voice controls
 
-[Install B33](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
+[Install B34](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
+
+## B34 · Answer quietly
+
+Wait for **MIC ON**, then answer in your normal voice. A short reply such as “Blue” works when the agent has asked you to choose a color. You can hesitate mid-sentence. About 1.4 seconds of quiet ends your reply. If you say nothing, the radio closes the local capture after 3.6 seconds without sending it.
+
+If the start of your answer is missing, wait until the spoken question finishes and the microphone opens. If you need longer pauses, hold the station dial for push-to-talk and release it at the end of the question. Wake sensitivity controls detection of the wake word itself. Quiet-speech handling is automatic.
+
+[How B34 handles speech and what we tested](B34.md)
 
 ## B33 · See and hear Assist
 

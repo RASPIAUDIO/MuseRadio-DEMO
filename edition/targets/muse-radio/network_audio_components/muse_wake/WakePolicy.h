@@ -30,19 +30,75 @@ struct Scores {
     return total>=cutoff*5;
   }
 };
-// Conservative endpoint on 10 ms mono frames. Ignore speaker tail after ducking.
-// A missed start, missing input or sustained noise must never authorize a send.
+// Local automatic capture only. A 10 ms block at 16 kHz. Keep the samples
+// from before detection in the utterance, but never send a silent timeout.
 struct Endpoint {
   enum Decision { More, Send, Drop };
-  unsigned frames=0, speech=0, quiet=0;
+  static constexpr unsigned guard=12, wait=360, limit=1200, hangover=135;
+  unsigned frames=0, quiet=0, noise=0, recent=0;
+  bool started=false;
+  unsigned peak=0;
+  // One fixed gain for the entire buffered turn. Leave at least 6 dB
+  // headroom when boosting and never attenuate a loud speaker.
+  unsigned gain() const {
+    if (!peak || peak>=16384) return 1;
+    return peak<=2048 ? 8 : 16384/peak;
+  }
+  // Mark the interior of a long hesitation only after speech resumes.
+  // Leave 220 ms at both edges. Align to full 20 ms transport packets.
+  // Keep the original buffer intact for secure cleanup after the turn.
+  struct Gap { unsigned first, next; };
+  static constexpr unsigned minPause=70, edge=22;
+  Gap gaps[limit/minPause]{};
+  unsigned nGaps=0, cursor=0;
+  unsigned resumeAt(unsigned sample) {
+    if (cursor<nGaps && gaps[cursor].first==sample) return gaps[cursor++].next;
+    return sample;
+  }
+  int32_t dc=0;
   Decision update(const int16_t* block) {
-    if (++frames>=1200) return Drop;
-    if (frames<=12) return More;
-    unsigned level=0;
-    for (unsigned i=0;i<160;i++) level+=block[i]<0 ? -int(block[i]) : int(block[i]);
-    if (level>=160*110) { ++speech; quiet=0; }
-    else if (++quiet>=90 && speech>=12) return Send;
-    if (frames>=360 && speech<12) return Drop;
+    if (++frames>=limit) return Drop;
+    // Remove DC and low rumble for the detector only. The voice path keeps
+    // the original PCM. Use a fixed-point 80 Hz high-pass at 16 kHz.
+    unsigned sum=0;
+    for (unsigned i=0;i<160;i++) {
+      const int raw=block[i];
+      const unsigned magnitude=unsigned(raw<0 ? -raw : raw);
+      if (magnitude>peak) peak=magnitude;
+      const int sample=raw-dc/32;
+      dc+=sample;
+      sum+=unsigned(sample<0 ? -sample : sample);
+    }
+    const unsigned level=sum/160;
+    // Let playback decay. Estimate background from the quiet end of this
+    // window. A speaker tail must not set the threshold for the whole turn.
+    if (frames<=guard) {
+      if (frames==6 || (frames>6 && level<noise)) noise=level;
+      return More;
+    }
+    if (!started) {
+      // Follow a falling floor quickly, but do not learn a word as noise.
+      if (level<noise) noise=(noise*3+level)/4;
+      const unsigned onset=noise*2+10;
+      recent=((recent<<1) | unsigned(level>=24 && level>=onset)) & 0x0fff;
+      // Six active frames in 120 ms can be one short word. Isolated
+      // clicks spread over the listening window cannot add up to a turn.
+      if (__builtin_popcount(recent)>=6) {
+        started=true;
+        recent=0;
+      } else if (frames>=wait) return Drop;
+    } else {
+      const unsigned sustain=noise*2+6;
+      recent=((recent<<1) | unsigned(level>=16 && level>=sustain)) & 255;
+      if (__builtin_popcount(recent)>=4) {
+        if (quiet>=minPause && nGaps<limit/minPause) {
+          const unsigned first=(frames-1-quiet+edge+1)/2;
+          const unsigned next=(frames-1-edge)/2;
+          gaps[nGaps++]={first*320,next*320};
+        }
+        quiet=0;
+      } else if (++quiet>=hangover) return Send;
+    }
     return More;
   }
 };
