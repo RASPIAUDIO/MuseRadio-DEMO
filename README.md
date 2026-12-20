@@ -1,13 +1,11 @@
 # Muse Radio S3 · Squeezelite Edition
 
-**B35 is available over USB** · [Release notes and tests](edition/recovery/B35.md) · [Try the menus on your computer](edition/tools/emulator/README.md)
-
-**Local development build** · [B36 alarm clock, preset shortcuts, station search, meters and transitions](edition/recovery/B36.md)
+**B36 is available over USB** · [Release notes and tests](edition/recovery/B36.md) · [Try the menus on your computer](edition/tools/emulator/README.md)
 
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="460" alt="Install Radio Squeezelite Edition in your browser"></a>
   <br>
-  Use Chrome on a computer and a USB data cable. <a href="#install-b35">Step-by-step guide</a>
+  Use Chrome on a computer and a USB data cable. <a href="#install-b36">Step-by-step guide</a>
 </p>
 
 **We brought our ESP32-S31 Squeezelite player to the Muse Radio S3.** Keep your Lyrion Music Server (LMS) library and multiroom setup, or use the radio on its own. No server is required for Internet radio, USB audio or AirPlay.
@@ -21,15 +19,38 @@ Press **3** for FIP, plug in a laptop for USB audio, or pick **Muse Radio** in L
 
 *Live radio on the left, an LMS album on the right. Both screens were captured from Beta 18 running in an emulator. Palm FM, Mira Cove and the artwork were created for this guide.*
 
-**B35** · [Release notes](edition/recovery/B35.md) · [Voice setup](edition/recovery/VOICE.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
+**B36** · [Release notes](edition/recovery/B36.md) · [Voice setup](edition/recovery/VOICE.md) · [Remote control](#muse-infrared-remote) · [Compare editions](#lms-is-optional) · [Update over Wi-Fi](edition/recovery/OTA.md) · [Set up Wi-Fi](#connect-to-wi-fi) · [Connect LMS](#connect-lyrion-music-server) · [Browse LMS](#browse-lms-on-the-radio) · [Test results](edition/MUSE-RESULTS.md)
 
-> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B35 web installer includes Recovery B for future Wi-Fi updates.
+> **For Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.** Back up your radio first. The web installer checks storage before writing and keeps compatible presets and Wi-Fi settings by default. The B36 web installer includes Recovery B for future Wi-Fi updates.
 
-### What’s new in B35
+## New in B36
+
+**Set up Wi-Fi with the lower dial.** On the QR screen, press the dial to start. Turn to highlight a network or a character and press to select it. Press **CHECK** to connect. The phone and USB setup options are still available.
+
+| Start on the radio | Pick a network | Enter the password |
+| --- | --- | --- |
+| ![Press the lower dial beside the QR code](edition/docs/guide/b36/wifi-start.gif) | ![Choose a nearby Wi-Fi network](edition/docs/guide/b36/wifi-choose.gif) | ![Select letters, digits and symbols](edition/docs/guide/b36/wifi-type.gif) |
+
+**Wake up to your favorite station.** Hold **CHECK** for five seconds and choose **Alarm clock**. Set a repeat schedule, volume, fade-in and snooze. The radio can play a local chime if the station fails. Leave the Muse powered and check the clock after a cold start. It needs network time before the alarm can ring.
+
+| Alarm clock | Save a favorite | Mono VU meter |
+| --- | --- | --- |
+| ![Alarm settings](edition/docs/guide/b36/alarm.png) | ![Preset 2 saved](edition/docs/guide/b36/favorite.png) | ![Single analog needle next to the cover](edition/docs/guide/b36/vu.png) |
+| Press **1** to snooze or **3** to stop. | Hold **1**, **2** or **3** for two seconds during internet radio playback to replace that preset. | Choose **Screen → Meters → Analog VU**. One needle follows both channels. Sound stays stereo. |
+
+- **Find stations** by country, genre or language in **System → Radio Settings → Find stations with Radio Browser** over USB or Wi-Fi. Review the stream and preset before saving.
+- **Soften source changes** with **Sources → Source fade**. The first stream fades down and the next fades in when audio arrives.
+- **Configure the alarm** from **System → Display & sources** over USB or Wi-Fi, or use the radio on its own.
+
+[Illustrated B36 guide](edition/recovery/B36.md) · [Hardware tests and known issues](edition/recovery/B36.md#verification-and-known-issues)
+
+> **USB release.** We observed network dropouts on two starts and a failed online update check. A further restart restored playback. [Test details](edition/recovery/B36.md#verification-and-known-issues)
+
+### On-device controls introduced in B35
 
 **Hold ✓ for five seconds.** Pick a clock, change the sound, set a sleep timer or choose how the radio starts, all with the lower dial. Find the same display and source options in **System → Display & sources** over Wi-Fi or USB. [Button guide](#settings-on-the-radio)
 
-The new station list keeps names visible while you browse. The playback screen gives covers more space and shows button hints. With LMS connected, try Podcasts and the longer library lists. Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) for the UI, player and emulator work.
+The station list keeps names visible while you browse. The playback screen gives covers more space and shows button hints. With LMS connected, try Podcasts and the longer library lists. Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) for the UI, player and emulator work.
 
 **For developers** · Run `python firmware.py menu` from `edition/` to try the settings and LMS menus at desktop speed with sample data. Hold ✓ for five seconds to open Settings. [Fast UI and full ESP32-S3 emulation](edition/tools/emulator/README.md)
 
@@ -179,7 +200,7 @@ If two network sources compete, **AirPlay** has first priority, followed by **Se
 | --- | --- |
 | **Volume** · upper dial | Turn for level, press to mute or unmute. Hold for about 1.2 seconds and release to view audio diagnostics. Press any button to close them. |
 | **Stations** · lower dial | Turn to browse saved stations and press to play the highlighted one. While LMS plays, press to pause or resume. Hold for push-to-talk. |
-| **1 · 2 · 3** | Jump to a station even during USB playback. The defaults are RFI, France Culture and FIP. You can replace all three. In the menus and on the Squeezelite page, they do what the hints at the bottom of the screen show. |
+| **1 · 2 · 3** | Jump to a station even during USB playback. The defaults are RFI, France Culture and FIP. Hold a key for two seconds during internet radio playback to replace that preset. In the menus and on the Squeezelite page, they do what the hints at the bottom of the screen show. |
 | **CHECK** · short press | Cycle through Radio → USB → Squeezelite → Radio. Squeezelite appears only while LMS is connected. During an incoming network stream, return to the local source. |
 | **CHECK** · hold 5 seconds | Open the [settings menu](#settings-on-the-radio). Tap **CHECK** to leave it. |
 
@@ -193,14 +214,15 @@ Hold **CHECK** for five seconds. Turn the lower dial to move and press it to sel
 
 | Menu | What you can change |
 | --- | --- |
-| **Connections** | Check Home Assistant and Sendspin status or open the [Wi-Fi setup portal](#connect-to-wi-fi) for your phone |
-| **Screen** | Colour, brightness, screen off on battery (30 seconds by default) and on USB power, a dim clock instead of a black screen, time zone |
-| **Sources** | Start-up source (Radio, USB audio, Squeezelite or the last used). Optional return to radio from silent standby when LMS, AirPlay, Spotify or Sendspin stops, or when the USB cable is pulled. |
+| **Connections** | Check Home Assistant and Sendspin status or open the [Wi-Fi setup portal](#connect-to-wi-fi) for dial or phone setup |
+| **Screen** | Colour, brightness, screen off on battery (30 seconds by default) and on USB power, a dim clock instead of a black screen, time zone and Spectrum or Analog VU |
+| **Sources** | Start-up source (Radio, USB audio, Squeezelite or the last used). Optional return to radio from silent standby when LMS, AirPlay, Spotify or Sendspin stops, or when the USB cable is pulled. Enable Source fade for softer transitions. |
 | **Sleep timer** | Mute and turn the screen off after 15 to 90 minutes |
 | **Audio** | Diagnostics, equalizer, loudness and ten band gains |
 | **Voice** | Wake word, sensitivity and conversation. Changing a voice setting disarms local wake detection. Hold VOL for three seconds on the playback screen to arm it again. |
 | **System** | Check for updates, restart, forget Wi-Fi. Press twice to confirm. |
 | **About** | Firmware, IP address, Wi-Fi, battery, memory, CPU frequency, uptime and LMS server |
+| **Alarm clock** | Schedule a station or chime, choose the volume and set fade-in and snooze |
 
 ## Muse infrared remote
 
@@ -247,13 +269,15 @@ After 30 seconds without input, the menu closes and playback continues. Outside 
 
 <a id="install-b33"></a>
 
-## Install B35
+<a id="install-b35"></a>
 
-**USB update.** Install B35 from the webloader. This release does not trigger an OTA notification. Leave **Erase all** unchecked to keep compatible settings.
+## Install B36
+
+**USB update.** Install B36 from the webloader. This release does not trigger an OTA notification. Leave **Erase all** unchecked to keep compatible settings.
 
 ### Install directly in Chrome
 
-1. Open the [Muse Radio S3 installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) in desktop Chrome. Check that the installer shows B35. Connect a USB data cable.
+1. Open the [Muse Radio S3 installer](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) in desktop Chrome. Check that the installer shows **B36**. Connect a USB data cable.
 2. Hold the BOOT button inside the headphone jack while powering on, then release it. Leave **Erase all** off. Click **Install Radio Squeezelite Edition** and choose the ESP32-S3 bootloader port.
 3. Wait for verification. Restart normally, click **Open settings over USB**, then select the running Muse Radio. Its port name can change after the update.
 4. To roll back from layout B, restore your own complete backup. A clean r35 reinstall requires **Erase all** and loses your settings.
@@ -294,7 +318,9 @@ Do not use this kit on layout B.
 
 ### Connect to Wi-Fi
 
-**On the radio · local B36 build** — Press the lower knob on the QR screen. Turn to choose a network or a character, press to select it, then press **CHECK** to connect. [See the three animated steps](edition/recovery/B36.md#connect-with-just-the-radio).
+**On the radio** — Press the lower knob on the QR screen. Turn to choose a network or a character, press to select it, then press **CHECK** to connect. [See the three animated steps](edition/recovery/B36.md#connect-with-just-the-radio).
+
+Press **3** during password entry to switch character groups, **2** to delete and **1** to go back. Hold the upper dial to reveal the password briefly. Use the phone or USB option for accented characters.
 
 **From your computer** — Choose **Open settings over USB → Wi-Fi**. Pick a scanned network or enter a hidden SSID, type the password and click **Save network**. Use **Scan again** if needed. The eye button shows or hides your entry. **Quick Wi-Fi setup** offers a shorter Improv Serial path.
 
@@ -383,7 +409,7 @@ The release sources are in [edition/](edition/). In that folder, copy `toolchain
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/mb35 35
+python recovery/prepare.py F:/mb36 36
 ```
 
 [Archived Beta 22 application image](edition/releases/beta22/application-fcd6f280eafb9f99.bin) · 4,150,432 bytes · offset `0x400000` on a verified r35 layout.
