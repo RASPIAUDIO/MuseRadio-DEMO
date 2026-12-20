@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include "WakeDecimator.h"
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -11,7 +12,7 @@ namespace MuseWake {
 // Mono 16 kHz acoustic reference, after the player EQ and before the analog
 // gain. Single producer. The detector never waits for the playback task.
 struct Echo {
-  static constexpr unsigned size=4096,taps=80, block=160;
+  static constexpr unsigned size=4096,taps=112, block=160;
   struct alignas(16) Buffers {
     int16_t history[size];
     float weight[taps], x[taps+block];
@@ -24,11 +25,13 @@ struct Echo {
   std::atomic<unsigned> head{0}, discontinuity{0}, processed{0}, slips{0}, removed{0};
   std::atomic<unsigned> alignment{0},correlation{0};
   std::atomic_flag writer=ATOMIC_FLAG_INIT;
+  WakeDecimator decimator;
   unsigned rate=0,source=0,phase=0,count=0;
   int32_t sum=0;
   int64_t last=0;
   unsigned cursor=0,generation=0,tick=0,grid=0,lastEnd=0,idle=0,age=0;
   float previousMic=0, previousOut=0;
+  unsigned poor=0;
   bool synced=false;
   bool init() {
     buf=(Buffers*)heap_caps_aligned_calloc(16,1,sizeof(Buffers),MALLOC_CAP_8BIT|MALLOC_CAP_SPIRAM);
@@ -38,12 +41,19 @@ struct Echo {
     if (!enabled.load() || !frames || !pcm || hz<8000 || hz>192000 || writer.test_and_set()) return;
     const auto now=esp_timer_get_time();
     if (hz!=rate || source!=src || now-last>95000) {
-      rate=hz; source=src; phase=count=0; sum=0;
+      rate=hz; source=src; phase=count=0; sum=0; decimator={};
       ++discontinuity;
     }
     last=now;
     auto end=head.load();
-    for (;frames;--frames,pcm+=2) {
+    if (hz==44100 || hz==48000) {
+      const auto period=hz/100;
+      for (;frames;--frames,pcm+=2) {
+        int16_t sample;
+        if (decimator.push((pcm[0]>>16)+(pcm[1]>>16),period,sample))
+          buf->history[end++&(size-1)]=sample;
+      }
+    } else for (;frames;--frames,pcm+=2) {
       sum+=(pcm[0]>>16)+(pcm[1]>>16); ++count;
       phase+=16000;
       if (phase<hz) continue;
@@ -58,7 +68,7 @@ struct Echo {
     writer.clear();
   }
   void reset() {
-    synced=false; tick=0; age=0;
+    synced=false; tick=0; age=poor=idle=0;
     previousOut=previousMic=0;
     alignment=correlation=removed=0;
   }
@@ -101,13 +111,18 @@ struct Echo {
     if(best<(synced?0.57f:0.43f)) return;
     const auto target=end-block-peakAt+18;
     const int delta=int(target-cursor);
-    if (synced && delta>=-11 && delta<=24) return;
+    // Timestamps track completed TX writes. A callback boundary can move
+    // substantially without changing the acoustic path. Keep a working
+    // filter through periodic music peaks and near-end speech.
+    if (synced && ((delta>=-11 && delta<=24) || (!poor && removed>=45))) return;
     if (synced) ++slips;
+    // Keep the learned room response on a timing slip. A new source,
+    // a dropped input block or a divergent filter still gets a clean start.
+    if (!synced) memset(buf->weight,0,sizeof(buf->weight));
     cursor=target;
     alignment=peakAt;
-    memset(buf->weight,0,sizeof(buf->weight));
     previousMic=previousOut=0;
-    age=0;
+    age=poor=0;
     synced=true;
   }
   // Prewhitened normalized LMS. Learn the short loudspeaker-to-mic response.
@@ -120,7 +135,7 @@ struct Echo {
     if (synced && (head.load()-cursor>size-2*taps || head.load()-cursor<block)) {
       ++slips; reset();
     }
-    if (tick++%(synced?12:5)==0) align(mic,end);
+    if (tick++%(synced && poor<4 ? 12:5)==0) align(mic,end);
     if (!synced) { emit(mic,block);return; }
     constexpr float alpha=.86f;
     float* const x=buf->x;
@@ -134,7 +149,8 @@ struct Echo {
     float power=0;
     for(unsigned i=0;i<taps-1;i++)power+=x[i]*x[i];
     float inEnergy=0,outEnergy=0;
-    const float step=age<22 ? .38f : .092f;
+    // Do not train on a competing talker. Slow down after convergence.
+    const float step=age<12 ? .42f : poor>1 ? .035f : .105f;
     for(unsigned i=0;i<block;i++) {
       const float newest=x[i+taps-1];
       power+=newest*newest;
@@ -160,6 +176,7 @@ struct Echo {
     }
     // Preserve the unmodified signal if subtraction adds energy.
     removed=outEnergy<inEnergy ? unsigned(100.f*(1.f-sqrtf(outEnergy/inEnergy))) : 0;
+    poor=removed<20 && inEnergy>block*400.f ? poor+1 : 0;
     emit(outEnergy<inEnergy?buf->residual:mic,block);
   }
 };

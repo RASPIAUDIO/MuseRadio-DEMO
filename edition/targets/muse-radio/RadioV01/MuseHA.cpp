@@ -38,7 +38,7 @@ std::atomic<unsigned> presses{0};
 std::atomic<uint32_t> lastMusic{0};
 std::mutex audioLock, uiLock;
 Speech* audio=nullptr;
-// Wake configuration persists, consent does not. Only the VOL GPIO can arm.
+// Local consent survives restart. Remote voice changes require confirmation on the radio.
 constexpr unsigned defaults=MuseWake::pack(0,0,1);
 std::atomic<unsigned> replies{0},followups{0};
 std::atomic<bool> continuing{false};
@@ -305,12 +305,12 @@ bool banner(char* line,size_t size,bool& listening,TimerGauge& gauge) {
   snprintf(line,size,"%s",message+offset);
   return true;
 }
-void microphone(const uint8_t* stereo,size_t bytes) {
+void microphone(const uint8_t* stereo,size_t bytes,bool native48) {
   if (!wantsSamples()) return;
   std::unique_lock<std::mutex> guard(audioLock,std::try_to_lock);
   if (!guard) return;
   if (MuseDuplex::control.mode!=MuseDuplex::Mode::Off) return;
-  if (phase==Stage::Holding && capturing()) { audio->capture(stereo,bytes); return; }
+  if (phase==Stage::Holding && capturing()) { audio->capture(stereo,bytes,native48); return; }
   if (!armed || !screenOk || !wantsSamples()) return;
   local.converter.convert(stereo,bytes,[](int16_t sample) {
     if (history && negotiated && (mask&MuseWake::Main)) history->add(sample);
@@ -331,7 +331,7 @@ void microphone(const uint8_t* stereo,size_t bytes) {
         show("Sending to Assist...");
         break;
     }
-  }, (quick || phase==Stage::Idle || phase==Stage::AutoCapture) && MuseWake::trackPolarity(MuseWake::keyword(prefsWake.load())));
+  }, (quick || phase==Stage::Idle || phase==Stage::AutoCapture) && MuseWake::trackPolarity(MuseWake::keyword(prefsWake.load())),native48);
 }
 bool render(uint32_t rate,int32_t* stereo,size_t frames,bool idle) {
   if (phase==Stage::Idle) return false;

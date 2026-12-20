@@ -45,6 +45,9 @@ struct Endpoint {
   unsigned frames=0, quiet=0, noise=0, recent=0;
   bool started=false;
   unsigned peak=0;
+  // Retain a conservative speech level across a turn. Require four
+  // adjacent frames so that a click cannot set the release threshold.
+  unsigned history[3]{}, sustained=0, tailFrames=0, tailHot=0, tailRun=0;
   // One fixed gain for the entire buffered turn. Leave at least 6 dB
   // headroom when boosting and never attenuate a loud speaker.
   unsigned gain() const {
@@ -83,6 +86,10 @@ struct Endpoint {
       if (frames==6 || (frames>6 && level<noise)) noise=level;
       return More;
     }
+    unsigned floor=level;
+    for (const auto previous:history) if (previous<floor) floor=previous;
+    history[frames%3]=level;
+    if (floor>sustained) sustained=floor;
     if (!started) {
       // Follow a falling floor quickly, but do not learn a word as noise.
       if (level<noise) noise=(noise*3+level)/4;
@@ -95,7 +102,21 @@ struct Endpoint {
         recent=0;
       } else if (frames>=wait) return Drop;
     } else {
-      const unsigned sustain=noise*2+6;
+      // A muted playback tail can put the initial noise estimate at zero.
+      // Permit a residual floor 20 dB below a sustained syllable, bounded
+      // at 64/32768. Leave the onset, quiet turns and hard timeout alone.
+      const unsigned room=sustained>640 ? 64 : sustained/10;
+      const unsigned sustain=(noise*2+6>room) ? noise*2+6 : room;
+      // A few background bursts can repeatedly restart the ordinary
+      // hangover. Also accept two seconds mostly 14 dB below a clear
+      // syllable, never a steady input. Retain all the quiet audio.
+      if (sustained>=240) {
+        const unsigned tail=sustained>800 ? 160 : sustained/5;
+        if (level>=tail) { ++tailRun; ++tailHot; } else tailRun=0;
+        if (tailRun>=9 || tailHot>32) {
+          tailFrames=tailHot=0;
+        } else if (++tailFrames>=200 && !tailRun) return Send;
+      }
       recent=((recent<<1) | unsigned(level>=16 && level>=sustain)) & 255;
       if (__builtin_popcount(recent)>=4) {
         if (quiet>=minPause && nGaps<limit/minPause) {

@@ -32,7 +32,7 @@ def apply(root,app,number,fixture):
     s=replace(s,'    if (saveStoredInt(volumePath, radioMuted ? radioPrevious : radioLevel)) {','''    if (saveStoredInt(volumePath, radioMuted ? radioPrevious : radioLevel) &&
         (radioMuted || !loadStoredInt("/mutedVol",0,0,maxVol) || saveStoredInt("/mutedVol",0))) {''')
     s=replace(s,'  uint32_t volumePressedAt = 0;', '  uint32_t tunePressedAt=0;\n  bool tuneClaimed=false, tuneEligible=false;\n  uint32_t volumePressedAt = 0;')
-    s=replace(s,'      CLICK1E = false;\n      if (!BSettings','      CLICK1E = false;\n      if (museUpdateLater()) continue;\n      if (!BSettings')
+    s=replace(s,'      CLICK1E = false;\n      if (!BSettings','      CLICK1E = false;\n      if ((museUpdateOwnsDial() || millis()-volumePressedAt<1000) && museUpdateLater()) continue;\n      if (!BSettings')
     s=replace(s,'''    if ((gpio_get_level(CLICK2) == 0) && (CLICK2B == false)) CLICK2E = true;
     if ((gpio_get_level(CLICK2) == 1) && (CLICK2E == true)) {
       CLICK2B = true;

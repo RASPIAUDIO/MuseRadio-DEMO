@@ -31,7 +31,7 @@ bool stationHold(unsigned index, uint32_t duration);
 void voiceDown();
 void voiceUp();
 void cancel();
-void microphone(const uint8_t* stereo, size_t bytes);
+void microphone(const uint8_t* stereo, size_t bytes, bool native48=false);
 bool render(uint32_t rate, int32_t* stereo, size_t frames, bool idle=false);
 bool needsClock();
 struct TimerGauge {

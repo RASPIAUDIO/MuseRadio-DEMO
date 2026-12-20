@@ -4,13 +4,13 @@
 
 See [GitHub OTA, signing and radio controls](OTA.md) and [B25 release verification](B25-TESTS.md). The [first migration results](RESULTS.md) describe the B23 prototype.
 
-This branch targets devices provisioned for Recovery B. The Radio Squeezelite Edition installer migrates compatible layouts to B. Legacy players use the original layout. **Do not run the public app-only updater against a layout B board.** Its 0x400000 destination is inside the new player. Do not use any automatically merged factory image from this build either.
+This branch targets devices provisioned for Recovery B. The Muse Radio unified firmware installer migrates compatible layouts to B. Legacy players use the original layout. **Do not run the public app-only updater against a layout B board.** Its 0x400000 destination is inside the new player. Do not use any automatically merged factory image from this build either.
 
 [Sendspin Duplex guide](DUPLEX.md) · microphone or PC audio, local consent, verification and limits.
 
 [Home Assistant technical guide](HOME_ASSISTANT.md) · optional encrypted Assist and station shortcuts in this same player.
 
-[B36 USB release, alarm and Wi-Fi setup](B36.md) · [B35 controls and emulator](B35.md) · [Illustrated voice setup](VOICE.md) · [B34 quiet speech tests](B34.md) · [B33 conversations and infrared controls](B33.md) · [B32 timers](B32.md)
+[B38 update controls and voice tests](B38.md) · [B37 USB wake words](B37.md) · [B36 USB release, alarm and Wi-Fi setup](B36.md) · [B35 controls and emulator](B35.md) · [Illustrated voice setup](VOICE.md) · [B34 quiet speech tests](B34.md) · [B33 conversations and infrared controls](B33.md) · [B32 timers](B32.md)
 
 ## 8 MiB flash map
 

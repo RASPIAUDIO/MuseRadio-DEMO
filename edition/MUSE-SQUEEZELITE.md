@@ -1,4 +1,4 @@
-# Muse Radio S3 · Squeezelite Edition
+# Muse Radio unified firmware
 
 **Local beta for an 8 MiB Muse Radio with the r35 partition layout.** Use it as a standalone internet radio or select it as a player in Lyrion Music Server (LMS). The receiver shares the r35 display, ES8388, amplifier, microphone, volume control and equalizer.
 
@@ -8,7 +8,7 @@
 
 The ZIP includes two application images, the local installer and the USB settings client. It is intended for a Muse Radio S3 already using the r35 partition layout. The board selector cannot verify the existing layout. Do not use the kit to initialize a blank board. Keep a full backup private.
 
-Extract the kit. From its folder run `python -m http.server 8767 --bind 127.0.0.1 --directory web` and open [USB Configurator](http://127.0.0.1:8767/SerialConfig/) in desktop Chrome. Select **Squeezelite Edition**, enter BOOT mode, then choose **Update firmware**. After a normal restart use **Open settings over USB**. The serial monitor must be closed before opening the same port. For console logs, send `help` in a serial terminal. Diagnostic text is enabled for 30 seconds. An Improv request switches back to binary replies immediately.
+Extract the kit. From its folder run `python -m http.server 8767 --bind 127.0.0.1 --directory web` and open [USB Configurator](http://127.0.0.1:8767/SerialConfig/) in desktop Chrome. Select **Muse Radio unified firmware**, enter BOOT mode, then choose **Update firmware**. After a normal restart use **Open settings over USB**. The serial monitor must be closed before opening the same port. For console logs, send `help` in a serial terminal. Diagnostic text is enabled for 30 seconds. An Improv request switches back to binary replies immediately.
 
 ## From source
 
@@ -20,7 +20,7 @@ Extract the kit. From its folder run `python -m http.server 8767 --bind 127.0.0.
    python firmware.py serve --port 8767
    ```
 
-2. Back up the entire flash before the first beta test. Install **Muse Radio S3 · Squeezelite Edition** on an existing r35 radio. Use an application-only update. Never select erase all. Keep your private flash backup outside the web server. The kit includes a clean r35 application.
+2. Back up the entire flash before the first beta test. Install **Muse Radio unified firmware** on an existing r35 radio. Use an application-only update. Never select erase all. Keep your private flash backup outside the web server. The kit includes a clean r35 application.
 3. Open **System → Squeezelite / LMS** over USB or Wi-Fi. Leave the server blank for local discovery or enter a hostname or IPv4 address. Change the player name if needed, save and restart. Select the radio in LMS.
 4. Open **Advanced Squeezelite** over Wi-Fi at `http://<radio-ip>/advanced`. Player settings and the ten-band EQ use the same storage as System. Network, hardware, player NVS and playback events are diagnostic views. The console records changes during the current visit. Raw flash editing and cross-board OTA are unavailable.
 
@@ -66,7 +66,7 @@ The root contains Now Playing, Favorites, Radio, Artists, Albums and Playlists. 
 
 Adapted from [maito78’s Muse Radio LMS browser](https://github.com/maito78/MuseRadio-DEMO/commit/9a1af6b9ed847c6e911a90ed63d77d04bdb42219).
 
-## Volume on the Squeezelite Edition
+## Volume in Muse Radio unified firmware
 
 **System → Audio diagnostics → Source** shows the output level requested from the ES8388, from 0 to 100. The knob, USB, radio, AirPlay 2, Sendspin and LMS use the same scale. Each step from 1 through 94 changes gain by 0.5 dB. The last six steps change it by 1.5 dB each. Zero mutes playback.
 

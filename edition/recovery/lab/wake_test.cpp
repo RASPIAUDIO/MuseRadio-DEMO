@@ -46,6 +46,22 @@ int main() {
   feedPair(-32768,32767,true); assert(last==-32767);
   feedPair(32767,-32768,true); assert(last==32767);
   feedPair(1024,0,true); assert(last==512);
+  // Alternate rates in single-frame fragments. The rate converter must
+  // flush stale samples while preserving the measured microphone polarity.
+  MuseHA::Mono clocks{};
+  for (int repeat=0;repeat<6;++repeat) {
+    for (bool native : {true,false}) {
+      unsigned count=0;
+      const int16_t fixed=native ? 32767 : -32768;
+      int16_t pair[2]={fixed,fixed};
+      for (int i=0;i<(native ? 480 : 441);++i) {
+        clocks.convert(reinterpret_cast<const uint8_t*>(pair),4,[&](int16_t sample) {
+          if (++count>3) assert(sample==fixed);
+        },true,native);
+      }
+      assert(count==160);
+    }
+  }
   Endpoint e{};
   auto step=[&](int amplitude, int offset=0) {
     int16_t block[160]{};
@@ -86,6 +102,23 @@ int main() {
   // A word broken by one unvoiced gap with a raised noise floor.
   e={}; more(22,17);more(4,75);more(4,16);more(4,75);assert(e.started);
   finished(17);
+  // A near-silent playback transition followed by a short request. Once
+  // the speaker stops, a steady room floor must not extend it to timeout.
+  e={}; more(25,0); more(16,510); finished(35);
+  // A single loud impulse cannot raise the floor and hide the next word.
+  e={}; more(24,0); more(10,38); more(1,2700); more(110,6); more(7,22); finished(6);
+  // A normal syllable resumes after a raised floor without losing the tail.
+  e={}; more(24,0); more(11,650); more(110,36); more(14,150); finished(36);
+  // A fan or music in another room can interrupt every 1.35 s pause.
+  // Never send steady noise; allow a stable fall after a distinct word.
+  e={}; more(25,0); more(16,550);
+  for(unsigned i=0;;i++) {
+    auto r=step(i%40<6 ? 150 : 78);
+    if (r==Endpoint::Send) { assert(i>=195); break; }
+    assert(r==Endpoint::More && i<215);
+  }
+  e={};more(20,0);more(18,500);more(145,70);more(16,210);more(120,70);
+  assert(e.started);
   // Return to speech after a one-second hesitation.
   e={}; more(18,3); more(45,200); more(110,3); more(18,88); finished(3);
   assert(e.nGaps==1);

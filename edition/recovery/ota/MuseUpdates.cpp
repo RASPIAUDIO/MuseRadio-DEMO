@@ -12,9 +12,18 @@ enum Phase { Idle, Checking, Current, NoRelease, Offline, Invalid, Available, Re
 std::atomic<Phase> phase{Idle};
 std::atomic<int> result{0};
 std::atomic<uint32_t> offered{0};
-std::atomic<bool> shown{false}, manual{false};
+std::atomic<Phase> paintedPhase{Idle};
+std::atomic<bool> manual{false};
 Release candidate{};
-uint32_t nextCheck=0,reviewEnd=0;
+uint32_t nextCheck=0;
+constexpr uint32_t reviewMs=45000;
+std::atomic<uint32_t> drawnAt{0};
+bool freshPress(uint32_t started,uint32_t now) {
+    // The second press must begin after the orange prompt is visible.
+    // Ignore contact bounce and presses queued while drawing the screen.
+    const uint32_t since=drawnAt.load();
+    return int32_t(started-since)>=300 && now-since<reviewMs;
+}
 void scan() {
     Release x{};
     String url=String(base)+"latest/download/muse-b.v1";
@@ -61,44 +70,44 @@ const char* museUpdateState(){
 uint32_t museUpdateOffer(){return offered.load();}
 int museUpdateHttp(){return result.load();}
 void museUpdateCheck(){manual=true;}
-bool museUpdateOwnsDial(){ return shown.load(); }
+bool museUpdateOwnsDial(){ return phase==Review || phase==Accept; }
 bool museUpdateTune(uint32_t duration){
-    if(!shown)return false;
+    const auto now=millis();
     Phase f=phase.load();
-    if(f==Available && duration>=1500){
-        shown=false;
-        phase=Review;
+    if(f==Accept)return true;
+    if(paintedPhase!=f)return f==Review;
+    if(f==Available){
+        if(duration<1000 && int32_t(now-duration-drawnAt.load())>=0)
+            phase.compare_exchange_strong(f,Review);
         return true;
     }
-    if(f==Review){
-        shown=false;
-        phase=duration<1200?Accept:Later;
-        return true;
-    }
-    return false;
+    if(f!=Review)return false;
+    if(duration<1000 && freshPress(now-duration,now))
+        phase.compare_exchange_strong(f,Accept);
+    return true;
 }
 bool museUpdateLater(){
-    if(!shown || phase!=Review)return false;
-    shown=false;
-    phase=Later;
+    Phase f=phase.load();
+    if(f==Accept)return true;
+    if(f!=Review && !(f==Available && paintedPhase==Available))return false;
+    phase.compare_exchange_strong(f,Later);
     return true;
 }
 bool museUpdateRemote(const MuseRemote::Event& event){
     using MuseRemote::Key;
-    // Only an OK press begun after the review was drawn may approve.
-    // Never replay keys queued during a slow display refresh.
-    const Phase f=phase.load();
-    if(f==Review || f==Accept){
-        if(f==Review && shown && reviewEnd &&
-           int32_t(event.started-(reviewEnd-12000))>0 &&
-           int32_t(millis()-reviewEnd)<0){
-            if(!event.custom && event.key==Key::Ok && event.duration<500) museUpdateTune(0);
-            else if(event.key==Key::Back || event.key==Key::Mute) museUpdateLater();
-        }
+    const auto f=phase.load();
+    if(f==Accept)return true;
+    if(paintedPhase!=f || (f!=Review && f!=Available))return f==Review;
+    if(int32_t(event.started-drawnAt.load())<0)return f==Review;
+    if(event.key==Key::Back || (f==Review && event.key==Key::Mute))
+        return museUpdateLater();
+    if(!event.custom && event.key==Key::Ok){
+        const auto now=millis();
+        if(event.duration<500 && (f!=Review || freshPress(event.started,now)))
+            museUpdateTune(now-event.started);
         return true;
     }
-    return !event.custom && f==Available && event.key==Key::Ok && event.duration>=1500 &&
-           museUpdateTune(event.duration);
+    return f==Review;
 }
 void museUpdateService(TFT_eSPI& tft,bool visible){
     static Phase painted=Idle;
@@ -123,9 +132,9 @@ void museUpdateService(TFT_eSPI& tft,bool visible){
     }
     if(f==Offline && painted!=Offline)nextCheck=now+3600000UL;
     if(f==Accept){
-        shown=false;
+        paintedPhase=Idle;
         const auto* factory=esp_partition_find_first(ESP_PARTITION_TYPE_APP,ESP_PARTITION_SUBTYPE_APP_FACTORY,"rescue");
-        if(visible && reviewEnd && int32_t(now-reviewEnd)<0 && factory && layout() &&
+        if(visible && now-drawnAt.load()<reviewMs && factory && layout() &&
            WiFi.status()==WL_CONNECTED && candidate.version>MUSE_BUILD &&
            set("request",&candidate) && esp_ota_set_boot_partition(factory)==ESP_OK){
             Serial.println("MUSE OTA confirmed. Starting Recovery");
@@ -134,28 +143,34 @@ void museUpdateService(TFT_eSPI& tft,bool visible){
         set("request",nullptr);
         phase=f=Failure;
     }
-    if(f==Review && !reviewEnd)reviewEnd=now+12000;
-    if(f==Review && (!visible || int32_t(now-reviewEnd)>=0))phase=f=Later;
+    if(f==Review && (!visible || (painted==Review && now-drawnAt.load()>=reviewMs))){
+        Phase expected=Review;
+        if(!phase.compare_exchange_strong(expected,Later))return;
+        f=Later;
+    }
     if(f==Later && painted!=Later){nextCheck=now+86400000UL;offered=0;}
-    if(f!=Review)reviewEnd=0;
-    if(!visible){shown=false;painted=Idle;return;}
+    if(!visible){paintedPhase=Idle;painted=Idle;return;}
     bool banner=f==Available || f==Review || f==Failure;
-    if(f==painted && (!banner || now-lastDraw<2500))return;
+    if(f==painted && (!banner || now-lastDraw<(f==Review?1000u:2500u)))return;
     if(banner || painted==Available || painted==Review || painted==Failure){
         const uint16_t color=banner?(f==Review?0xFD20:0x05FE):TFT_BLACK;
         tft.fillRect(0,218,320,22,color);
         tft.setTextDatum(MC_DATUM);
         tft.setTextColor(banner?TFT_BLACK:TFT_LIGHTGREY,color);
         char line[70];
-        if(f==Review)snprintf(line,sizeof(line),"B%u? TUNE/OK: yes  VOL/BACK: later",unsigned(offered.load()));
-        else if(f==Available)snprintf(line,sizeof(line),"Update B%u   Hold TUNE or OK",unsigned(offered.load()));
-        else if(f==Failure)strcpy(line,"Update unavailable. Try again later.");
+        if(f==Review){
+            const auto left=painted==Review ? reviewMs-(now-drawnAt.load()) : reviewMs;
+            snprintf(line,sizeof(line),"B%u   Lower: install   Upper: later  %us",unsigned(offered.load()),unsigned((left+999)/1000));
+        }
+        else if(f==Available)snprintf(line,sizeof(line),"B%u   Lower: review   Upper: later",unsigned(offered.load()));
+        else if(f==Failure)strcpy(line,"Update failed. Check Settings > System");
         else strcpy(line,"Hold VOL: info    Hold CHECK: setup");
         tft.drawString(line,160,229,2);
         tft.setTextDatum(TL_DATUM);
+        if(f!=painted)drawnAt=millis();
         if(f!=painted)Serial.printf("MUSE OTA screen %s\n",museUpdateState());
         lastDraw=now;
     }
-    shown=(f==Review || f==Available) && phase.load()==f;
+    paintedPhase=f;
     painted=f;
 }

@@ -6,6 +6,21 @@ The Muse Radio S3 uses [layout B](layout-b.csv) for signed, user-approved update
 
 ## Listening and deciding
 
+Use the instructions for the firmware **already on the radio**. B38 changes the confirmation controls for future updates.
+
+### B38
+
+| Screen | Lower dial | Upper dial | Original remote |
+| --- | --- | --- | --- |
+| Blue offer | Tap to review | Tap to postpone | Tap OK to review or Back to postpone |
+| Orange confirmation | Tap once more to install | Tap to postpone | Tap OK to install or Back to postpone |
+
+Wake a sleeping display first. Release the lower dial after a short click, wait until the orange prompt is visible, then make a new click. Holding a control or double-clicking through the transition cannot authorize the update. You have 45 seconds. Leaving the prompt or letting it expire postpones the installation. Pressing the upper dial to postpone leaves the volume alone. Once the banner is gone that dial can toggle mute again.
+
+Only a confirmed update can start Recovery. Keep power connected until the player restarts. The release channel, daily lookup schedule and manual check command are unchanged.
+
+### B24 through B37
+
 1. Connect the radio to Wi-Fi. About 30 seconds after startup, the radio checks for a small signed release record. Further automatic checks are daily while the radio stays on. It retries network failures after an hour. The USB console command `ota check` checks sooner. It cannot grant consent.
 2. A newer verified release puts a blue notice at the bottom of the playback display. Continue listening or **hold the station dial for 1.5 seconds and release** to review.
 3. **Press the station dial again** to approve. The radio restarts in Recovery, downloads the selected version and checks it before writing. Leave the power connected. Press the volume dial to defer, or let the prompt expire in 12 seconds. Deferral lasts until the next daily check or reboot.
@@ -15,7 +30,7 @@ The volume dial stores the level to restore when muted. Press again to unmute. T
 
 ## Infrared controls from B26
 
-The installed player handles confirmation. B24 and B25 still require the dial to upgrade. Once B26 is installed, hold **OK** for about two seconds and release while the update notice is visible. Wait for the review prompt, then tap **OK** again. **Back** or **Mute** postpones the offer without changing audio mute. A held key, stale key or expired prompt cannot approve an update. Physical controls remain available.
+The installed player handles confirmation. B24 and B25 still require the dial to upgrade. With B26 through B37 installed, hold **OK** for about two seconds and release while the update notice is visible. Wait for the review prompt, then tap **OK** again. **Back** or **Mute** postpones the offer without changing audio mute. A held key, stale key or expired prompt cannot approve an update. Physical controls remain available.
 
 For the host decoder test run the command in [remote_test.cpp](lab/remote_test.cpp). For the GPIO test use a disposable Linux directory and the synthetic radio-art seed from [the lab guide](README.md#reproducing-the-lab).
 

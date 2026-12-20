@@ -2,12 +2,13 @@
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
+#include "../network_audio_components/muse_wake/WakeDecimator.h"
 namespace MuseHA {
 // Caller serializes access. Time is tracked as fractional frames, including
 // across host USB packets whose lengths alternate between 44 and 45 frames.
 struct Mono {
-  uint32_t down=0, sumFrames=0;
-  int32_t sum=0;
+  unsigned period=441;
+  MuseWake::WakeDecimator decimator;
   // For selected wake models and automatic turns, sum coherently on boards
   // where the mic channels have opposite polarity. Use 50 ms windows and
   // hysteresis so a momentary null or silence does not flip the mix.
@@ -16,28 +17,25 @@ struct Mono {
   bool reverseRight=false;
   void observe(int16_t l,int16_t r) {
     const int32_t a=int32_t(l)/64,b=int32_t(r)/64;
-    energy+=a*a+b*b; // <= 2 * 512^2 * 2205, fits int32_t
+    energy+=a*a+b*b; // <= 2 * 512^2 * 2400, fits int32_t
     cross+=a*b;
-    if (++window<2205) return;
-    if (energy>2205) {
+    if (++window<5*period) return;
+    if (energy>int32_t(5*period)) {
       if (cross < -energy/8) reverseRight=true;
       else if (cross > energy/8) reverseRight=false;
     }
     energy=cross=0; window=0;
   }
-  template<class F> void convert(const uint8_t* in,size_t len,F sink,bool trackPolarity=false) {
+  template<class F> void convert(const uint8_t* in,size_t len,F sink,bool trackPolarity=false,bool native48=false) {
+    const uint32_t next=native48 ? 480 : 441;
+    if (period!=next) { period=next; decimator={}; window=0; energy=cross=0; }
     for (;len>=4;len-=4,in+=4) {
       int16_t l,r;
       memcpy(&l,in,2); memcpy(&r,in+2,2);
       if (trackPolarity) observe(l,r);
-      sum+=int32_t(l)+(trackPolarity && reverseRight ? -int32_t(r) : int32_t(r));
-      ++sumFrames;
-      down+=16000;
-      if (down>=44100) {
-        down-=44100;
-        sink(int16_t(sum/int32_t(2*sumFrames)));
-        sum=0; sumFrames=0;
-      }
+      const int32_t x=int32_t(l)+(trackPolarity && reverseRight ? -int32_t(r) : int32_t(r));
+      int16_t sample;
+      if (decimator.push(x,period,sample)) sink(sample);
     }
   }
 };
@@ -52,10 +50,10 @@ struct Speech {
     writeMic=readMic=writeReply=readReply=up=0;
     converter={};
   }
-  void capture(const uint8_t* in,size_t len) {
+  void capture(const uint8_t* in,size_t len,bool native48=false) {
     converter.convert(in,len,[this](int16_t sample) {
       if (mic && writeMic<limit) mic[writeMic++]=sample;
-    });
+    },false,native48);
   }
   bool take(int16_t* out,unsigned n) {
     if (!mic || writeMic-readMic<n) return false;

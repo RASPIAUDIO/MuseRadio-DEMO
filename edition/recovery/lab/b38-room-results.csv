@@ -1,0 +1,37 @@
+firmware,music_gain_relative,voice_gain_relative,voice_index,detected,aec_realignments,aec_blocks,wake_queue_drops,short_audio_writes,pre_voice_reduction_pct,pre_voice_match_pct
+Original B38,0.4,1,0,1,2,272,0,0,61,72
+Original B38,0.4,1,1,1,2,285,0,0,76,71
+Original B38,0.4,1,2,1,0,277,0,0,56,69
+Original B38,1.0,1,0,1,0,288,0,0,81,56
+Original B38,1.0,1,1,1,0,288,0,0,59,77
+Original B38,1.0,1,2,1,0,281,0,0,88,72
+Original B38,1.0,0.5,0,1,0,286,0,0,86,77
+Original B38,1.0,0.5,1,0,0,690,0,0,79,75
+Original B38,1.0,0.5,2,1,0,287,0,0,78,71
+Original B38,1.38,0.25,0,0,2,687,0,0,81,75
+Original B38,1.38,0.25,1,0,1,699,0,0,87,78
+Original B38,1.38,0.25,2,0,2,693,0,0,76,60
+ESPHome,0.4,1,0,1,,,,,,
+ESPHome,0.4,1,1,1,,,,,,
+ESPHome,0.4,1,2,1,,,,,,
+ESPHome,1.0,1,0,1,,,,,,
+ESPHome,1.0,1,1,1,,,,,,
+ESPHome,1.0,1,2,1,,,,,,
+ESPHome,1.0,0.5,0,0,,,,,,
+ESPHome,1.0,0.5,1,1,,,,,,
+ESPHome,1.0,0.5,2,1,,,,,,
+ESPHome,1.38,0.25,0,0,,,,,,
+ESPHome,1.38,0.25,1,0,,,,,,
+ESPHome,1.38,0.25,2,0,,,,,,
+Revised B38,0.4,1,0,1,0,272,0,0,57,55
+Revised B38,0.4,1,1,1,0,284,0,0,70,76
+Revised B38,0.4,1,2,1,0,273,0,0,64,76
+Revised B38,1.0,1,0,1,0,278,0,0,82,71
+Revised B38,1.0,1,1,1,0,279,0,0,72,69
+Revised B38,1.0,1,2,1,0,276,0,0,88,74
+Revised B38,1.0,0.5,0,0,1,692,0,0,84,71
+Revised B38,1.0,0.5,1,1,0,297,0,0,65,84
+Revised B38,1.0,0.5,2,1,0,282,0,0,87,69
+Revised B38,1.38,0.25,0,0,2,673,0,0,86,67
+Revised B38,1.38,0.25,1,0,1,684,0,0,79,78
+Revised B38,1.38,0.25,2,0,4,682,0,0,88,83

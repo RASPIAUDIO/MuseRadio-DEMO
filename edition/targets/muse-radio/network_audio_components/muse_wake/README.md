@@ -1,11 +1,11 @@
-# Hands-free Muse Radio · B30
+# Hands-free Muse Radio
 
 The Muse recognizes one phrase at a time. No wake-word server is required. The station dial keeps its original push-to-talk gesture even if wake detection is off.
 
 1. In **System → Services → Hands-free voice**, over Wi-Fi or the USB configurator, choose **Okay Nabu**, **Hey Mycroft** or **Hey Jarvis**.
 2. Choose **Ask Home Assistant**, **Play preset 1, 2 or 3** or **Pause or silence playback**. The first action needs the [paired Assist connection](../../../../recovery/VOICE.md). The other actions work without Home Assistant.
 3. Choose how **Stop** should behave. Choose **Off** for a single trigger. On a fresh installation the default limits Stop to a hands-free Assist exchange. Select **Also during playback** to let a standalone “Stop” interrupt music. A short common word may trigger from the music, a TV or another person. Disable that option if unexpected pauses occur.
-4. Save, then hold **VOL** for three seconds on the playback screen and release. This physical gesture arms the microphone once for the session. Repeat to disarm. A restart or another save disarms it. Choosing Off and saving disables hands-free mode. Hold VOL for about 1.5 seconds to keep using the information page.
+4. After a web or USB save, confirm the word on the radio under **Voice → Wake word** or hold **VOL** for three seconds to arm it. B37 and later remember local confirmation after a restart. Repeat the hold to disarm, or choose **Off** to forget the word.
 5. For Assist, wait for **MIC ON**, speak, then pause. CHECK cancels the request. If enabled, Stop during the spoken answer cancels that answer. Stop during hands-free capture cancels the request and also applies the playback action.
 
 | Source | Playback action |
@@ -22,9 +22,9 @@ The five-step score averages use cutoffs of 232 for Okay Nabu, 190 for Hey Mycro
 Run `python3 edition/recovery/lab/echo_test.py` from the repository root with a C++17 compiler. This host test exercises two simulated acoustic paths with a known delay, a reflection, a stereo 48 kHz reference and a stopped playback clock. Its synthetic attenuation figures do not predict speech recognition rates on a physical radio.
 
 - For Okay Nabu and Hey Jarvis, the radio estimates microphone polarity over 50 ms windows. Strong negative correlation selects (L−R)/2. Positive correlation restores (L+R)/2. B34 keeps that choice when an automatic question or follow-up begins, then keeps measuring. The detector still uses one mono stream and one mono speaker reference. USB stereo, push-to-talk and Sendspin are independent.
-- For single-model testing select **Okay Nabu** and set **Stop** to **Off**. Set the local action to pause or play a preset to use it without Home Assistant. The volume dial still has to be held to arm detection.
+- For single-model testing select **Okay Nabu** and set **Stop** to **Off**. Set the local action to pause or play a preset to use it without Home Assistant. Use the local menu or the volume dial to arm detection.
 - The playback monitor taps frames actually written to I²S after processing. A bounded 16 kHz mono reference stays in RAM. The detector follows the audio clock, checks the delay against the microphone and runs echo cancellation in its own task. A quiet input bypasses processing. The USB microphone, Assist request payload and Sendspin share keep their original audio paths.
-- The inference stack and queue use PSRAM to leave internal memory for Wi-Fi. The microphone pump runs away from the AAC decoder. Saving or restarting still disarms the detector.
+- The inference stack and queue use PSRAM to leave internal memory for Wi-Fi. The microphone pump runs away from the AAC decoder. Saving voice settings remotely disarms detection until local confirmation.
 - Under `ha` in `/api/system`, `aecBlocks` counts processed blocks and `aecResync` counts reference realignments after discontinuities. `aecLag` is the matched delay in 16 kHz samples at the last lock, `aecMatch` is a squared correlation percentage and `aecReduction` is the percentage reduction in RMS amplitude of the last processed block. None of these counters proves phrase recognition.
 - USB follows the host level and mute. Returning to radio restores the previous local level and mute. The layout B recovery staging step writes only local controls to persistent radio settings.
 
@@ -49,6 +49,8 @@ The [RaspiAudio voice-activated dove](https://github.com/RASPIAUDIO/voice-activa
 [ESPHome model collection](https://github.com/esphome/micro-wake-word-models/tree/40ff33f57f8fc6ad71a75ef085abbf742495b225/models/v2) provides the three wake models and their manifests. See LICENSE and NOTICE here. [Kevin Ahrendt's Stop model](https://github.com/OHF-Voice/micro-wake-word/releases/tag/stop-20241016.2) is a separate release. Short words that sound similar can cause false triggers. In synthetic tests even “top” and “stock” triggered the Stop model. Its playback action is opt-in. CMake verifies each file before embedding it. These files are local, with no model downloads at boot.
 
 ## Reproduction
+
+See the [B38 echo filter and same-room tests](../../../../recovery/B38.md#same-room-test-against-the-published-esphome-radio) for the 44.1 kHz and 48 kHz capture paths, the Realtek and UMIK-1 setup and the limits of the measurements.
 
 Build with `python edition/recovery/prepare.py F:/mb29 30` from the project root using a short private build path. In `edition/recovery/lab`, compile `wake_test.cpp` and `assist_test.cpp` separately with C++17 and include directories `../../targets/muse-radio/RadioV01` and `../../targets/muse-radio/network_audio_components/muse_wake`. Use the isolated `duplex_sim.py` setup from the Assist lab. Set `MUSE_TEST_WAKE` to an absolute path pointing at a raw mono 16 kHz signed little-endian 16-bit synthetic “Hey Jarvis” sample with a second of leading silence. Use fresh lab directories for each run. The wake co-simulation uses GPIO48, a synthetic request tone and throwaway keys. The regular Assist tests run with the variable unset.
 

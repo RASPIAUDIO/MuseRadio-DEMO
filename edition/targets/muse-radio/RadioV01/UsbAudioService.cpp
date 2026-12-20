@@ -639,14 +639,19 @@ static std::atomic<uint32_t> lastMicPoll{0};
 static void pumpNetworkMic() {
   using namespace MuseDuplex;
   if (!s_audio || !(control.accepts(Mode::Mic) || MuseHA::wantsSamples()) || millis()-lastMicPoll.load()<50) return;
-  static uint8_t block[PCM_BLOCK_TARGET_BYTES];
+  static uint8_t block[480*PCM_FRAME_BYTES];
   const uint32_t ticket=control.generation.load();
   std::unique_lock<std::mutex> guard(micReader,std::try_to_lock);
   if (!guard || millis()-lastMicPoll.load()<50 || !(control.accepts(Mode::Mic) || MuseHA::wantsSamples())) return;
-  const auto bytes=s_audio->readRawPCM16(block,sizeof(block),SAMPLE_RATE,CHANNELS);
+  // For local detection, consume the same clock as the speaker. Do not
+  // resample 48 -> 44.1 -> 16 kHz. USB and shared mic PCM stay at 44.1.
+  const bool native48=!control.accepts(Mode::Mic) && s_audio->museClock()==48000;
+  const auto bytes=s_audio->readRawPCM16(block,native48 ? sizeof(block) : PCM_BLOCK_TARGET_BYTES,
+                                        native48 ? 48000 : SAMPLE_RATE,CHANNELS);
   if (bytes) {
     // Keep host noise-gate settings out of local detection and AEC.
-    MuseHA::microphone(block,bytes);
+    MuseHA::microphone(block,bytes,native48);
+    if (native48) return;
     applyMicNoiseGate(block,bytes);
     push(Mode::Mic,block,bytes,ticket);
   }

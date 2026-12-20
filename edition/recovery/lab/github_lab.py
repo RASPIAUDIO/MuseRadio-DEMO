@@ -114,9 +114,9 @@ def exercise(env):
             with boot('gh-timeout',mem,True):
                 status('available',65)
                 with pins() as c:
-                    press(c,45,5.5)
+                    press(c,45)
                     status('review',6)
-                    status('later',55)
+                    status('later',190)
                     check(GitHub.count==0,'download after timeout')
             print('PASS no consent on timeout')
             if which=='timeout':return
@@ -128,13 +128,14 @@ def exercise(env):
                     with pins() as c:
                         v=status('available')['audio']['volume']
                         check(v>0,'unmuted donor required')
-                        press(c,48)
-                        check(state()['audio']['volume']==0,'mute failed')
-                        press(c,45,5.5)
+                        press(c,45)
                         status('review',6)
                         press(c,48)
                         status('later',6)
                         check(GitHub.count==0,'download after later')
+                        check(state()['audio']['volume']==v,'decline toggled mute')
+                        press(c,48)
+                        check(state()['audio']['volume']==0,'mute failed')
                         muted=dump('muted')
                         check(muted[APP:]==mem[APP:] and muted[SEL:BOOT]==mem[SEL:BOOT],'write after decline')
                 print('PASS physical decline, no binary fetched')
@@ -144,9 +145,10 @@ def exercise(env):
                 status('available',65)
                 with pins() as c:
                     check(status('available')['audio']['volume']==0,'mute lost')
-                    press(c,45,5.5)
+                    press(c,45)
                     status('review',7)
                     check(GitHub.count==0,'download before confirmation')
+                    time.sleep(1.3)  # let the review paint and debounce
                     press(c,45)
                     time.sleep(1.0)
                     approved=dump('approved')

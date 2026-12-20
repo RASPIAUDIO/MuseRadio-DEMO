@@ -64,7 +64,7 @@ def package(stable):
 From this folder run
   python -m http.server 8767 --bind 127.0.0.1 --directory web
 Open http://127.0.0.1:8767/SerialConfig/ in Chrome.
-Choose Squeezelite Edition or Restore official r35. Both write app0 only.
+Choose Muse Radio unified firmware or Restore official r35. Both write app0 only.
 Connect the Muse in BOOT mode, then choose Update firmware.
 For configuration after normal startup, use Open settings over USB.
 See MUSE-SQUEEZELITE.md and MUSE-RESULTS.md for details and limits.

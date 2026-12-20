@@ -101,7 +101,11 @@ QueueHandle_t queue=nullptr;
 Callback dispatch=nullptr;
 void worker(void*) {
   const bool ready=init() && echo.init();
-  Frame frame{};
+  // TX publishes the reference only after i2s_channel_write completes.
+  // Wait two mic frames for the matching samples, without blocking I2S.
+  // Old epochs and any missing frame reset the FIFO before use.
+  Frame frame{},delay[2]{};
+  unsigned buffered=0,slot=0,received=0,inputKey=0;
   unsigned prev=0,last=0,k=0;
   int8_t features[120]{};
   int16_t block[160]{};
@@ -110,6 +114,11 @@ void worker(void*) {
     xQueueReceive(queue,&frame,portMAX_DELAY);
     const auto key=frame.key;
     if (!key || key!=config.load()) continue;
+    if (inputKey!=key || received+1!=frame.seq) buffered=slot=0;
+    inputKey=key; received=frame.seq;
+    if (buffered<2) { delay[buffered++]=frame; continue; }
+    std::swap(frame,delay[slot]);
+    slot^=1;
     if (key!=prev || last+1!=frame.seq) {
       if (!ready || !mainModel.select((key&Main)?((key>>2)&3):0) ||
           !stopModel.select((key&Stop)?4:0)) {

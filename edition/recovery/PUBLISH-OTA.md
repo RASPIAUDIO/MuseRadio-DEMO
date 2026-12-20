@@ -62,7 +62,7 @@ Pushing a public tag exposes its source even while the release is a draft. After
 ```powershell
 git push origin HEAD:refs/heads/codex/muse-radio-recovery-b
 if ($LASTEXITCODE) { throw 'Branch push failed' }
-git tag -a $tag $commit -m "Muse Radio Squeezelite Edition B$n"
+git tag -a $tag $commit -m "Muse Radio unified firmware B$n"
 if ($LASTEXITCODE) { throw 'Tag unavailable' }
 git push origin "refs/tags/$tag"
 if ($LASTEXITCODE) { throw 'Tag push failed' }

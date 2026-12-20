@@ -114,7 +114,7 @@
       }
     },
     "muse-radio-s3-squeezelite": {
-      "label": "Muse Radio S3 - Squeezelite Edition beta",
+      "label": "Muse Radio unified firmware",
       "family": "muse-s3",
       "build_profile": "muse_radio_squeezelite",
       "ui_version": "2.0-squeezelite-beta22",
