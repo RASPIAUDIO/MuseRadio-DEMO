@@ -25,6 +25,8 @@ bool usbAudioBufferHealthy();
 const char* usbAudioDeviceName();
 void usbAudioSetLocalVolume(uint8_t volume, uint8_t maxVolume);
 void usbAudioSetLocalMute(bool muted);
+// Play silence instead of the host's audio (another source's page is shown).
+void usbAudioSilence(bool silent);
 void usbAudioSendHostVolumeDelta(int8_t steps);
 void usbAudioSendHostMuteToggle();
 void usbAudioSetMicNoiseGate(bool enabled);

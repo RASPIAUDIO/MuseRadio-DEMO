@@ -20,17 +20,17 @@ int main() {
   b.begin(rpc, nullptr, nullptr, "24:0a:c4:00:00:01");
   b.home();
   TFT_eSPI lcd;
-  BrowserView v, prev;
+  ListView v, prev;
   for (int i = 0; i < 43; i++) {
     if (i == 4)
-      b.key(BrowserKey::Select);
+      b.key(ListKey::Select);
     else if (i > 0)
-      b.key(i < 24 ? BrowserKey::Down : BrowserKey::Up);
+      b.key(i < 24 ? ListKey::Down : ListKey::Up);
     b.snapshot(v);
-    drawBrowserView(lcd, v, i ? &prev : nullptr);
+    drawListView(lcd, v, i ? &prev : nullptr);
     prev = v;
     TFT_eSPI full;
-    drawBrowserView(full, v, nullptr);
+    drawListView(full, v, nullptr);
     assert(!memcmp(full.screen, lcd.screen, sizeof lcd.screen));
     if (i == 3)
       lcd.save("home.ppm");

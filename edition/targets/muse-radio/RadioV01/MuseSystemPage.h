@@ -51,6 +51,11 @@ a{color:#8ad6ff}nav{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
 #player input[type=text]{display:block;margin-top:5px}#lmsStatus{color:#9fe9ca}
 #consoleLog{white-space:pre-wrap;overflow-wrap:anywhere;max-height:13rem;overflow:auto}
 </style>
+<section id="screen"><h2>Display &amp; sources</h2>
+<p>Hold CHECK for 5 seconds to open Settings on the radio. Turn the station knob to move and press to select. Tap CHECK to exit.</p>
+<form id="displayForm"><div id="displayOptions"></div>
+<button class="primary">Save display and sources</button> <output id="displayResult"></output></form>
+<small id="sleepLeft"></small></section>
 <section id="player"><h2>Squeezelite / LMS</h2>
 <form id="playerForm"><label><input id="lmsEnabled" type="checkbox"> Enable Squeezelite</label>
 <dl><dt>Connection</dt><dd id="lmsStatus">Connecting…</dd><dt>Active server</dt><dd id="activeServer">—</dd></dl>
@@ -61,7 +66,7 @@ a{color:#8ad6ff}nav{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
 <output id="lmsResult" aria-live="polite"></output></form></section>
 <div id="advanced" hidden>
 <section id="network"><h2>Network</h2><dl><dt>Wi-Fi address</dt><dd id="lmsIp"></dd><dt>Signal</dt><dd id="lmsSignal"></dd></dl>
-<p>Hold CHECK for 5 seconds to change networks, or open Wi-Fi in the USB configurator.</p></section>
+<p>Hold CHECK for 5 seconds and choose Connections → Wi-Fi portal to change networks, or open Wi-Fi in the USB configurator.</p></section>
 <section id="hardware"><h2>Hardware</h2><dl><dt>Board</dt><dd>Muse Radio · ESP32-S3</dd>
 <dt>Codec</dt><dd>ES8388 · I²S duplex</dd><dt>LMS output</dt><dd>32-bit PCM processing · 24-bit DAC input · up to 96 kHz (beta)</dd><dt>USB</dt><dd>Speaker, microphone &amp; serial</dd>
 <dt>CPU 0 / 1 (sampled)</dt><dd id="loads"></dd><dt>Free internal RAM</dt><dd id="ram"></dd><dt>Free PSRAM</dt><dd id="psram"></dd></dl>
@@ -238,6 +243,34 @@ async function refresh(){try{const d=await request('/api/system'); const s=d.sen
 #if ENABLE_MUSE_LMS
 R"HTML( const l=d.lms;
  const ha=d.ha;
+ if(d.display){
+   const timeout=['Never','15 s','30 s','1 min','2 min','5 min'];
+   const lists=[['Screen off on battery',timeout],['Screen off on USB',timeout],
+   ['Colour',['Azure','Red','Yellow','Green','Violet','Purple','Orange','Brown']],
+   ['Brightness',['10%','25%','50%','75%','100%']],['When idle',['Black screen','Dim clock']],
+   ['After playback',['Restore previous source','Radio when USB is idle']],
+   ['Time zone',['UTC','London, Lisbon','Central Europe','Eastern Europe','Moscow, Istanbul','India','China','Japan','Sydney','Sao Paulo','New York','Chicago','Denver','Los Angeles']],
+   ['Start-up source',['Last used','Radio','USB audio','Squeezelite']],
+   ['Sleep timer',['Off','15 min','30 min','45 min','60 min','90 min']]];
+   const form=by('displayForm');
+   if (!form.dataset.ready){
+     lists.forEach(([label,choices],j)=>{
+       const l=document.createElement('label'),select=document.createElement('select');
+       l.textContent=label+' ';select.name='s'+j;
+       choices.forEach((v,k)=>select.add(new Option(v,k)));
+       l.appendChild(select);by('displayOptions').appendChild(l);
+     });
+     form.dataset.ready='1';
+     form.onchange=()=>form.dataset.dirty='1';
+     form.onsubmit=async e=>{
+       e.preventDefault();
+       try{await request('/api/display',Object.fromEntries(new FormData(form)));delete form.dataset.dirty;note('displayResult','Saved');}
+       catch(err){note('displayResult',err.message,true);}
+     };
+   }
+   if(!form.dataset.dirty && !d.display.menu)d.display.choices.forEach((v,j)=>form.elements['s'+j].value=v);
+   value('sleepLeft',d.display.menu?'Exit Settings on the radio before saving.':d.display.remaining?'Sleep in '+Math.ceil(d.display.remaining/60)+' min':'Sleep timer off');
+ }
  by('haUsb').hidden=!ha?.usb;
  if (!loaded) {
    by('wakeWord').value=ha?.word??0;by('wakeAction').value=ha?.action??0;by('wakeStop').value=ha?.stop??1;

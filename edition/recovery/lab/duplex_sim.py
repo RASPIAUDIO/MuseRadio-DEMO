@@ -109,7 +109,7 @@ if sys.argv[1]=='--pc':
 
 lab, web, build, seed=map(Path,sys.argv[1:5])
 kind=sys.argv[5]
-assert kind in ('usb','mic','mic-usb','assist','assist-usb','combo','pair-usb','wake-pause')
+assert kind in ('usb','mic','mic-usb','assist','assist-usb','combo','pair-usb','wake-pause','settings')
 voice=kind in ('assist','assist-usb')
 if voice or kind=='combo':import assist_sim
 usb=kind in ('usb','combo')
@@ -122,7 +122,7 @@ import wire
 def make_image():
     image=bytearray(FF*SIZE)
     player=(build/'firmware.bin').read_bytes()
-    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in range(28,35)) and b'Live sources' in player
+    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in range(28,36)) and b'Live sources' in player
     assert player[12:14]==b'\x09\0' and sha256(player[:-32]).digest()==player[-32:]
     assert sha256((build/'partitions.bin').read_bytes()).hexdigest()=='72939a5b7e10eaffda4d6696090afdd161999256f465556107cdbc30e400d1ff'
     assert b'Lab FM' in seed.read_bytes() and seed.stat().st_size==917504
@@ -347,6 +347,34 @@ if __name__=='__main__':
         if (voice or kind=='wake-pause') and os.getenv('MUSE_TEST_WAKE'):
             codec=[Path(__file__).with_name('wake_codec.py'),tools]
         child([sys.executable,*codec,'5604','i2s','--dout','17','--din','4','--wav','played.wav','--wav-by-rate'],'sound.log')
+        if kind=='settings':
+            async def check_menu():
+                await waitfor(lambda:clock()>11000,75)
+                status=await asyncio.to_thread(api)
+                assert status['firmware']=='2.0-squeezelite-b35'
+                old=status['display']['choices']
+                def form(values):
+                    return '&'.join(f's{j}={v}' for j,v in enumerate(values))
+                async def reject(values,code):
+                    try:await asyncio.to_thread(api,'/api/display',form(values))
+                    except ValueError as ex:assert ex.args[0]==code
+                    else:raise AssertionError('unexpected write')
+                await reject([99]+old[1:],400)
+                await press(728,5400)
+                assert (await asyncio.to_thread(api))['display']['menu']
+                await reject(old,409)
+                await press(1830,220) # button 2: Connections
+                await press(728,220)
+                assert not (await asyncio.to_thread(api))['display']['menu']
+                new=[1,2,3,2,1,1,0,2,1]
+                await asyncio.to_thread(api,'/api/display',form(new))
+                d=(await asyncio.to_thread(api))['display']
+                assert d['choices']==new and 850<d['remaining']<=900,d
+                await asyncio.to_thread(api,'/api/display',form(old))
+                assert (await asyncio.to_thread(api))['display']['choices']==old
+                print('PASS 5 s CHECK, menu, exit, write lock, bounds, clock, theme, source, sleep, restore')
+            asyncio.run(check_menu())
+            sys.exit()
         if kind=='pair-usb':
             async def setup():
                 await waitfor(lambda:clock()>10000,65)

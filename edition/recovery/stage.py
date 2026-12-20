@@ -38,14 +38,15 @@ def apply(root,app,number,fixture):
       CLICK2B = true;
       CLICK2E = false;
     }''','''    const bool tuneDown=gpio_get_level(CLICK2)==0;
-    const bool playback=!BSettings && !Bdonate && !modSta && !captivePortalApReady &&
+    const bool playback=!settingsMenuOpen.load() && !BSettings && !Bdonate && !modSta && !captivePortalApReady &&
         !audioInfoVisible && !lmsBrowserIsOpen() && !usbDisplayPlaybackActive &&
         !usbDisplayActive() && !museUpdateOwnsDial();
     if (tuneDown && !CLICK2B && !CLICK2E) {
+      stationWaking=wakeScreenForInput();
       tunePressedAt=millis();
       CLICK2E=true;
       tuneClaimed=false;
-      tuneEligible=playback && MuseHA::enabled();
+      tuneEligible=playback && !stationWaking && MuseHA::enabled();
     }
     if (CLICK2E) {
       const auto held=millis()-tunePressedAt;
@@ -56,13 +57,13 @@ def apply(root,app,number,fixture):
       }
       if (!tuneDown) {
         if (tuneClaimed) MuseHA::voiceUp();
-        else if (!museUpdateTune(held)) CLICK2B=true;
+        else if (!stationWaking && !museUpdateTune(held)) CLICK2B=true;
         CLICK2E=false;
       }
     }''')
     s=replace(s,"true /* wake update gate */","!museUpdateOwnsDial()")
-    s=replace(s,'  duplexFooter(!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);','''  const bool sharing=duplexFooter(!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);
-  museUpdateService(tft,!sharing && !captivePortalApReady && !BSettings && !Bdonate &&
+    s=replace(s,'  duplexFooter(!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);','''  const bool sharing=duplexFooter(!settingsMenuOpen.load() && !captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);
+  museUpdateService(tft,!settingsMenuOpen.load() && !sharing && !captivePortalApReady && !BSettings && !Bdonate &&
                      !modSta && !usbDisplayBusy && !emptyPresetAt && !lmsBrowserIsOpen() &&
                      !audioInfoVisible);''')
     p.write_text(s,encoding='utf8')

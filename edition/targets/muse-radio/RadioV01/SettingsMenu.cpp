@@ -1,0 +1,346 @@
+#include "SettingsMenu.h"
+#include <stdio.h>
+#include <string.h>
+#include "UiTheme.h"
+
+namespace {
+enum Item : int {
+  I_PORTAL, I_STARTUP, I_RADIO_AFTER_LMS, I_SCREEN, I_SOURCES, I_SYSTEM, I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB,
+  I_CLOCK, I_TIME_ZONE, I_SLEEP, I_ABOUT, I_RESTART, I_FORGET_WIFI, I_AUDIO, I_VOICE, I_CONNECTIONS, I_DIAG, I_CHECK, I_HA, I_SPIN, I_MIC,
+  I_WORD, I_LEVEL, I_FOLLOW, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_COUNT
+};
+// The lists: the main menu (what is used often) and its submenus.
+constexpr Item kMainItems[] = {I_CONNECTIONS, I_SCREEN, I_SOURCES, I_SLEEP, I_AUDIO, I_VOICE, I_SYSTEM, I_ABOUT};
+constexpr Item kScreenItems[] = {I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB, I_CLOCK, I_TIME_ZONE};
+constexpr Item kSourcesItems[] = {I_STARTUP, I_RADIO_AFTER_LMS};
+constexpr Item kSystemItems[] = {I_CHECK, I_RESTART, I_FORGET_WIFI};
+constexpr Item kConnections[] = {I_PORTAL, I_HA, I_SPIN};
+constexpr Item kAudio[] = {I_DIAG, I_EQ, I_LOUD, I_B0, Item(I_B0+1), Item(I_B0+2), Item(I_B0+3), Item(I_B0+4),
+                          Item(I_B0+5), Item(I_B0+6), Item(I_B0+7), Item(I_B0+8), I_B9};
+constexpr Item kVoice[] = {I_MIC, I_WORD, I_LEVEL, I_FOLLOW};
+constexpr const char* words[] = {"Off","Okay Nabu","Hey Mycroft","Hey Jarvis"};
+constexpr const char* levels[] = {"Standard","More","Most"};
+struct Page { const char* title; const Item* items; int count; Item folder; };
+#define PAGE(title, list, folder) {title, list, int(sizeof list / sizeof list[0]), folder}
+constexpr Page kPages[] = {
+  PAGE("Settings", kMainItems, I_COUNT),
+  PAGE("Settings > Screen", kScreenItems, I_SCREEN),
+  PAGE("Settings > Sources", kSourcesItems, I_SOURCES),
+  PAGE("Connections", kConnections, I_CONNECTIONS),
+  PAGE("Audio", kAudio, I_AUDIO),
+  PAGE("Voice", kVoice, I_VOICE),
+  PAGE("Settings > System", kSystemItems, I_SYSTEM),
+};
+#undef PAGE
+constexpr int kPageCount = sizeof kPages / sizeof kPages[0];
+
+constexpr int kTimeouts[kScreenTimeoutCount] = {0, 15, 30, 60, 120, 300};
+const char* const kTimeoutNames[kScreenTimeoutCount] = {"Never", "15 s", "30 s", "1 min", "2 min", "5 min"};
+constexpr int kBrightness[kBrightnessCount] = {10, 25, 50, 75, 100};
+constexpr int kSleep[kSleepTimerCount] = {0, 15, 30, 45, 60, 90};
+
+struct TimeZone {
+  const char* name;
+  const char* posix;
+};
+constexpr TimeZone kTimeZones[kTimeZoneCount] = {
+  {"UTC", "UTC0"},
+  {"London, Lisbon", "GMT0BST,M3.5.0/1,M10.5.0"},
+  {"Central Europe", "CET-1CEST,M3.5.0,M10.5.0/3"},
+  {"Eastern Europe", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+  {"Moscow, Istanbul", "<+03>-3"},
+  {"India", "IST-5:30"},
+  {"China", "CST-8"},
+  {"Japan", "JST-9"},
+  {"Sydney", "AEST-10AEDT,M10.1.0,M4.1.0/3"},
+  {"Sao Paulo", "<-03>3"},
+  {"New York", "EST5EDT,M3.2.0,M11.1.0"},
+  {"Chicago", "CST6CDT,M3.2.0,M11.1.0"},
+  {"Denver", "MST7MDT,M3.2.0,M11.1.0"},
+  {"Los Angeles", "PST8PDT,M3.2.0,M11.1.0"},
+};
+const char* const kStartupNames[kStartupSourceCount] = {"Last used", "Radio", "USB audio", "Squeezelite"};
+
+int clampIndex(int value, int count) { return value < 0 ? 0 : value >= count ? count - 1 : value; }
+bool confirms(int item) { return item == I_RESTART || item == I_FORGET_WIFI; }
+void setValue(ListRow& row, const char* text) { snprintf(row.value, sizeof row.value, "%s", text); }
+}  // namespace
+
+int screenTimeoutSeconds(int index) { return kTimeouts[clampIndex(index, kScreenTimeoutCount)]; }
+const char* screenTimeoutName(int index) { return kTimeoutNames[clampIndex(index, kScreenTimeoutCount)]; }
+int brightnessPercent(int index) { return kBrightness[clampIndex(index, kBrightnessCount)]; }
+int sleepTimerMinutes(int index) { return kSleep[clampIndex(index, kSleepTimerCount)]; }
+const char* timeZoneName(int index) { return kTimeZones[clampIndex(index, kTimeZoneCount)].name; }
+const char* timeZonePosix(int index) { return kTimeZones[clampIndex(index, kTimeZoneCount)].posix; }
+const char* startupSourceName(int index) { return kStartupNames[clampIndex(index, kStartupSourceCount)]; }
+
+void SettingsMenu::open(const SettingsValues& values)
+{
+  values_ = values;
+  values_.theme = clampIndex(values_.theme, kUiThemeCount);
+  values_.brightness = clampIndex(values_.brightness, kBrightnessCount);
+  values_.screenOffBattery = clampIndex(values_.screenOffBattery, kScreenTimeoutCount);
+  values_.screenOffUsb = clampIndex(values_.screenOffUsb, kScreenTimeoutCount);
+  values_.clock = clampIndex(values_.clock, 2);
+  values_.radioAfterLms = clampIndex(values_.radioAfterLms, 2);
+  values_.startup = clampIndex(values_.startup, kStartupSourceCount);
+  values_.timeZone = clampIndex(values_.timeZone, kTimeZoneCount);
+  values_.sleepTimer = clampIndex(values_.sleepTimer, kSleepTimerCount);
+  selected_ = top_ = mainSelected_ = 0;
+  editing_ = armed_ = about_ = false;
+  page_ = 0;
+  serial_++;
+}
+
+void SettingsMenu::setAboutLine(int line, const char* name, const char* value)
+{
+  if (line < 0 || line >= kAboutLines) return;
+  if (!strcmp(aboutName_[line], name) && !strcmp(aboutValue_[line], value)) return;
+  snprintf(aboutName_[line], sizeof aboutName_[line], "%s", name);
+  snprintf(aboutValue_[line], sizeof aboutValue_[line], "%s", value);
+  serial_++;
+}
+
+int SettingsMenu::count() const { return kPages[page_].count; }
+int SettingsMenu::item(int index) const { return kPages[page_].items[index]; }
+
+void SettingsMenu::setStatus(const char* text)
+{
+  if (!strcmp(status_, text)) return;
+  snprintf(status_, sizeof status_, "%s", text);
+  serial_++;
+}
+
+void SettingsMenu::change(int step)
+{
+  const int band=item(selected_)-I_B0;
+  if (band>=0 && band<10) {
+    values_.gain[band]=clampIndex(12+values_.gain[band]+step,25)-12;
+    return;
+  }
+  switch (item(selected_)) {
+    case I_EQ: values_.eq=!values_.eq; break;
+    case I_LOUD: values_.loud=!values_.loud; break;
+    case I_WORD:
+      values_.word=clampIndex(values_.word+step,4);
+      if (!values_.word) values_.follow=0;
+      break;
+    case I_LEVEL: values_.sensitivity=clampIndex(values_.sensitivity+step,3); break;
+    case I_FOLLOW: if (values_.word && !values_.action) values_.follow=!values_.follow; break;
+    case I_THEME:   // colours wrap around
+      values_.theme = (values_.theme + step + kUiThemeCount) % kUiThemeCount;
+      break;
+    case I_BRIGHTNESS:
+      values_.brightness = clampIndex(values_.brightness + step, kBrightnessCount);
+      break;
+    case I_SCREEN_BATTERY:
+      values_.screenOffBattery = clampIndex(values_.screenOffBattery + step, kScreenTimeoutCount);
+      break;
+    case I_SCREEN_USB:
+      values_.screenOffUsb = clampIndex(values_.screenOffUsb + step, kScreenTimeoutCount);
+      break;
+    case I_CLOCK:
+      values_.clock = !values_.clock;
+      break;
+    case I_RADIO_AFTER_LMS:
+      values_.radioAfterLms = !values_.radioAfterLms;
+      break;
+    case I_SLEEP:
+      values_.sleepTimer = clampIndex(values_.sleepTimer + step, kSleepTimerCount);
+      break;
+    case I_STARTUP:
+      values_.startup = clampIndex(values_.startup + step, kStartupSourceCount);
+      break;
+    case I_TIME_ZONE:
+      values_.timeZone = clampIndex(values_.timeZone + step, kTimeZoneCount);
+      break;
+  }
+}
+
+SettingsResult SettingsMenu::key(ListKey key)
+{
+  serial_++;
+  if (about_) {   // a page to read: Back returns to the list, Home leaves
+    if (key == ListKey::Home) {
+      about_ = false;
+      return SettingsResult::Close;
+    }
+    if (key == ListKey::Back) about_ = false;
+    return SettingsResult::None;
+  }
+  if (editing_) {
+    switch (key) {
+      case ListKey::Up: change(-1); return SettingsResult::None;
+      case ListKey::Down: change(1); return SettingsResult::None;
+      case ListKey::Home: editing_ = false; return SettingsResult::Close;
+      default: editing_ = false; return SettingsResult::Changed;
+    }
+  }
+  const bool wasArmed = armed_;
+  armed_ = false;
+  switch (key) {
+    case ListKey::Up:
+      if (selected_ > 0) selected_--;
+      return SettingsResult::None;
+    case ListKey::Down:
+      if (selected_ < count() - 1) selected_++;
+      return SettingsResult::None;
+    case ListKey::Select: {
+      const int it = item(selected_);
+      if (it==I_CHECK) return SettingsResult::Update;
+      if (it==I_DIAG) return SettingsResult::Diagnostics;
+      if (it==I_MIC || it==I_SPIN || it==I_HA || (it==I_FOLLOW && (!values_.word || values_.action)))
+        return SettingsResult::None;
+      if (it == I_PORTAL) return SettingsResult::Portal;
+      if (it == I_ABOUT) {
+        about_ = true;
+        return SettingsResult::None;
+      }
+      for (int p = 1; p < kPageCount; p++) {
+        if (kPages[p].folder != it) continue;
+        mainSelected_ = selected_;
+        page_ = p;
+        selected_ = top_ = 0;
+        return SettingsResult::None;
+      }
+      if (confirms(it)) {
+        if (!wasArmed) {
+          armed_ = true;
+          return SettingsResult::None;
+        }
+        return it == I_RESTART ? SettingsResult::Restart : SettingsResult::ForgetWifi;
+      }
+      editing_ = true;
+      return SettingsResult::None;
+    }
+    case ListKey::Back:
+      if (page_) {   // back to the main menu, on the submenu's row
+        page_ = 0;
+        selected_ = mainSelected_;
+        top_ = 0;
+        return SettingsResult::None;
+      }
+      return SettingsResult::Close;
+    default:
+      return SettingsResult::Close;
+  }
+}
+
+void SettingsMenu::snapshot(ListView& out) const
+{
+  out = ListView{};
+  out.serial = serial_;
+  snprintf(out.position, sizeof out.position, "%s", status_);
+  out.positionAccent = true;
+  if (about_) {
+    snprintf(out.title, sizeof out.title, "About");
+    for (int i = 0; i < kAboutLines && aboutName_[i][0]; i++) {
+      ListRow& row = out.row[out.rows++];
+      snprintf(row.name, sizeof row.name, "%s", aboutName_[i]);
+      setValue(row, aboutValue_[i]);
+    }
+    return;   // nothing selected: a page to read
+  }
+  snprintf(out.title, sizeof out.title, "%s", kPages[page_].title);
+  // Keep the selection in view (top is presentation state).
+  int& top = const_cast<int&>(top_);
+  if (selected_ < top) top = selected_;
+  if (selected_ >= top + kListRows) top = selected_ - kListRows + 1;
+  for (int i = top; i < count() && out.rows < kListRows; i++) {
+    ListRow& row = out.row[out.rows++];
+    const char* name = "";
+    const int band=item(i)-I_B0;
+    if (band>=0 && band<10) {
+      static constexpr const char* names[]={"31 Hz","62 Hz","125 Hz","250 Hz","500 Hz","1 kHz","2 kHz","4 kHz","8 kHz","16 kHz"};
+      name=names[band];
+      snprintf(row.value,sizeof row.value,"%+d dB",values_.gain[band]);
+    } else switch (item(i)) {
+      case I_CHECK: name="Check for updates"; break;
+      case I_DIAG: name="Diagnostics"; break;
+      case I_CONNECTIONS: name="Connections"; row.folder=true; break;
+      case I_AUDIO: name="Audio"; row.folder=true; break;
+      case I_VOICE: name="Voice"; row.folder=true; break;
+      case I_HA: name="Home Assistant"; setValue(row,values_.ha?"Connected":"Offline"); break;
+      case I_SPIN: name="Sendspin"; setValue(row,values_.paired?"Paired":"Not paired"); break;
+      case I_MIC: name="Wake mic"; setValue(row,values_.armed?"Armed":"Off"); break;
+      case I_WORD: name="Wake word"; setValue(row,words[values_.word]); break;
+      case I_LEVEL: name="Sensitivity"; setValue(row,levels[values_.sensitivity]); break;
+      case I_FOLLOW: name="Conversation"; setValue(row,(!values_.word || values_.action)?"Needs Assist":values_.follow?"On":"Off"); break;
+      case I_EQ: name="Equalizer"; setValue(row,values_.eq?"On":"Off"); break;
+      case I_LOUD: name="Loudness"; setValue(row,values_.loud?"On":"Off"); break;
+      case I_PORTAL:
+        name = "Wi-Fi portal";
+        row.folder = true;
+        break;
+      case I_STARTUP:
+        name = "Start-up source";
+        setValue(row, startupSourceName(values_.startup));
+        break;
+      case I_SCREEN:
+        name = "Screen";
+        row.folder = true;
+        break;
+      case I_SOURCES:
+        name = "Sources";
+        row.folder = true;
+        break;
+      case I_SYSTEM:
+        name = "System";
+        row.folder = true;
+        break;
+      case I_RADIO_AFTER_LMS:
+        name = "Return to radio";
+        setValue(row, values_.radioAfterLms ? "Yes" : "No");
+        break;
+      case I_TIME_ZONE:
+        name = "Time zone";
+        setValue(row, timeZoneName(values_.timeZone));
+        break;
+      case I_THEME:
+        name = "Colour";
+        setValue(row, uiThemeName(values_.theme));
+        row.valueColor = uiThemeColor(values_.theme);
+        break;
+      case I_BRIGHTNESS:
+        name = "Brightness";
+        snprintf(row.value, sizeof row.value, "%d %%", brightnessPercent(values_.brightness));
+        break;
+      case I_SCREEN_BATTERY:
+        name = "Off on battery";
+        setValue(row, screenTimeoutName(values_.screenOffBattery));
+        break;
+      case I_SCREEN_USB:
+        name = "Off on USB power";
+        setValue(row, screenTimeoutName(values_.screenOffUsb));
+        break;
+      case I_CLOCK:
+        name = "Clock when off";
+        setValue(row, values_.clock ? "On" : "Off");
+        break;
+      case I_SLEEP:
+        name = "Sleep timer";
+        if (values_.sleepTimer) snprintf(row.value, sizeof row.value, "%d min", sleepTimerMinutes(values_.sleepTimer));
+        else setValue(row, "Off");
+        break;
+      case I_ABOUT:
+        name = "About";
+        row.folder = true;
+        break;
+      case I_RESTART:
+        name = "Restart";
+        if (armed_ && i == selected_) setValue(row, "Press again");
+        break;
+      case I_FORGET_WIFI:
+        name = "Forget Wi-Fi";
+        if (armed_ && i == selected_) setValue(row, "Press again");
+        break;
+    }
+    snprintf(row.name, sizeof row.name, "%s", name);
+    row.editing = editing_ && i == selected_;
+    if (i == selected_) out.selected = out.rows - 1;
+  }
+  if (count() > kListRows) {   // a scrollbar only when some rows are hidden
+    out.listSize = count();
+    out.listTop = top;
+  }
+}

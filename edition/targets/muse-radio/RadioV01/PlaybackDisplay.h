@@ -24,10 +24,15 @@ struct PlaybackDisplayData {
   bool diagnostics;
   bool hasCover;
   bool progressKnown = false;
+  bool hideTime = false;   // no clock and no LIVE tag (the idle Squeezelite page)
   uint32_t positionMs = 0;
+  uint32_t durationMs = 0;   // 0: show the elapsed time alone
   bool showPlay = false;
   int volumePercent = -1;
 };
+
+// "Internet Radio", "Squeezelite", ...: the name shown for a source.
+const char* playbackSourceLabel(AudioMode source);
 
 // Returns true if the body was repainted and its artwork needs refreshing.
 bool drawPlaybackDisplay(TFT_eSPI& screen, const PlaybackDisplayData& data, uint32_t now, bool redraw);

@@ -4,7 +4,7 @@ Build from the repository root with `python firmware.py build muse-radio-s3`, th
 
 ## System settings over Wi-Fi
 
-On the same LAN, open `http://<radio-ip>/system` in a browser. The USB configurator serves the same System page and Radio Settings preset editor. To change Wi-Fi credentials use the USB configurator or hold CHECK to start setup on the radio.
+On the same LAN, open `http://<radio-ip>/system` in a browser. The USB configurator serves the same System page and Radio Settings preset editor. To change Wi-Fi credentials use the USB configurator, or hold CHECK for five seconds and choose Connections → Wi-Fi portal.
 
 ## Volume from r35
 

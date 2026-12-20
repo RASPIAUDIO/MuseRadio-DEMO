@@ -25,6 +25,8 @@
 #if ENABLE_MUSE_LMS
 #include "MuseDuplex.h"
 #include "MuseHA.h"
+#include "MuseWake.h"
+#include "cJSON.h"
 #endif
 #include <freertos/queue.h>
 #include <esp32-hal-rmt.h>
@@ -45,6 +47,8 @@
 #include "DebugLog.h"
 #include "AudioModeController.h"
 #include "PlaybackDisplay.h"
+#include "SettingsMenu.h"
+#include "UiTheme.h"
 #if ENABLE_MUSE_NETWORK_AUDIO
 #include "MuseEqualizer.h"
 #include "MuseImprovSerial.h"
@@ -57,6 +61,8 @@
 // The Squeezelite page, third in the CHECK cycle (Radio -> USB -> Squeezelite).
 // It shows the LMS playback screen; the lower knob opens the browser over it.
 static std::atomic<bool> lmsPageSelected{false};
+static std::atomic<int> statusSource{-1};   // the AudioMode named in the status bar
+static bool stationScreenShown = false;   // the station list frame is on screen
 #endif
 #include "usb_device_uac.h"
 #include <memory>
@@ -513,15 +519,65 @@ bool BSettings = false;
 int toDisplay = 0;
 int toDisplayP;
 bool Bdonate = false;
-#define TEMPO 30000
-int displayT = TEMPO;
 
 
+
+// Screen timeout: displayON() marks activity; after the timeout chosen in
+// Settings for the power source the displayONOFF task dims the backlight to
+// the idle clock (loop() draws it) or turns it off.
+enum ScreenState : int { SCREEN_ON, SCREEN_CLOCK, SCREEN_OFF };
+static std::atomic<uint32_t> screenActivityMs{0};
+static std::atomic<int> screenState{SCREEN_ON};
+static std::atomic<bool> screenForceIdle{false};    // the sleep timer ran out
+static SettingsValues uiSettings;                    // loaded in setup()
+static SettingsValues storedSettings;                // what LittleFS holds
+// The settings kept in LittleFS, one file each. Defaults come from SettingsValues.
+struct StoredSetting { const char* path; int SettingsValues::*field; int max; };
+static const StoredSetting kStoredSettings[] = {
+  {"/scroffb", &SettingsValues::screenOffBattery, kScreenTimeoutCount - 1},
+  {"/scroffu", &SettingsValues::screenOffUsb, kScreenTimeoutCount - 1},
+  {"/theme", &SettingsValues::theme, kUiThemeCount - 1},
+  {"/bright", &SettingsValues::brightness, kBrightnessCount - 1},
+  {"/clock", &SettingsValues::clock, 1},
+  {"/radiolms", &SettingsValues::radioAfterLms, 1},
+  {"/tz", &SettingsValues::timeZone, kTimeZoneCount - 1},
+  {"/startup", &SettingsValues::startup, kStartupSourceCount - 1},
+};
+static std::atomic<bool> settingsMenuOpen{false};
+constexpr int kClockBacklightPercent = 6;
+
+// PWM on the backlight. Anything that sets the pin up again as a plain output
+// (TFT_eSPI's init does) detaches it from LEDC: attach again then.
+static void backlightPercent(int percent)
+{
+  const uint32_t duty = percent <= 0 ? 0 : percent >= 100 ? 255 : uint32_t(percent * 255 + 50) / 100;
+  if (ledcWrite(backLight, duty)) return;
+  if (ledcAttach(backLight, 20000, 8) && ledcWrite(backLight, duty)) return;
+  gpio_set_direction(backLight, GPIO_MODE_OUTPUT);
+  gpio_set_level(backLight, duty > 0);
+}
+static void applyTimeZone()
+{
+  setenv("TZ", timeZonePosix(uiSettings.timeZone), 1);
+  tzset();
+}
+static void backlightOn() { backlightPercent(brightnessPercent(uiSettings.brightness)); }
+static bool screenLit() { return screenState.load() == SCREEN_ON; }
 
 void displayON(void)
 {
-  displayT = TEMPO;
-  gpio_set_level(backLight, 1);
+  screenActivityMs.store(millis());
+  screenState.store(SCREEN_ON);
+  backlightOn();
+}
+
+// For an input: true when the screen was idle. The press that wakes the
+// screen does nothing else.
+static bool wakeScreenForInput()
+{
+  const bool idle = !screenLit();
+  displayON();
+  return idle;
 }
 
 #define ES8388_ADDR 0x10
@@ -1323,9 +1379,17 @@ static void scheduleVolumeSave()
 
 #define MAX_IMAGE_WDITH 320
 #define TFT_GREY 0x5AEB
-#define TFT_STATION 0x2BFF
+#define TFT_STATION uiAccent()
 
 TFT_eSPI tft = TFT_eSPI();
+
+static void drawRestartingScreen()
+{
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(uiAccent(), TFT_BLACK);
+  tft.drawString("Restarting...", 160, 120, 4);
+}
 
 DNSServer captiveDns;
 WebServer captiveServer(80);
@@ -1338,7 +1402,7 @@ static void forceTftPowerOn()
 {
 #ifdef TFT_BL
   pinMode(TFT_BL, OUTPUT);
-  digitalWrite(TFT_BL, TFT_BACKLIGHT_ON);
+  digitalWrite(TFT_BL, !TFT_BACKLIGHT_ON);   // setup() lights it once the logo is drawn
 #endif
 #if defined(TFT_RST) && (TFT_RST >= 0)
   pinMode(TFT_RST, OUTPUT);
@@ -1354,11 +1418,6 @@ static void forceTftPowerOn()
 static void wakeTftBacklight()
 {
   displayON();
-  gpio_set_level(backLight, 1);
-#ifdef TFT_BL
-  pinMode(TFT_BL, OUTPUT);
-  digitalWrite(TFT_BL, TFT_BACKLIGHT_ON);
-#endif
 }
 
 
@@ -1469,6 +1528,40 @@ static const char *CAPTIVE_AP_PASSWORD = "museradio";
 static IPAddress captivePortalIP(192, 168, 4, 1);
 static String captiveApName;
 static int captiveScanCount = 0;
+// Why the saved network was not joined at boot, for the portal: the last
+// reason the Wi-Fi stack or the router gave. Empty when nothing failed.
+static uint8_t wifiFailReason = 0;
+static char wifiFailSsid[33] = "";
+static char wifiFailText[80] = "";
+
+static void wifiFailMessage()
+{
+  char ssid[20];
+  snprintf(ssid, sizeof ssid, "%s", wifiFailSsid);
+  if (strlen(wifiFailSsid) > 16) strcpy(ssid + 15, "..");
+  const char* what;
+  switch (wifiFailReason) {
+    case 0: snprintf(wifiFailText, sizeof wifiFailText, "No saved network in range"); return;
+    case WIFI_REASON_NO_AP_FOUND: what = "not found"; break;
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_MIC_FAILURE: what = "wrong password?"; break;
+    case WIFI_REASON_BEACON_TIMEOUT: what = "signal too weak"; break;
+    case WIFI_REASON_AUTH_EXPIRE:
+    case WIFI_REASON_ASSOC_EXPIRE: what = "router did not answer"; break;
+    case WIFI_REASON_ASSOC_FAIL:
+    case WIFI_REASON_ASSOC_TOOMANY:
+    case WIFI_REASON_NOT_AUTHED:
+    case WIFI_REASON_NOT_ASSOCED: what = "router refused the radio"; break;
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD: what = "security not supported"; break;
+    default: what = "router error"; break;
+  }
+  snprintf(wifiFailText, sizeof wifiFailText, "%s%s%s: %s (%u)", ssid[0] ? "\"" : "Wi-Fi", ssid,
+           ssid[0] ? "\"" : "", what, (unsigned)wifiFailReason);
+}
+static std::atomic<bool> portalJoined{false};
 static bool captiveRestartPending = false;
 static uint32_t captiveRestartAtMs = 0;
 static bool captiveReturnToRadioEnabled = false;
@@ -2026,6 +2119,11 @@ static String captivePortalPage()
   if (wifiOnly) html += F("<h1>Wi-Fi</h1><p class='lead'>Manage networks here. To edit stations, open System &rarr; Radio Settings.</p>");
   else html += F("<h1>Muse Radio Settings</h1><p class='lead'>Manage Wi-Fi networks and the local radio presets stored on the Muse.</p>");
   appendPortalMessage(html);
+  if (wifiFailText[0]) {
+    html += F("<div class='notice' style='background:#fee2e2;color:#7f1d1d;border-color:#fca5a5'>Not connected at start-up: ");
+    html += htmlEscape(String(wifiFailText));
+    html += F("</div>");
+  }
   if (!wifiOnly) html += F("<div class='tabs'><a href='#wifi'>Wi-Fi</a><a href='#radio'>Radio presets</a></div>");
   html += wifiOnly ? F("<div>") : F("<div class='grid'>");
 
@@ -2263,6 +2361,8 @@ static void registerSetupRoutes()
   captiveServer.onNotFound(captiveHandleNotFound);
 }
 
+static void drawPortalBattery();
+
 static void drawCaptivePortalScreen()
 {
   wakeTftBacklight();
@@ -2276,6 +2376,7 @@ static void drawCaptivePortalScreen()
   tft.drawString("PWD: museradio", 160, 52, 2);
   tft.drawString("Scan QR: connect WiFi", 160, 70, 2);
   tft.drawString("Portal: 192.168.4.1", 160, 86, 2);
+  drawPortalBattery();
 
   QRCode qrcode;
   String portalQr = captiveWifiQrPayload();
@@ -2297,6 +2398,12 @@ static void drawCaptivePortalScreen()
   if (captiveReturnToRadioEnabled) {
     tft.drawString("CHECK: back to radio", 160, 207, 2);
     tft.drawString("Knob: manual | Auto after 60s idle", 160, 226, 1);
+  } else if (wifiFailText[0]) {
+    // Why the saved network failed, above the knob hint.
+    tft.setTextColor(TFT_RED, TFT_WHITE);
+    tft.drawString(wifiFailText, 160, 205, 2);
+    tft.setTextColor(TFT_GREY, TFT_WHITE);
+    tft.drawString("Press knob: manual setup", 160, 226, 1);
   } else {
     tft.drawString("Press knob: manual setup", 160, 222, 2);
   }
@@ -2320,7 +2427,7 @@ static void startWifiCaptivePortal()
   captivePortalApReady = false;
   captivePortalApFailed = false;
   setLocalUiDisplayOverride(LOCAL_UI_CAPTIVE_PORTAL, true);
-  gpio_set_level(backLight, 1);
+  backlightOn();
   forceTftPowerOn();
   tft.init();
   ensureLocalRadioData();
@@ -2388,6 +2495,15 @@ static void startWifiCaptivePortal()
   debugPrintf("Captive portal started: %s\n", CAPTIVE_PORTAL_URL);
 
   uint32_t lastPortalClientMs = millis();
+  // Retry saved networks asynchronously when the startup portal is idle.
+  // Only in the portal that opened because the boot join failed; not in the
+  // one opened from the settings menu. Static: the menu path runs on loop()'s stack.
+  static WifiCred savedWifi[WIFI_MAX_NETWORKS];
+  int savedWifiCount = captiveReturnToRadioEnabled ? 0 : loadWifiList(savedWifi, WIFI_MAX_NETWORKS);
+  unsigned nextSaved=0;
+  bool joining=false;
+  uint32_t lastSavedScanMs = millis();
+  bool savedScanRunning = false;
   uint32_t checkReleasedAtMs = 0;
   uint32_t checkPressedAtMs = 0;
   bool checkButtonArmed = false;
@@ -2427,6 +2543,29 @@ static void startWifiCaptivePortal()
         captiveRestartAtMs = nowMs + 250;
       }
     }
+    if (savedWifiCount > 0 && !captiveRestartPending) {
+      const auto now=millis();
+      if (WiFi.softAPgetStationNum()) {
+        lastSavedScanMs=now; // never interrupt an active setup
+      } else if (WiFi.status()==WL_CONNECTED && WiFi.localIP()!=IPAddress()) {
+        captiveDns.stop();
+        captiveServer.stop();
+        WiFi.softAPdisconnect(false);
+        WiFi.mode(WIFI_STA);
+        captivePortalApReady=false;
+        setLocalUiDisplayOverride(LOCAL_UI_CAPTIVE_PORTAL,false);
+        portalJoined=true;
+        return;
+      } else if (!joining && now-lastSavedScanMs>=30000) {
+        const auto& net=savedWifi[nextSaved++ % savedWifiCount];
+        WiFi.begin(net.ssid,net.pwd);
+        lastSavedScanMs=now;
+        joining=true;
+      } else if (joining && now-lastSavedScanMs>15000) {
+        WiFi.disconnect(false,false);
+        joining=false;
+      }
+    }
     if (captiveManualButtonPressed()) {
       waitCaptiveManualButtonReleased();
       captiveServer.stop();
@@ -2437,10 +2576,7 @@ static void startWifiCaptivePortal()
       return;
     }
     if (captiveRestartPending && (int32_t)(millis() - captiveRestartAtMs) >= 0) {
-      tft.fillScreen(TFT_NAVY);
-      tft.setTextDatum(TC_DATUM);
-      tft.setTextColor(TFT_GREEN);
-      tft.drawString("Restarting...", 160, 105, 4);
+      drawRestartingScreen();
       delay(1000);
       esp_restart();
     }
@@ -2495,6 +2631,17 @@ static void waitCaptivePortalStartup(uint32_t timeoutMs)
 static std::atomic<uint8_t> appliedVolume{0};
 uint8_t museOutputVolume() { return appliedVolume.load(); }
 static MuseVolume::ReceiverLevel receiverLevel;
+// LMS keeps its own level: each new LMS stream starts at the last one used
+// with LMS, not at the radio's level. Knob changes go to the server too.
+static int lmsLevel = 0;                    // 0 = none yet
+static bool lmsLevelSavePending = false;
+static uint32_t lmsLevelChangedAtMs = 0;
+static std::atomic<uint32_t> lmsLocalVolumeMs{0};
+// LMS fades the volume to zero before it pauses. The level held before the
+// fade (unchanged for a second) is put back once the pause lands.
+static std::atomic<int> lmsSteadyVol{-1};
+static std::atomic<uint32_t> lmsPauseFadeMs{0};   // the radio paused or resumed LMS
+static std::atomic<uint32_t> lmsVolumeAt{0};
 static std::atomic<bool> receiverHasLevel{false};
 #endif
 
@@ -3067,6 +3214,17 @@ static void serviceSpotifyCoverDisplay(bool) {}
 #endif
 
 static portMUX_TYPE playbackLabelsLock = portMUX_INITIALIZER_UNLOCKED;
+// What the radio stream says about itself: its slogan (ICY description) and
+// bitrate, shown when it sends no title. Cleared at each station start.
+static char radioSlogan[64];
+static uint32_t radioKbps = 0;
+static void setRadioStreamInfo(const char* slogan, uint32_t kbps)
+{
+  portENTER_CRITICAL(&playbackLabelsLock);
+  if (slogan) snprintf(radioSlogan, sizeof radioSlogan, "%s", slogan);
+  if (kbps != UINT32_MAX) radioKbps = kbps;
+  portEXIT_CRITICAL(&playbackLabelsLock);
+}
 static PlaybackLabels playbackSources[static_cast<size_t>(AudioMode::Count)];
 static std::atomic<bool> audioInfoToggle{false};
 static bool audioInfoVisible = false;
@@ -3208,6 +3366,15 @@ void museNowPlaying(cJSON* obj, AudioMode mode) {
 static void setNetworkVolume(AudioMode source, uint8_t percent, bool muted)
 {
   if (!audioModeAllows(source)) return;
+#if ENABLE_MUSE_LMS
+  // Our own knob change echoed back by the server, possibly an older step.
+  if (source == AudioMode::Lms && lmsLocalVolumeMs.load() && millis() - lmsLocalVolumeMs.load() < 1500) return;
+  if (source == AudioMode::Lms && lmsPauseFadeMs.load() && millis() - lmsPauseFadeMs.load() < 3000) return;
+  if (source == AudioMode::Lms) {
+    if (millis() - lmsVolumeAt.load() > 1000) lmsSteadyVol = muteON ? 0 : vol;
+    lmsVolumeAt = millis();
+  }
+#endif
   const int networkVolume = (std::min<unsigned>(percent, 100) * maxVol + 50) / 100;
 #if ENABLE_MUSE_LMS
   const int nextVolume = receiverLevel.apply(vol, networkVolume, muted);
@@ -3235,16 +3402,22 @@ static int localLevel = 0, localPreviousLevel = 0;
 static bool localMute = false;
 static const NetworkAudioHooks networkAudioHooks{
   [](AudioMode source) {
-#if ENABLE_MUSE_LMS
-    receiverHasLevel.store(true);
-    receiverLevel.begin(muteON ? 0 : vol);
-#endif
     if (!localLevelSaved) {
       localLevel = vol;
       localPreviousLevel = Pvol;
       localMute = muteON;
       localLevelSaved = true;
     }
+#if ENABLE_MUSE_LMS
+    receiverHasLevel.store(true);
+    if (source == AudioMode::Lms && lmsLevel > 0 && !muteON) {
+      vol = lmsLevel;
+      muteON = false;
+      V = PV = vol * pos360 / maxVol;
+      volEncoder.setCount(V);
+    }
+    receiverLevel.begin(muteON ? 0 : vol);
+#endif
     audio.stopSong();
     connected = false;
     setNetworkArtwork(source, nullptr);
@@ -3292,20 +3465,36 @@ static void servicePlaybackDisplay(bool canDraw)
     displayON();
     repaint = true;
   }
-  audioPlaybackWatchSpectrum(canDraw && !audioInfoVisible && gpio_get_level(backLight));
+  audioPlaybackWatchSpectrum(canDraw && !audioInfoVisible && screenLit());
   if (!canDraw) {
     repaint = true;
     serviceSpotifyCoverDisplay(false);
     return;
   }
+  if (repaint) {
+    // Another screen (station select, browser, info) used the body.
+    stationScreenShown = false;
+    tft.setRotation(1);
+    tft.fillRect(0, STATUS_BAR_H, 320, BODY_BOTTOM - STATUS_BAR_H, TFT_BLACK);
+  }
 
   const uint32_t now = millis();
 #if ENABLE_MUSE_LMS
   AudioMode source = audioModeCurrent();
+  // Between two LMS tracks (next, seek) the stream stops for a moment: keep
+  // the song's screen meanwhile, not the plain page.
+  static uint32_t lmsPlayedAt = 0;
+  if (source == AudioMode::Lms) lmsPlayedAt = now;
+  const bool lmsGap = lmsPlayedAt && now - lmsPlayedAt < 3000 &&
+                      (source == AudioMode::Radio || source == AudioMode::UsbAudio);
   // On the Squeezelite page with LMS stopped, the local source stays silent
   // (USB standby) and the screen shows the Squeezelite source instead.
-  const bool lmsIdle = lmsPageSelected && (source == AudioMode::Radio || source == AudioMode::UsbAudio);
-  if (lmsIdle) source = AudioMode::Lms;
+  // Resuming a song also shows the plain Squeezelite page, until the seek is
+  // done: no song start, gap and song again.
+  const bool lmsResuming = networkAudioLmsPositionPending();
+  const bool lmsIdle = lmsResuming ||
+                       (!lmsGap && lmsPageSelected && (source == AudioMode::Radio || source == AudioMode::UsbAudio));
+  if (lmsIdle || lmsGap) source = AudioMode::Lms;
 #else
   const AudioMode source = audioModeCurrent();
 #endif
@@ -3337,6 +3526,7 @@ static void servicePlaybackDisplay(bool canDraw)
         data.positionMs=prog.positionMs;
       } else if (radioMedia::airDuration.load()) {
         data.progressKnown=true;
+        data.durationMs=radioMedia::airDuration.load();
         data.positionMs=std::min<uint32_t>(radioMedia::airDuration.load(),
           radioMedia::airPos.load()+(output.receivingPcm ? now-radioMedia::airAt.load() : 0));
       }
@@ -3382,7 +3572,9 @@ static void servicePlaybackDisplay(bool canDraw)
       data.bufferLabel = "Underruns";
       data.bufferEvents = muse_lms_underruns();
       data.progressKnown = !networkAudioLmsLive();
-      data.positionMs = muse_lms_elapsed();
+      data.positionMs = networkAudioLmsPositionMs();
+      data.hideTime = networkAudioLmsPositionPending();   // resuming: the time is not right yet
+      data.durationMs = networkAudioLmsDurationMs();
       break;
 #endif
     case AudioMode::Count:
@@ -3413,30 +3605,64 @@ static void servicePlaybackDisplay(bool canDraw)
 #endif
   data.showPlay = muteON;
 #if ENABLE_MUSE_LMS
-  if (source == AudioMode::Lms && muse_lms_paused()) data.showPlay = true;
+  if (source == AudioMode::Lms) data.showPlay = muse_lms_paused();   // mute is not pause
   if (lmsIdle) {
     data.title = "Squeezelite";
-    data.subtitle = "Turn the knob to browse";
+    data.subtitle = lmsResuming ? "Resuming..." : "Turn the knob to browse";
     data.codec = nullptr;
     data.progressKnown = false;
+    data.hideTime = true;
     data.hasCover = false;   // the LMS logo square
     networkArt = false;
   }
 #endif
   #if ENABLE_MUSE_LMS
-  // Keep the large station line stable while track information changes below it.
+  // A station: its name on the first small line, the artist or presenter
+  // below, the song or programme large. With no title: the station large,
+  // and its slogan or format below.
   char trackLine[sizeof(labels.title)+sizeof(labels.subtitle)+4];
+  char streamInfo[64];
   const char* stationName = source==AudioMode::Radio ? Rname(station) : labels.station;
   if (stationName[0] && (source==AudioMode::Radio ||
       (source==AudioMode::Lms && !lmsIdle && !muse_lms_paused()))) {
     const char* title = strcmp(stationName,labels.title)==0 ? "" : labels.title;
     const char* artist = strcmp(stationName,labels.subtitle)==0 ? "" : labels.subtitle;
-    snprintf(trackLine,sizeof(trackLine),"%s%s%s",title,*title && *artist ? " - " : "",artist);
-    data.title=stationName;
+    if (!*title) {
+      title = stationName;
+      artist = "";
+      if (source==AudioMode::Radio) {
+        portENTER_CRITICAL(&playbackLabelsLock);
+        if (radioSlogan[0]) snprintf(streamInfo, sizeof streamInfo, "%s", radioSlogan);
+        else if (radioKbps && data.codec) snprintf(streamInfo, sizeof streamInfo, "%s %u kbps", data.codec, (unsigned)radioKbps);
+        else snprintf(streamInfo, sizeof streamInfo, "%s", data.codec ? data.codec : "");
+        portEXIT_CRITICAL(&playbackLabelsLock);
+        artist = streamInfo;
+      }
+    }
+    // The display splits at the first " - ": keep it out of the name.
+    snprintf(trackLine,sizeof(trackLine),"%s",stationName);
+    for (char* dash = strstr(trackLine," - "); dash; dash = strstr(dash," - ")) dash[1] = '/';
+    const size_t used = strlen(trackLine);
+    if (*artist) snprintf(trackLine+used,sizeof(trackLine)-used," - %s",artist);
+    data.title=title;
     data.subtitle=trackLine;
   }
   #endif
+  // A new source: its icon and name for a second, then the artwork.
+  static AudioMode iconSource = AudioMode::Count;
+  static uint32_t iconSince = 0;
+  if (source != iconSource) {
+    iconSource = source;
+    iconSince = now;
+  }
+  if (now - iconSince < 1000) {
+    data.hasCover = false;
+#if ENABLE_MUSE_NETWORK_AUDIO
+    networkArt = false;
+#endif
+  }
   if (jaugeB) data.volumePercent = (vol * 100 + maxVol / 2) / maxVol;
+  statusSource = static_cast<int>(source);
   const bool refreshed = drawPlaybackDisplay(tft, data, now, repaint);
 #if ENABLE_MUSE_NETWORK_AUDIO
   if (networkArt) {
@@ -3904,6 +4130,7 @@ static void keyb(void* pdata)
 #endif
   bool adcLongPressSent = false;
   uint32_t volumePressedAt = 0;
+  bool volumeWaking = false, stationWaking = false;
 
   while (1)
   {
@@ -3926,7 +4153,8 @@ static void keyb(void* pdata)
       if (adcHeldButton == sw3 && candidate == -1 && !adcLongPressSent &&
           !captivePortalApReady && !BSettings) {
 #if ENABLE_MUSE_LMS
-        if (MuseDuplex::control.mode!=MuseDuplex::Mode::Off) {
+        if (settingsMenuOpen.load()) checkTapPending.store(true);
+        else if (MuseDuplex::control.mode!=MuseDuplex::Mode::Off) {
           MuseDuplex::control.stop();
         } else if (now-adcPressedAtMs>=2000 && MuseDuplex::control.paired) {
           if (!MuseHA::active()) duplexMenuPending=true;
@@ -3939,12 +4167,13 @@ static void keyb(void* pdata)
 #endif
         checkTapPending.store(true);
       }
+      const bool waking = candidate >= 0 && wakeScreenForInput();
       adcHeldButton = candidate;
       adcPressedAtMs = candidateSince;
-      adcLongPressSent = false;
-      if (adcButton >= sw0 && adcButton <= sw2) {
+      adcLongPressSent = waking;
+      if (!waking && adcButton >= sw0 && adcButton <= sw2) {
 #if ENABLE_MUSE_LMS
-        haDeferred=MuseHA::connected() && MuseDuplex::control.mode==MuseDuplex::Mode::Off &&
+        haDeferred=!settingsMenuOpen.load() && MuseHA::connected() && MuseDuplex::control.mode==MuseDuplex::Mode::Off &&
             !captivePortalApReady && !BSettings && !Bdonate && !lmsBrowserIsOpen() && !modSta;
         if (!haDeferred)
 #endif
@@ -3965,13 +4194,16 @@ static void keyb(void* pdata)
     }
 
     //   printf("CLICK1 = %d   CLICK2 = %d\n", gpio_get_level(CLICK1), gpio_get_level(CLICK2));
+    // Resolve VOL holds on release so Info never masks the 3 s wake-mic action.
     const bool volumePressed = gpio_get_level(CLICK1) == 0;
     if (volumePressed && !CLICK1B && !CLICK1E) {
       CLICK1E = true;
+      volumeWaking = wakeScreenForInput();
       volumePressedAt = millis();
     } else if (!volumePressed && CLICK1E) {
+      if (volumeWaking) { CLICK1E=false; continue; }
       CLICK1E = false;
-      if (!BSettings && !Bdonate && !modSta && !captivePortalApReady &&
+      if (!BSettings && !settingsMenuOpen.load() && !Bdonate && !modSta && !captivePortalApReady &&
           !(usbDisplayPlaybackActive || usbDisplayActive()) &&
           millis() - volumePressedAt >= 1200) {
 #if ENABLE_MUSE_LMS
@@ -4218,22 +4450,57 @@ static void selectRadioPresetDirect(int presetIndex)
 static void drawStationSelectScreen()
 {
   toDisplay = 0;
+  jaugeB = false;   // toDisplay no longer counts the volume bar down: hide it now
   wakeTftBacklight();
+  // A vertical scroller: the choice in the middle between accent lines, two
+  // stations on each side, smaller and dimmer the further they are.
+  const uint16_t azure = uiAccent();
+  constexpr int mid = 112;   // centre of the choice
+  static const int8_t rowY[5] = {-56, -40, -12, 24, 46};   // text tops of ranks -2..2
+  static const uint8_t rowFont[5] = {1, 2, 4, 2, 1};
+  static const uint16_t rowColor[5] = {0x4208, 0x8410, TFT_WHITE, 0x8410, 0x4208};
   tft.setRotation(1);
-  tft.fillRect(0, 72, 320, 132, TFT_BLACK);
   tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-  tft.drawString("Radio select", 160, 78, 2);
-  const int slot = S / 2;
-  if (stationSlotHasUrl(slot)) {
-    tft.setTextColor(TFT_SILVER, TFT_BLACK);
-    tft.drawString(Rname(slot), 160, 105, 4);
-  } else {
-    tft.setTextColor(TFT_RED, TFT_BLACK);
-    tft.drawString(("Preset " + String(slot + 1) + " empty").c_str(), 160, 105, 4);
+  if (!stationScreenShown) {   // the frame once; each turn only redraws the names
+    tft.fillRect(0, STATUS_BAR_H, 320, BODY_BOTTOM - STATUS_BAR_H, TFT_BLACK);
+    tft.setTextColor(azure, TFT_BLACK);
+    tft.drawString("Radio select", 160, STATUS_BAR_H + 6, 2);
+    tft.drawFastHLine(40, mid - 19, 240, azure);
+    tft.drawFastHLine(40, mid + 18, 240, azure);
+    tft.setTextColor(0x4208, TFT_BLACK);
+    tft.drawString("Turn: choose   Press: play", 160, BODY_BOTTOM - 18, 2);
+    stationScreenShown = true;
   }
-  tft.setTextColor(TFT_GREY, TFT_BLACK);
-  tft.drawString("Encoder: choose  Press knob: OK", 160, 165, 2);
+  const int slot = S / 2;
+  // The slots at ranks -2..2, nearest first; -1 once a side runs into a
+  // station already shown (fewer than five stations).
+  int ranks[5] = {-1, -1, slot, -1, -1};
+  int at[2] = {slot, slot};
+  bool open[2] = {true, true};
+  for (int k = 1; k <= 2; k++) {
+    for (int s = 0; s < 2; s++) {
+      if (!open[s]) continue;
+      const int side = s ? 1 : -1;
+      at[s] = normalizeStationSlot(at[s] + side, side, MS + 1);
+      if (std::find(ranks, ranks + 5, at[s]) != ranks + 5) open[s] = false;
+      else ranks[2 + side * k] = at[s];
+    }
+  }
+  // Each name is drawn over the old one with a padded background: no flash.
+  tft.setTextPadding(296);
+  for (int r = 0; r < 5; r++) {
+    const int y = mid + rowY[r];
+    if (r == 2 && !stationSlotHasUrl(slot)) {
+      tft.setTextColor(TFT_RED, TFT_BLACK);
+      tft.drawString(("Preset " + String(slot + 1) + " empty").c_str(), 160, y, 4);
+    } else if (ranks[r] >= 0 && stationSlotHasUrl(ranks[r])) {
+      tft.setTextColor(rowColor[r], TFT_BLACK);
+      tft.drawString(Rname(ranks[r]), 160, y, rowFont[r]);
+    } else {
+      tft.fillRect(12, y, 296, tft.fontHeight(rowFont[r]), TFT_BLACK);
+    }
+  }
+  tft.setTextPadding(0);
 }
 
 /////////////////////////////////////////////////////////////////////
@@ -4283,6 +4550,7 @@ static void playRadio(void* data)
       }
 #if ENABLE_MUSE_LMS
       radioMedia::stationStart(linkS);
+      setRadioStreamInfo("", 0);
 #else
       setPlaybackLabels(AudioMode::Radio, "", "", false);
 #endif
@@ -4348,7 +4616,127 @@ static void jack(void* data)
 }
 
 ////////////////////////////////////////////////////////////////////
-// Task displaying the battery status (jauge)
+// Status bar (Wi-Fi strength, firmware version, battery) and button hints.
+// Drawn by loop() only; the battery task just measures.
+////////////////////////////////////////////////////////////////////
+static std::atomic<int> batteryPercent{-1};
+static std::atomic<bool> batteryOnUsb{false};
+static std::atomic<bool> statusBarDirty{true};
+static std::atomic<bool> footerDirty{true};
+
+static int wifiBars()
+{
+  if (WiFi.status() != WL_CONNECTED) return -1;
+  const int rssi = WiFi.RSSI();
+  return rssi > -60 ? 3 : rssi > -70 ? 2 : rssi > -80 ? 1 : 0;
+}
+
+static void drawWifiIcon(int bars)
+{
+  constexpr int x = 13, y = 16;   // centre of the arcs, at the dot
+  constexpr uint16_t on = TFT_WHITE, off = 0x4208;
+  tft.fillRect(0, 0, 40, STATUS_BAR_H - 1, TFT_BLACK);
+  if (mode == '0') {
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.drawString("4G", 8, 4, 2);
+    return;
+  }
+  tft.fillCircle(x, y, 1, bars >= 0 ? on : off);
+  for (int i = 0; i < 3; i++) {
+    const int r = 4 + i * 3;
+    tft.drawArc(x, y, r, r - 2, 135, 225, bars > i ? on : off, TFT_BLACK);
+  }
+}
+
+// Three cells. light: black on the white settings portal.
+static void drawBatteryIcon(int percent, bool usb, bool light = false)
+{
+  constexpr int bx = 282, by = 6, bw = 24, bh = 12;
+  const uint16_t bg = light ? TFT_WHITE : TFT_BLACK, fg = light ? TFT_BLACK : TFT_WHITE;
+  tft.fillRect(bx - 4, 0, 320 - bx + 4, STATUS_BAR_H - 1, bg);
+  tft.drawRoundRect(bx, by, bw, bh, 2, fg);
+  tft.fillRoundRect(bx + bw, by + 3, 3, bh - 6, 1, fg);
+  if (usb) {
+    // Lightning: orange while charging, green once full.
+    const uint16_t c = percent >= 95 ? TFT_GREEN : 0xFD20;
+    const int cx = bx + bw / 2, cy = by + bh / 2;
+    tft.fillTriangle(cx - 5, cy, cx + 1, cy, cx + 1, cy + 3, c);
+    tft.fillTriangle(cx - 1, cy, cx - 1, cy - 3, cx + 5, cy, c);
+    return;
+  }
+  if (percent < 0) return;
+  const int cells = percent <= 0 ? 0 : std::min(3, (percent + 32) / 33);
+  const bool low = percent <= 15;
+  if (low) {   // almost empty: the whole battery turns red
+    tft.drawRoundRect(bx, by, bw, bh, 2, TFT_RED);
+    tft.fillRoundRect(bx + bw, by + 3, 3, bh - 6, 1, TFT_RED);
+  }
+  const uint16_t c = low ? TFT_RED : fg;
+  for (int i = 0; i < cells; i++) tft.fillRoundRect(bx + 2 + i * 7, by + 2, 6, bh - 4, 1, c);
+}
+
+static void drawPortalBattery()
+{
+  drawBatteryIcon(batteryPercent.load(), batteryOnUsb.load(), true);
+}
+
+// The current source, centred in the status bar.
+static void drawStatusSource(int source)
+{
+  tft.fillRect(60, 0, 200, STATUS_BAR_H - 1, TFT_BLACK);
+  if (source < 0) return;
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(uiAccent(), TFT_BLACK);
+  tft.drawString(playbackSourceLabel(static_cast<AudioMode>(source)), 160, 4, 2);
+}
+
+static void drawStatusBar(bool force)
+{
+  static uint32_t checkedAt = 0;
+  static int shownBars = -2, shownBattery = -2, shownSource = -2;
+  const int source = statusSource.load();
+  if (force || source != shownSource) drawStatusSource(source);
+  shownSource = source;
+  if (!force && millis() - checkedAt < 2000) return;
+  checkedAt = millis();
+  const int bars = wifiBars();
+  const int percent = batteryPercent.load();
+  const bool usb = batteryOnUsb.load();
+  const int battery = usb ? (percent >= 95 ? 101 : 100) :
+                      percent <= 0 ? percent : std::min(3, (percent + 32) / 33) * 2 + (percent <= 15);
+  tft.setRotation(1);
+  if (force) {
+    tft.fillRect(0, 0, 320, STATUS_BAR_H, TFT_BLACK);
+    tft.drawFastHLine(0, STATUS_BAR_H - 1, 320, 0x2104);
+    drawStatusSource(source);
+  }
+  if (force || bars != shownBars) drawWifiIcon(bars);
+  if (force || battery != shownBattery) drawBatteryIcon(percent, usb);
+  shownBars = bars;
+  shownBattery = battery;
+}
+
+// What buttons 1, 2, 3 do, above each of them: the presets they play, or
+// the browser moves. CHECK is the tick in the status bar.
+enum FooterHints : int { HINTS_PRESETS, HINTS_BROWSER, HINTS_SETTINGS, HINTS_LMS };
+static void drawFooterHints(int mode)
+{
+  static const char* const labels[][3] = {{"", "", ""}, {"Home", "Playing", "Back"}, {"Exit", "Select", "Back"},
+                                          {"Menu", "Previous", "Next"}};
+  tft.setRotation(1);
+  tft.fillRect(0, BODY_BOTTOM, 320, 240 - BODY_BOTTOM, TFT_BLACK);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(0x8410, TFT_BLACK);
+  for (int i = 0; i < 3; i++) {
+    String name = mode != HINTS_PRESETS ? String(labels[mode][i]) : String(Rname(i));
+    if (name.length() > 16) name = name.substring(0, 15) + ".";
+    tft.drawString(name.length() ? name : String("Preset ") + (i + 1), 63 + i * 97, FOOTER_Y + 6, 1);
+  }
+}
+
+////////////////////////////////////////////////////////////////////
+// Task measuring the battery
 ////////////////////////////////////////////////////////////////////
 static void battery(void* data)
 {
@@ -4357,12 +4745,9 @@ static void battery(void* data)
 #define zeroVal   2000
 
   int adcValue;
-  int PadcValue = 0;
-  bool display;
 
   while (true)
   {
-    display = false;
     adcValue = analogRead(BAT_GAUGE_PIN) - zeroVal;
     /*
        printf("adcValue = %d\n", adcValue);
@@ -4370,40 +4755,9 @@ static void battery(void* data)
        tft.setCursor(140, 50);
        tft.println(adcValue);
     */
-    if ((gpio_get_level(USB_DETECT) == 1) && (PadcValue != 1))
-    {
-      display = true;
-      PadcValue = 1;
-    }
-
-    if (gpio_get_level(USB_DETECT) == 0)
-    {
-      if ((PadcValue > (adcValue * 110 / 100)) || (PadcValue < (adcValue * 90 / 100)))
-      {
-        display = true;
-        PadcValue = adcValue;
-      }
-    }
-
-    if ((display == true) && !(usbDisplayPlaybackActive || usbDisplayActive()))
-    {
-      tft.setRotation(1);
-      tft.fillCircle(280, 35, 40, TFT_BLACK);
-      tft.fillRect(260, 25, 32, 18, TFT_WHITE);
-      tft.fillRect(292, 30, 4, 8, TFT_WHITE);
-      if (gpio_get_level(USB_DETECT) == 0)
-        if (adcValue > alertVal)
-          tft.fillRect(263, 28, 26 * adcValue / (nominalVal - zeroVal), 12, TFT_BLUE);
-        else
-          tft.fillRect(263, 28, 26 * adcValue / (nominalVal - zeroVal), 12, TFT_RED);
-      else
-      {
-        tft.fillTriangle(264, 34, 280, 34, 280, 40, TFT_GREY);
-        tft.fillTriangle(272, 34, 272, 28, 288, 34, TFT_GREY);
-      }
-    }
-    display = false;
-    delay(10000);
+    batteryPercent.store(std::max(0, std::min(100, adcValue * 100 / (nominalVal - zeroVal))));
+    batteryOnUsb.store(gpio_get_level(USB_DETECT) == 1);
+    delay(5000);
   }
 }
 //////////////////////////////////////////////////////////////////////
@@ -4451,13 +4805,29 @@ static void displayONOFF(void* data)
   (void)data;
   while (true)
   {
-    displayT = TEMPO;
-    gpio_set_level(backLight, 1);
-#ifdef TFT_BL
-    pinMode(TFT_BL, OUTPUT);
-    digitalWrite(TFT_BL, TFT_BACKLIGHT_ON);
+    const int seconds = screenTimeoutSeconds(batteryOnUsb.load() ? uiSettings.screenOffUsb
+                                                                  : uiSettings.screenOffBattery);
+    // Menus close themselves after 30 s; keep them lit until then.
+    bool menu = settingsMenuOpen.load();
+#if ENABLE_MUSE_LMS
+    menu = menu || lmsBrowserIsOpen() || MuseHA::active() || MuseDuplex::control.mode!=MuseDuplex::Mode::Off;
+#ifdef MUSE_RECOVERY_B
+    menu = menu || museUpdateOwnsDial();
 #endif
-    delay(1000);
+#endif
+    const bool forced = screenForceIdle.exchange(false);
+    if (menu && !forced) screenActivityMs.store(millis());
+    const bool idle = forced || (seconds && millis() - screenActivityMs.load() >= uint32_t(seconds) * 1000);
+    int state = SCREEN_ON;
+    const int next = uiSettings.clock ? SCREEN_CLOCK : SCREEN_OFF;
+    if (idle && screenState.compare_exchange_strong(state, next)) {
+      printf("Screen %s after %d s\n", next == SCREEN_CLOCK ? "clock" : "off", seconds);
+      state = next;
+    }
+    // Asserted every pass: brightness changes apply at once.
+    if (state == SCREEN_ON) backlightOn();
+    else backlightPercent(state == SCREEN_CLOCK ? kClockBacklightPercent : 0);
+    delay(250);
   }
 }
 ////////////////////////////////////////////////////////////////////
@@ -4466,23 +4836,11 @@ static void displayONOFF(void* data)
 void retrieveDisplay(void)
 {
 
-  // draw "wallpaper screen" and internet source
-  tft.setRotation(2);
-  tft.fillScreen(TFT_BLACK);
-  drawImage("/screenV.png", 0, 5);
+  // Black screen: loop() draws the status bar and the button hints.
   tft.setRotation(1);
-  tft.fillCircle(50, 50, 40, TFT_BLACK);
-  tft.setTextColor(TFT_WHITE);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawCircle(50, 35, 18, TFT_WHITE);
-  if (mode == '0')  tft.drawString("4G", 50, 27, 2);
-  else tft.drawString("WiFi", 50, 27, 2);
-
-
-  tft.setTextColor(TFT_GREY, TFT_BLACK);
-  tft.setTextDatum(TL_DATUM);  // Set text datum to top-left
-  tft.drawString("Hold VOL: info   CHECK: setup", 12, 220, 2);
-  tft.drawString(version, 308 - tft.textWidth(version, 2), 220, 2);
+  tft.fillScreen(TFT_BLACK);
+  statusBarDirty = true;
+  footerDirty = true;
 
   // restart battery display and display on/off
   startPeripheralTask(battery, "battery", batteryH);
@@ -4622,7 +4980,7 @@ void settings(void)
   char charSet[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+=%*&-_(){}[]@,;:?./X";
   int charSetLength = strlen(charSet);
   char selectedChar[2] = {0}; // To store the currently selected character
-  gpio_set_level(backLight, 1);
+  backlightOn();
   printf("SETTINGS!!!\n");
   tft.setRotation(1);
   pos = 0;
@@ -4779,16 +5137,13 @@ void settings(void)
     saveWifiCredential((char*)ssid, (char*)pwd);
   }
   //  }
-  tft.fillScreen(TFT_NAVY);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(TFT_GREEN);
-  tft.drawString("Restarting...", 150, 105, 4);
+  drawRestartingScreen();
 
   delay(1000);
   esp_restart();
 
   /*
-    gpio_set_level(backLight, 1);
+    backlightOn();
     tft.fillScreen(TFT_NAVY);
     tft.setTextDatum(TC_DATUM);
     tft.setTextColor(TFT_GREEN);
@@ -4810,17 +5165,12 @@ void WiFiConnected(const char *ssid, const char *password)
   //  printf("%s   %s\n", ssid, password);
   saveWifiCredential(ssid, password);
   stopRuntimeTasksForSettings();
-
-
-  tft.fillScreen(TFT_NAVY);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(TFT_GREEN);
-  tft.drawString("Restarting...", 150, 105, 4);
+  drawRestartingScreen();
 
   delay(1000);
   esp_restart();
   /*
-    gpio_set_level(backLight, 1);
+    backlightOn();
     tft.fillScreen(TFT_NAVY);
     tft.setTextDatum(TC_DATUM);
     tft.setTextColor(TFT_GREEN);
@@ -4883,10 +5233,7 @@ void loadLastOTA(void)
   }
 
   printf("Performing a reset after which the bootloader will start the new firmware.\n");
-  tft.fillRect(0, 0, 320, 240, TFT_BLACK);
-  tft.setTextColor(TFT_BLUE);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("Restarting...", 180, 105, 4);
+  drawRestartingScreen();
   delay(2000); // Make sure the serial message gets out before the reset.
   ota.reset();
 }
@@ -4895,6 +5242,7 @@ void loadLastOTA(void)
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void setup() {
+  extern void startOnlineServices();
 
 #if ENABLE_MUSE_NETWORK_AUDIO
   // Prefer PSRAM for general allocations. DMA and internal-task requests still
@@ -4986,7 +5334,7 @@ void setup() {
   gpio_set_direction(EN_4G, GPIO_MODE_OUTPUT);
   gpio_set_direction(PA, GPIO_MODE_OUTPUT);
   gpio_set_direction(backLight, GPIO_MODE_OUTPUT);
-  gpio_set_level(backLight, 1);
+  gpio_set_level(backLight, 0);   // dark until the logo is drawn: no snow from the panel's memory
 
   //gpio_set_pull_mode
   gpio_set_pull_mode(CLICK1, GPIO_PULLUP_ONLY);
@@ -5010,6 +5358,7 @@ void setup() {
 
   forceTftPowerOn();
   tft.init();
+  backlightPercent(0);   // init lights the panel before anything is drawn
 
 
 
@@ -5025,6 +5374,7 @@ void setup() {
   drawImage("/Raspiaudio.png", 0, 0);
   tft.setTextColor(TFT_WHITE);
   tft.drawString(version, 308 - tft.textWidth(version, 2), 220, 2);
+  backlightOn();
   delay(2000);
 
   bool usbAudioStartedEarly = false;
@@ -5072,7 +5422,29 @@ void setup() {
     //   wifiMulti.run();
   }
   const uint32_t connectTimeoutMs = 20000;
-  if (!wifiSetupPortalNeeded && wifiMulti.run(connectTimeoutMs) == WL_CONNECTED) {
+  // Keep the last reason a join failed (not our own disconnects).
+  const wifi_event_id_t failEvent = WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
+    const auto& d = info.wifi_sta_disconnected;
+    if (d.reason == WIFI_REASON_ASSOC_LEAVE) return;
+    wifiFailReason = d.reason;
+    const size_t n = d.ssid_len < sizeof wifiFailSsid ? d.ssid_len : sizeof wifiFailSsid - 1;
+    memcpy(wifiFailSsid, d.ssid, n);
+    wifiFailSsid[n] = 0;
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  bool wifiJoined = !wifiSetupPortalNeeded && wifiMulti.run(connectTimeoutMs) == WL_CONNECTED;
+  if (!wifiSetupPortalNeeded && !wifiJoined) {
+    // The first join after power-on sometimes fails: try once more.
+    debugPrintf("WiFi: first try failed (status %d), trying again\n", (int)WiFi.status());
+    WiFi.disconnect();
+    delay(500);
+    wifiJoined = wifiMulti.run(15000) == WL_CONNECTED;
+  }
+  WiFi.removeEvent(failEvent);
+  if (!wifiSetupPortalNeeded && !wifiJoined) {
+    wifiFailMessage();
+    debugPrintf("WiFi failed: %s\n", wifiFailText);
+  }
+  if (wifiJoined) {
 #if !ENABLE_USB_AUDIO
     USBSerial.print("WiFi connected: ");
     USBSerial.print(WiFi.SSID());
@@ -5082,6 +5454,8 @@ void setup() {
     debugPrintf("WiFi connected: %s %d\n", WiFi.SSID().c_str(), WiFi.RSSI());
 #endif
     started = true;
+    // For the idle clock. Central European time, summer time included.
+    configTzTime(timeZonePosix(uiSettings.timeZone), "pool.ntp.org", "time.google.com");
 
     ////////////////////////////////////////////////////////////////
     //last version .ota loading
@@ -5094,7 +5468,8 @@ void setup() {
   }
   else {
     if (!wifiSetupPortalNeeded) {
-      debugPrintf("WiFi not connected; starting background portal and continuing USB services\n");
+      debugPrintf("WiFi not connected (status %d); starting background portal, retrying the saved networks\n",
+                  (int)WiFi.status());
       wifiSetupPortalNeeded = true;
     }
   }
@@ -5123,6 +5498,13 @@ void setup() {
   ///////////////////////////////////////////////////////////////
 
   station = loadStoredInt("/station", 0, 0, RADIO_PRESET_MAX - 1);
+  for (const auto& s : kStoredSettings) uiSettings.*s.field = loadStoredInt(s.path, uiSettings.*s.field, 0, s.max);
+  storedSettings = uiSettings;
+  applyTimeZone();
+  uiSetTheme(uiSettings.theme);
+#if ENABLE_MUSE_LMS
+  lmsLevel = loadStoredInt("/lmsvol", 0, 0, maxVol);
+#endif
   vol = loadStoredInt(volumePath, -1, 0, maxVol);
   if (vol < 0) {
     // Older firmware can still read /volume on rollback.
@@ -5149,18 +5531,7 @@ void setup() {
   PV = V;
   refreshVolume();
   if (started && WiFi.status() == WL_CONNECTED) {
-    spotifyConnectBegin(audio, handleSpotifyConnectEvent);
-#if ENABLE_MUSE_NETWORK_AUDIO
-    networkAudioBegin(audio, airPlayDeviceName(), networkAudioHooks);
-#if ENABLE_MUSE_LMS
-    muse_lms_start();
-    MuseHA::begin();
-#endif
-    if (!networkAudioAirPlay2Running()) airPlayBegin(audio, handleAirPlayEvent);
-    museSystemWebBegin();
-#else
-    airPlayBegin(audio, handleAirPlayEvent);
-#endif
+    startOnlineServices();
   } else {
     debugPrintf("WiFi offline; delaying Spotify/AirPlay until credentials are configured\n");
   }
@@ -5172,23 +5543,11 @@ void setup() {
   // draw "wallpaper screen" and internet
   ////////////////////////////////////////////////////////////////
   if (!(wifiSetupPortalNeeded && captivePortalApReady)) {
-    tft.setRotation(2);
-    tft.fillScreen(TFT_BLACK);
-    drawImage("/screenV.png", 0, 5);
+    // Black screen: loop() draws the status bar and the button hints.
     tft.setRotation(1);
-    tft.fillCircle(50, 50, 40, TFT_BLACK);
-    tft.setTextColor(TFT_WHITE);
-    tft.setTextDatum(TC_DATUM);
-    // tft.fillCircle(50, 35, 18, TFT_WHITE);
-    //tft.fillCircle(50, 35, 16, TFT_BLACK);
-    tft.drawCircle(50, 35, 18, TFT_WHITE);
-    if (mode == '0')  tft.drawString("4G", 50, 27, 2);
-    else tft.drawString("WiFi", 50, 27, 2);
-
-    tft.setTextColor(TFT_GREY, TFT_BLACK);
-    tft.setTextDatum(TL_DATUM);  // Set text datum to top-left
-    tft.drawString("Hold VOL: info   CHECK: setup", 12, 220, 2);
-    tft.drawString(version, 308 - tft.textWidth(version, 2), 220, 2);
+    tft.fillScreen(TFT_BLACK);
+    statusBarDirty = true;
+    footerDirty = true;
   }
   toDisplay = 0;
   displayON();
@@ -5215,11 +5574,433 @@ void setup() {
 }
 
 
+// ---- Settings menu: CHECK held for 5 s------------------------------------
+// A list over the body like the LMS browser. The lower knob moves and a click
+// selects; buttons 1/2/3 are Exit/Select/Back, a CHECK tap exits.
+static SettingsMenu settingsMenu;
+static bool settingsRepaint = false;
+static uint32_t settingsInputMs = 0;
+constexpr uint32_t kSettingsIdleCloseMs = 30000;
+
+// Writes only the values that differ from what is stored: each LittleFS
+// write blocks the loop (and the screen) for a noticeable time.
+// Returns how many values differ; with check, writes nothing.
+static int saveUiSettings(bool check = false)
+{
+  int differ = 0;
+  for (const auto& s : kStoredSettings) {
+    const int value = uiSettings.*s.field;
+    if (value == storedSettings.*s.field) continue;
+    differ++;
+    if (!check && saveStoredInt(s.path, value)) storedSettings.*s.field = value;
+  }
+  return differ;
+}
+
+// "Saving..." in the menu's title bar while a value is written, and a
+// moment after, so a fast save still shows.
+static void drawSettingsMenu();
+static uint32_t savingShownUntil = 0;
+static void saveUiSettingsShown()
+{
+  if (!saveUiSettings(true)) return;
+  if (settingsMenuOpen.load()) {
+    settingsMenu.setStatus("Saving...");
+    drawSettingsMenu();
+    savingShownUntil = millis() + 600;
+  }
+  saveUiSettings();
+}
+
+// "Last used" for the start-up source: what CHECK last selected.
+static void rememberSource(int startupSource)
+{
+  if (loadStoredInt("/lastsrc", -1, 0, kStartupSourceCount - 1) != startupSource)
+    saveStoredInt("/lastsrc", startupSource);
+}
+
+static uint32_t sleepAtMs = 0;   // the sleep timer, 0 = off
+
+// Removes every stored network, then restarts into the Wi-Fi setup portal.
+static void forgetWifiAndRestart()
+{
+  printf("Forget Wi-Fi: removing stored networks\n");
+  for (const char* path : {WIFI_JSON_PATH, WIFI_JSON_PATH ".bak", WIFI_JSON_PATH ".tmp", "/ssid", "/pwd"})
+    LittleFS.remove(path);
+  WiFi.disconnect(true, true);   // the driver's own copy too
+  drawRestartingScreen();
+  delay(1000);
+  esp_restart();
+}
+
+static void resetStationKnob()
+{
+  staEncoder.setCount(station * 2);
+  S = VS = station * 2;
+  CLICK2B = false;
+}
+
+static void openSettingsMenu()
+{
 #if ENABLE_MUSE_LMS
+  lmsBrowserClose();
+#endif
+  modSta = false;
+  audioInfoVisible = false;
+  resetStationKnob();
+  checkTapPending.store(false);
+#if ENABLE_MUSE_LMS
+  const auto eq=museEqualizerSettings();
+  uiSettings.eq=eq.enabled;
+  uiSettings.loud=eq.loudness;
+  for (int j=0;j<10;j++) uiSettings.gain[j]=eq.bands[j];
+  const unsigned c=MuseHA::wakeConfig();
+  uiSettings.word=MuseWake::keyword(c);
+  uiSettings.sensitivity=MuseWake::level(c);
+  uiSettings.follow=MuseWake::follow(c);
+  uiSettings.action=MuseWake::action(c);
+  uiSettings.armed=MuseHA::wakeArmed();
+  uiSettings.ha=MuseHA::connected();
+  uiSettings.paired=MuseDuplex::control.paired.load();
+#endif
+  settingsMenu.open(uiSettings);
+  settingsInputMs = millis();
+  settingsRepaint = true;
+  settingsMenuOpen.store(true);
+  displayON();
+  printf("Settings menu opened\n");
+}
+
+static void closeSettingsMenu()
+{
+  if (!settingsMenuOpen.exchange(false)) return;
+  saveUiSettings();
+  resetStationKnob();
+  tft.setRotation(1);
+  tft.fillRect(0, STATUS_BAR_H, 320, BODY_BOTTOM - STATUS_BAR_H, TFT_BLACK);
+  statusBarDirty = true;
+  footerDirty = true;
+  printf("Settings menu closed\n");
+}
+
+static void applyScreenSettings(int previousSleep)
+{
+  if (strcmp(getenv("TZ") ? getenv("TZ") : "", timeZonePosix(uiSettings.timeZone))) applyTimeZone();
+  if (uiSettings.sleepTimer != previousSleep) {
+    const int minutes = sleepTimerMinutes(uiSettings.sleepTimer);
+    sleepAtMs = minutes ? millis() + uint32_t(minutes) * 60000 : 0;
+    if (!sleepAtMs) sleepAtMs = minutes ? 1 : 0;
+    printf("Sleep timer: %d min\n", minutes);
+  }
+  if (uiSettings.theme != uiTheme()) {
+    uiSetTheme(uiSettings.theme);
+    settingsRepaint = true;
+    statusBarDirty = true;
+  }
+}
+
+#if ENABLE_MUSE_LMS
+// Both the embedded page and the USB bridge call the same loop-owned routes.
+// Keep their index order identical to kStoredSettings. Sleep never persists.
+bool museUiBusy() { return settingsMenuOpen.load(); }
+void museUiStatus(cJSON* obj)
+{
+  if (!obj) return;
+  cJSON_AddBoolToObject(obj,"menu",museUiBusy());
+  auto a=cJSON_AddArrayToObject(obj,"choices");
+  for(const auto& item:kStoredSettings) cJSON_AddItemToArray(a,cJSON_CreateNumber(uiSettings.*item.field));
+  cJSON_AddItemToArray(a,cJSON_CreateNumber(uiSettings.sleepTimer));
+  const int32_t remain=(int32_t)(sleepAtMs-millis());
+  cJSON_AddNumberToObject(obj,"remaining",sleepAtMs && remain>0 ? (remain+999)/1000:0);
+}
+bool museUiApply(const int* values,int count)
+{
+  if(museUiBusy() || count!=1+int(sizeof(kStoredSettings)/sizeof(kStoredSettings[0]))) return false;
+  auto next=uiSettings;
+  int j=0;
+  for(const auto& item:kStoredSettings) {
+    if (values[j]<0 || values[j]>item.max) return false;
+    next.*item.field=values[j++];
+  }
+  if(values[j]<0 || values[j]>=kSleepTimerCount) return false;
+  next.sleepTimer=values[j];
+  const int oldSleep=uiSettings.sleepTimer;
+  uiSettings=next;
+  applyScreenSettings(oldSleep);
+  displayON();
+  statusBarDirty=true; footerDirty=true;
+  saveUiSettings();
+  return saveUiSettings(true)==0;
+}
+#endif
+
+static void settingsMenuKey(ListKey key)
+{
+  settingsInputMs = millis();
+  displayON();
+  const SettingsResult result = settingsMenu.key(key);
+  const int previousSleep = uiSettings.sleepTimer;
+  uiSettings = settingsMenu.values();   // values apply while they change
+  applyScreenSettings(previousSleep);
+  switch (result) {
+    case SettingsResult::Diagnostics:
+      closeSettingsMenu();
+      audioInfoToggle.store(true);
+      break;
+    case SettingsResult::Update:
+      closeSettingsMenu();
+#ifdef MUSE_RECOVERY_B
+      museUpdateCheck();
+#endif
+      break;
+    case SettingsResult::Changed:
+#if ENABLE_MUSE_LMS
+    {
+      auto eq=museEqualizerSettings();
+      bool changed=eq.enabled!=uiSettings.eq || eq.loudness!=uiSettings.loud;
+      eq.enabled=uiSettings.eq; eq.loudness=uiSettings.loud;
+      for(int j=0;j<10;j++) {
+        changed |= eq.bands[j]!=uiSettings.gain[j];
+        eq.bands[j]=uiSettings.gain[j];
+      }
+      if(changed && !museEqualizerSave(eq)) settingsMenu.setStatus("Save failed");
+      const auto c=MuseHA::wakeConfig();
+      if(uiSettings.word!=MuseWake::keyword(c) || uiSettings.sensitivity!=MuseWake::level(c) ||
+         uiSettings.follow!=MuseWake::follow(c)) {
+        bool ok=MuseHA::saveWake(uiSettings.word,MuseWake::action(c),MuseWake::stop(c),uiSettings.sensitivity,
+                                 uiSettings.word && MuseWake::verify(c),uiSettings.follow);
+        settingsMenu.setMic(MuseHA::wakeArmed());
+        settingsMenu.setStatus(ok?"Wake mic off":"Save failed");
+        savingShownUntil=millis()+1800;
+      }
+    }
+#endif
+      saveUiSettingsShown();
+      break;
+    case SettingsResult::Close:
+      closeSettingsMenu();
+      break;
+    case SettingsResult::Restart:
+      printf("Settings: restart\n");
+      drawRestartingScreen();
+      delay(1000);
+      esp_restart();
+      break;
+    case SettingsResult::ForgetWifi:
+      forgetWifiAndRestart();
+      break;
+    case SettingsResult::Portal:
+      closeSettingsMenu();
+#if ENABLE_MUSE_LMS
+      lmsPageSelected = false;
+#endif
+      enterSettingsFromButton();
+      break;
+    default:
+      break;
+  }
+}
+
+// Called early in loop(): takes the knob and the buttons while the menu is open.
+static bool serviceSettingsMenuInput(int remoteStep)
+{
+  if (!settingsMenuOpen.load()) return false;
+  if (BSettings || captivePortalApReady) {
+    settingsMenuOpen.store(false);
+    return false;
+  }
+  if (millis() - settingsInputMs >= kSettingsIdleCloseMs) {
+    closeSettingsMenu();
+    return false;
+  }
+  const int64_t count = staEncoder.getCount();
+  int steps = (int)((count - station * 2) / 2);
+  if (steps) staEncoder.setCount(count - (int64_t)steps * 2);
+  steps += remoteStep;
+  for (; steps > 0 && settingsMenuOpen.load(); steps--) settingsMenuKey(ListKey::Down);
+  for (; steps < 0 && settingsMenuOpen.load(); steps++) settingsMenuKey(ListKey::Up);
+  static const ListKey buttons[3] = {ListKey::Home, ListKey::Select, ListKey::Back};
+  for (int i = 0; i < 3; i++)
+    if (consumeAdcButtonEvent(i) && settingsMenuOpen.load()) settingsMenuKey(buttons[i]);
+  if (CLICK2B) {
+    CLICK2B = false;
+    if (settingsMenuOpen.load()) settingsMenuKey(ListKey::Select);
+  }
+  if (checkTapPending.exchange(false) && settingsMenuOpen.load()) settingsMenuKey(ListKey::Home);
+  return settingsMenuOpen.load() || BSettings;
+}
+
+static void fillAboutPage()
+{
+  char value[40];
+  int line = 0;
+  settingsMenu.setAboutLine(line++, "Firmware", MUSE_FIRMWARE_VERSION);
+  snprintf(value, sizeof value, "%s", WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "not connected");
+  settingsMenu.setAboutLine(line++, "IP address", value);
+  snprintf(value, sizeof value, "%.14s %d dBm", WiFi.SSID().c_str(), (int)WiFi.RSSI());
+  settingsMenu.setAboutLine(line++, "Wi-Fi", WiFi.status() == WL_CONNECTED ? value : "-");
+  snprintf(value, sizeof value, "%d %%%s", batteryPercent.load(), batteryOnUsb.load() ? ", USB power" : "");
+  settingsMenu.setAboutLine(line++, "Battery", value);
+  snprintf(value, sizeof value, "%u / %u KB",
+           unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+  settingsMenu.setAboutLine(line++, "Free RAM / PSRAM", value);
+  const uint32_t minutes = millis() / 60000;
+  snprintf(value, sizeof value, "%ud %02u:%02u", unsigned(minutes / 1440), unsigned(minutes / 60 % 24), unsigned(minutes % 60));
+  char cpu[40];
+  snprintf(cpu,sizeof cpu,"%u MHz, %s",unsigned(ESP.getCpuFreqMHz()),value);
+  settingsMenu.setAboutLine(line++, "CPU / uptime", cpu);
+#if ENABLE_MUSE_LMS
+  const uint32_t lms = muse_lms_host();
+  if (lms) snprintf(value, sizeof value, "%u.%u.%u.%u", unsigned(lms & 255), unsigned(lms >> 8 & 255),
+                    unsigned(lms >> 16 & 255), unsigned(lms >> 24));
+  settingsMenu.setAboutLine(line++, "LMS server", lms ? value : "not connected");
+#endif
+}
+
+// The idle clock: the whole screen, under a dim backlight, while the screen
+// timeout is in its clock state. Returns true while it covers the screen;
+// the screen is cleared for a full repaint when it goes.
+static bool serviceIdleClock(bool allowed)
+{
+  static bool shown = false;
+  static int shownMinute = -1;
+  if (!allowed || screenState.load() != SCREEN_CLOCK) {
+    if (shown) {
+      shown = false;
+      tft.setRotation(1);
+      tft.fillScreen(TFT_BLACK);
+      statusBarDirty = true;
+      footerDirty = true;
+      settingsRepaint = true;
+      stationScreenShown = false;
+      if (modSta) drawStationSelectScreen();
+#if ENABLE_MUSE_LMS
+      lmsBrowserRepaint();
+#endif
+    }
+    return false;
+  }
+  time_t now = time(nullptr);
+  struct tm t;
+  localtime_r(&now, &t);
+  const bool valid = t.tm_year >= 2024 - 1900;
+  const int minute = valid ? t.tm_hour * 60 + t.tm_min : -2;
+  if (shown && minute == shownMinute) return true;
+  tft.setRotation(1);
+  if (!shown) tft.fillScreen(TFT_BLACK);
+  shown = true;
+  shownMinute = minute;
+  char text[40];
+  if (valid) snprintf(text, sizeof text, "%02d:%02d", t.tm_hour, t.tm_min);
+  else snprintf(text, sizeof text, "--:--");
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextPadding(300);
+  tft.setTextColor(uiAccent(), TFT_BLACK);
+  tft.drawString(text, 160, 96, 8);
+  static const char* const days[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+  static const char* const months[] = {"January", "February", "March", "April", "May", "June", "July",
+                                       "August", "September", "October", "November", "December"};
+  if (valid) snprintf(text, sizeof text, "%s %d %s", days[t.tm_wday], t.tm_mday, months[t.tm_mon]);
+  else snprintf(text, sizeof text, "Waiting for the time");
+  tft.setTextColor(0x8410, TFT_BLACK);
+  tft.drawString(text, 160, 160, 4);
+  const int source = statusSource.load();
+  tft.setTextColor(0x4208, TFT_BLACK);
+  tft.drawString(source >= 0 ? playbackSourceLabel(static_cast<AudioMode>(source)) : "", 160, 208, 2);
+  tft.setTextPadding(0);
+  return true;
+}
+
+// The start-up source from Settings, applied once the radio runs. Squeezelite
+// waits up to a minute for the LMS connection.
+static void serviceStartupSource()
+{
+  static int pending = -1;
+  static uint32_t since = 0;
+  if (pending == -2) return;
+  if (pending == -1) {
+    pending = uiSettings.startup == STARTUP_LAST ? loadStoredInt("/lastsrc", STARTUP_RADIO, 0, kStartupSourceCount - 1)
+                                                 : uiSettings.startup;
+    since = millis();
+    printf("Start-up source: %s\n", startupSourceName(pending));
+  }
+  if (pending == STARTUP_USB) {
+#if ENABLE_USB_AUDIO
+    selectUsbOrRadio(false);
+#endif
+  } else if (pending == STARTUP_SQUEEZELITE) {
+#if ENABLE_MUSE_LMS
+    if (!lmsBrowserAvailable()) {
+      if (millis() - since < 60000) return;
+      printf("Start-up source: no LMS, staying on the radio\n");
+    } else {
+#if ENABLE_USB_AUDIO
+      selectUsbOrRadio(false);   // USB standby under the page, as with CHECK
+#endif
+      lmsPageSelected = true;
+    }
+#endif
+  }
+  pending = -2;
+}
+
+// The sleep timer ran out: stop the sound and let the screen go idle.
+static void sleepTimerExpired()
+{
+  printf("Sleep timer: done\n");
+  uiSettings.sleepTimer = 0;
+  closeSettingsMenu();
+#if ENABLE_MUSE_LMS
+  lmsBrowserClose();
+  if (audioModeCurrent() == AudioMode::Lms) lmsBrowserPause();
+#endif
+  if (!muteON) muteB = true;
+  screenForceIdle.store(true);
+}
+
+static void drawSettingsMenu()
+{
+  static ListView shown;
+  static uint32_t aboutAt = 0;
+  // Live readings, once a second: often enough, and calm to look at.
+  if (!settingsMenu.inAbout()) aboutAt = 0;
+  else if (!aboutAt || millis() - aboutAt >= 1000) {
+    aboutAt = millis() | 1;
+    fillAboutPage();
+  }
+  if (savingShownUntil && (int32_t)(millis() - savingShownUntil) >= 0) {
+    savingShownUntil = 0;
+    settingsMenu.setStatus("");
+  }
+  ListView view;
+  settingsMenu.snapshot(view);
+  const bool full = settingsRepaint;
+  if (!full && view.serial == shown.serial) return;
+  settingsRepaint = false;
+  drawListView(tft, view, full ? nullptr : &shown);
+  shown = view;
+}
+
+#if ENABLE_MUSE_LMS
+// A local volume change while LMS plays: tell the server, so its level and
+// the next stream's level stay the radio's.
+static void reportLmsVolume()
+{
+  if (audioModeCurrent() != AudioMode::Lms) return;
+  lmsLocalVolumeMs.store(millis());
+  lmsBrowserSetVolume(muteON ? 0 : vol);
+}
+
 bool lmsPageVisible() {
   return lmsBrowserAvailable() && (lmsPageSelected || audioModeCurrent() == AudioMode::Lms);
 }
 static bool radioAfterLms = false;
+static uint32_t lmsLostAt = 0;   // LMS went away while its page showed
+
+// The LMS song left with CHECK: played again from there on the way back.
+static bool lmsResumeValid = false, lmsResumePaused = false;
+static int lmsResumeSeconds = 0;
 
 // The LMS page is the browser, or LMS's playback screen while LMS plays.
 // There the lower knob and the remote arrows browse; a click selects, or
@@ -5229,6 +6010,7 @@ static bool serviceLmsPageInput(int remoteStep)
   static int64_t base = 0;
   static bool wasPage = false;
   const auto mode = audioModeCurrent();
+  if (mode == AudioMode::Lms && !radioAfterLms) lmsResumeValid = false;   // LMS plays something itself
   if (radioAfterLms && mode != AudioMode::Lms) {
     radioAfterLms = false;
     if (started && WiFi.status() == WL_CONNECTED) selectUsbOrRadio(true);
@@ -5237,7 +6019,7 @@ static bool serviceLmsPageInput(int remoteStep)
     lmsBrowserClose();   // another receiver took over
     lmsPageSelected = false;
   }
-  const bool page = lmsPageVisible() && !BSettings && !captivePortalApReady;
+  const bool page = lmsPageVisible() && !BSettings && !captivePortalApReady && !settingsMenuOpen.load();
   if (!page) {
     if (wasPage) {
       // Give the knob back to the station list where it was.
@@ -5260,18 +6042,17 @@ static bool serviceLmsPageInput(int remoteStep)
   const bool click = CLICK2B;
   CLICK2B = false;
   if (!lmsBrowserIsOpen()) {
-    // Turning the knob opens the browser where the listener left off. A click
-    // toggles play/pause while LMS plays, otherwise it opens the browser too.
+    // The lower knob pauses LMS. VOL and IR mute always remain mute.
     if (steps || (click && mode != AudioMode::Lms)) {
       lmsPageSelected = true;
       lmsBrowserOpen(false);
     }
-    else if (click) lmsBrowserPauseToggle();
+    else if (click) { lmsPauseFadeMs=millis(); lmsBrowserPauseToggle(); }
     return true;
   }
-  for (; steps > 0; steps--) lmsBrowserKey(BrowserKey::Down);
-  for (; steps < 0; steps++) lmsBrowserKey(BrowserKey::Up);
-  if (click) lmsBrowserKey(BrowserKey::Select);
+  for (; steps > 0; steps--) lmsListKey(ListKey::Down);
+  for (; steps < 0; steps++) lmsListKey(ListKey::Up);
+  if (click) lmsListKey(ListKey::Select);
   return true;
 }
 #endif
@@ -5285,11 +6066,19 @@ static MuseRemote::Key readRemote()
     if (millis() - event.started - event.duration > 700) continue;
     if (BSettings || captivePortalApReady || Bdonate || usbDisplayActive() || usbDisplayPlaybackActive)
       return Key::None;
+    if (wakeScreenForInput()) return Key::None;
     displayON();
 #ifdef MUSE_RECOVERY_B
     if (museUpdateRemote(event)) return Key::None;
 #endif
     const Key key = event.key;
+    if (settingsMenuOpen.load()) {
+      if (key==Key::Ok) settingsMenuKey(ListKey::Select);
+      else if (key==Key::Back) settingsMenuKey(ListKey::Back);
+      else if (key==Key::Home) settingsMenuKey(ListKey::Home);
+      else return key;
+      return Key::None;
+    }
     if (key == Key::Mute) muteB = true;
     else if (key == Key::Back && modSta) {
       modSta = false;
@@ -5301,9 +6090,9 @@ static MuseRemote::Key readRemote()
       audioInfoToggle.store(true);
 #if ENABLE_MUSE_LMS
     } else if (lmsBrowserIsOpen() && key == Key::Back) {
-      lmsBrowserKey(BrowserKey::Back);
+      lmsListKey(ListKey::Back);
     } else if (lmsBrowserIsOpen() && key == Key::Home) {
-      lmsBrowserKey(BrowserKey::Home);
+      lmsListKey(ListKey::Home);
     } else if (lmsBrowserIsOpen() && key == Key::Favorite) {
       lmsBrowserClose();
 #endif
@@ -5386,7 +6175,8 @@ static bool duplexFooter(bool visible) {
   const Mode m=control.mode.load();
   const bool live=control.streaming && control.frames.load();
   const int state=static_cast<int>(m)+(live?4:0);
-  if (state!=previous || (state && millis()-lastDraw>=500)) {
+  if (!state && previous) { footerDirty=true; previous=0; }
+  if (state && (state!=previous || millis()-lastDraw>=500)) {
     const bool menu=m==Mode::Menu;
     const uint16_t bg=m==Mode::Off ? TFT_BLACK : (live ? TFT_RED : TFT_ORANGE);
     tft.fillRect(0,218,320,22,bg);
@@ -5405,10 +6195,84 @@ static bool duplexFooter(bool visible) {
 }
 #endif
 
+// "Return to radio": LMS, AirPlay, Spotify or Sendspin stopped or
+// was switched off, or the USB cable was pulled, and only the silent USB
+// standby is left: play the radio instead.
+static void serviceRadioFallback()
+{
+  static AudioMode lastMode = AudioMode::Radio;
+  const AudioMode mode = audioModeCurrent();
+  const bool usbPower = batteryOnUsb.load();
+  static bool lastUsbPower = usbPower;   // the first reading, not an unplug
+  // A receiver's stream also stops between two tracks (next, seek): act only
+  // if, 3 s later, nothing has taken the speakers again.
+  static const char* stopped = nullptr;
+  static uint32_t stoppedAt = 0;
+  const char* ended = nullptr;
+  if (mode == AudioMode::UsbAudio && !usbAudioActive()) {
+    if (lastMode != AudioMode::UsbAudio && lastMode != AudioMode::Radio) {
+      stopped = audioModeName(lastMode);
+      stoppedAt = millis();
+    } else if (lastUsbPower && !usbPower) {
+      ended = "USB";
+    }
+    if (stopped && millis() - stoppedAt >= 3000) {
+      ended = stopped;
+      stopped = nullptr;
+    }
+  } else {
+    stopped = nullptr;
+  }
+#if ENABLE_MUSE_LMS
+  // LMS lost while its page showed: 10 s later, so a short drop changes nothing.
+  if (lmsLostAt && millis() - lmsLostAt > 10000) {
+    lmsLostAt = 0;
+    if (mode == AudioMode::UsbAudio) ended = "LMS";
+  }
+#endif
+  lastMode = mode;
+  lastUsbPower = usbPower;
+  if (!ended || !uiSettings.radioAfterLms || settingsMenuOpen.load() || BSettings || captivePortalApReady ||
+      !started || WiFi.status() != WL_CONNECTED) return;
+#if ENABLE_MUSE_LMS
+  if (lmsBrowserIsOpen()) return;   // the listener is choosing what plays next
+  lmsPageSelected = false;
+#endif
+  printf("%s ended: back to the radio\n", ended);
+  selectUsbOrRadio(true);
+  toDisplay = 2;
+}
+
+void startOnlineServices() {
+    spotifyConnectBegin(audio, handleSpotifyConnectEvent);
+#if ENABLE_MUSE_NETWORK_AUDIO
+    networkAudioBegin(audio, airPlayDeviceName(), networkAudioHooks);
+#if ENABLE_MUSE_LMS
+    muse_lms_start();
+    MuseHA::begin();
+#endif
+    if (!networkAudioAirPlay2Running()) airPlayBegin(audio, handleAirPlayEvent);
+    museSystemWebBegin();
+#else
+    airPlayBegin(audio, handleAirPlayEvent);
+#endif
+}
+
 void loop() {
 
   debugLogService();
 #if ENABLE_MUSE_NETWORK_AUDIO
+  if(portalJoined.exchange(false)) {
+    if (WiFi.status()==WL_CONNECTED) {
+      configTzTime(timeZonePosix(uiSettings.timeZone),"pool.ntp.org","time.google.com");
+      startOnlineServices();
+      started=true;
+      tft.fillScreen(TFT_BLACK);
+      statusBarDirty=true; footerDirty=true; displayON(); toDisplay=2;
+      if(audioModeCurrent()==AudioMode::Radio) selectUsbOrRadio(true);
+      Serial.println("Saved Wi-Fi restored");
+    } else startWifiCaptivePortalBackground();
+  }
   serviceNetworkConsole();
   museSystemWebService();
   if (!captivePortalApReady && captiveRestartPending &&
@@ -5419,27 +6283,29 @@ void loop() {
 #endif
 
 #if ENABLE_MUSE_LMS
-  if (duplexMenuPending.exchange(false) && !MuseHA::active() && !BSettings && !Bdonate && !captivePortalApReady &&
+  if (duplexMenuPending.exchange(false) && !settingsMenuOpen.load() && !MuseHA::active() && !BSettings && !Bdonate && !captivePortalApReady &&
       !lmsBrowserIsOpen() && !audioInfoVisible && !modSta && !emptyPresetAt) {
     adcButtonEvents.fetch_and(~7UL);
     MuseDuplex::control.menu(millis());
   }
   // Check before consuming buttons so presets work on the first offline tap.
-  if (!lmsBrowserAvailable()) {
+  if (lmsBrowserAvailable()) lmsLostAt = 0;
+  else {
+    if (lmsPageSelected) lmsLostAt = millis() | 1;
     lmsPageSelected = false;
     radioAfterLms = false;
     lmsBrowserOffline();
   }
 #endif
 #if ENABLE_MUSE_LMS
-  const auto wakeAction=MuseHA::serviceWake(!captivePortalApReady && !BSettings && !Bdonate &&
+  const auto wakeAction=MuseHA::serviceWake(!settingsMenuOpen.load() && !captivePortalApReady && !BSettings && !Bdonate &&
       !modSta && !emptyPresetAt && !lmsBrowserIsOpen() && !audioInfoVisible &&
       !usbDisplayPlaybackActive && !usbDisplayActive() && true /* wake update gate */,
       !muteON && vol>0 && !(audioModeCurrent()==AudioMode::Lms && muse_lms_paused()));
   if (wakeAction>=1 && wakeAction<=3) selectRadioPresetDirect(wakeAction-1);
   if (wakeAction==4) {
     const auto source=audioModeCurrent();
-    if (source==AudioMode::Lms) lmsBrowserPauseOnly();
+    if (source==AudioMode::Lms) lmsBrowserPause();
     else if (!muteON) {
       // Idempotent. Never toggle a silent player back on. USB and remote
       // sources can continue their own timeline while the Muse is muted.
@@ -5450,6 +6316,47 @@ void loop() {
 #endif
   const auto irKey = readRemote();
   const int remoteStep = MuseRemote::direction(irKey);
+  serviceStartupSource();
+  serviceRadioFallback();
+#if ENABLE_MUSE_LMS
+  {
+    // Paused by LMS: undo its fade-out on the volume bar and the codec.
+    static bool lmsWasPaused = false;
+    const bool paused = audioModeCurrent() == AudioMode::Lms && muse_lms_paused();
+    const int steady = lmsSteadyVol.load();
+    if (paused && !muteON && !lmsWasPaused && steady > 0 && vol != steady) {
+      vol = steady;
+      muteON = false;
+      V = PV = vol * pos360 / maxVol;
+      volEncoder.setCount(V);
+      refreshVolume();
+      toDisplay = 2;
+    }
+    lmsWasPaused = paused;
+  }
+#endif
+#if ENABLE_USB_AUDIO && ENABLE_MUSE_LMS
+  // The Squeezelite page sits on the USB standby: the PC must not play through it.
+  usbAudioSilence(lmsPageSelected.load());
+#endif
+  // First: leaving the clock clears the screen, before anything draws.
+  const bool clockShown = serviceIdleClock(!captivePortalApReady && !BSettings && !Bdonate &&
+                                           !(usbDisplayPlaybackActive || usbDisplayActive()) &&
+                                           !(localUiDisplayOverrideMask & LOCAL_UI_CAPTIVE_PORTAL));
+  if (sleepAtMs && (int32_t)(millis() - sleepAtMs) >= 0) {
+    sleepAtMs = 0;
+    sleepTimerExpired();
+  }
+  const bool settingsPage = serviceSettingsMenuInput(remoteStep);
+  // Audio diagnostics: any button closes it, and the press does nothing else.
+  if (audioInfoVisible && !BSettings && !captivePortalApReady) {
+    bool pressed = checkTapPending.exchange(false);
+    for (int i = 0; i < 3; i++) pressed = consumeAdcButtonEvent(i) || pressed;
+    if (CLICK1B) { CLICK1B = false; pressed = true; }
+    if (CLICK2B) { CLICK2B = false; pressed = true; }
+    if (pressed) audioInfoToggle.store(true);
+  }
+
   if (!captivePortalApReady) {
 #if ENABLE_MUSE_LMS
     const int presetFromUsb=serialPreset.exchange(0);
@@ -5461,9 +6368,19 @@ void loop() {
         if (MuseDuplex::control.select(presetIndex,millis())) continue;
         // In the LMS browser: 1 = Home, 2 = Now Playing, 3 = Back.
         if (lmsBrowserIsOpen()) {
-          if (presetIndex == 0) lmsBrowserKey(BrowserKey::Home);
-          else if (presetIndex == 2) lmsBrowserKey(BrowserKey::Back);
+          if (presetIndex == 0) lmsListKey(ListKey::Home);
+          else if (presetIndex == 2) lmsListKey(ListKey::Back);
           else lmsBrowserClose();
+          continue;
+        }
+        // On the Squeezelite page: 1 = the browser's Home, 2 = previous, 3 = next.
+        if (lmsPageVisible()) {
+          if (presetIndex == 0) {
+            lmsPageSelected = true;
+            lmsBrowserOpen(true);
+          } else if (audioModeCurrent() == AudioMode::Lms) {
+            lmsBrowserSkip(presetIndex == 1 ? -1 : 1);
+          }
           continue;
         }
 #endif
@@ -5489,7 +6406,11 @@ void loop() {
       // first; the radio is selected once LMS has released the speaker.
       lmsPageSelected = false;
       lmsBrowserClose();
+      rememberSource(STARTUP_RADIO);
       if (selected == AudioMode::Lms) {
+        lmsResumeValid = true;
+        lmsResumePaused = muse_lms_paused();
+        lmsResumeSeconds = networkAudioLmsLive() ? 0 : (int)(networkAudioLmsPositionMs() / 1000);
         networkAudioCancelPlayback(selected);
         radioAfterLms = true;
       } else if (started && WiFi.status() == WL_CONNECTED) {
@@ -5499,6 +6420,11 @@ void loop() {
     } else if (selected == AudioMode::UsbAudio && lmsBrowserAvailable()) {
       modSta = false;
       lmsPageSelected = true;   // USB -> Squeezelite page; the knob opens the browser
+      rememberSource(STARTUP_SQUEEZELITE);
+      if (lmsResumeValid) {
+        lmsResumeValid = false;
+        lmsBrowserPlayFrom(lmsResumeSeconds, lmsResumePaused);
+      }
       displayON();
     } else
 #endif
@@ -5512,9 +6438,13 @@ void loop() {
         if (selected == AudioMode::AirPlay) airPlayDisconnect();
       }
     } else if (selected == AudioMode::UsbAudio) {
-      if (started && WiFi.status() == WL_CONNECTED) selectUsbOrRadio(true);
+      if (started && WiFi.status() == WL_CONNECTED) {
+        selectUsbOrRadio(true);
+        rememberSource(STARTUP_RADIO);
+      }
     } else if (selected == AudioMode::Radio) {
       selectUsbOrRadio(false);
+      rememberSource(STARTUP_USB);
     }
   }
 
@@ -5523,12 +6453,10 @@ void loop() {
     if (captivePortalApReady) {
       setLocalUiDisplayOverride(LOCAL_UI_CAPTIVE_PORTAL, true);
       drawCaptivePortalScreen();
+    } else if (settingsMenuOpen.load()) {
+      printf("ADC settings hold ignored: menu already open\n");
     } else if (BSettings == false) {
-#if ENABLE_MUSE_LMS
-      lmsBrowserClose();
-      lmsPageSelected = false;
-#endif
-      enterSettingsFromButton();
+      openSettingsMenu();
     } else {
       printf("ADC settings hold ignored: settings already active\n");
     }
@@ -5616,6 +6544,7 @@ void loop() {
 #endif
     printf("============> %d  %d\n", V, vol);
 #if ENABLE_MUSE_LMS
+    reportLmsVolume();
     if (levelOwner==AudioMode::Radio && !restoreRadio)
 #endif
     scheduleVolumeSave();
@@ -5655,6 +6584,7 @@ void loop() {
     V = PV = vol * pos360 / maxVol;
     volEncoder.setCount(V);
 #if ENABLE_MUSE_LMS
+    reportLmsVolume();
     if (levelOwner==AudioMode::Radio && !restoreRadio)
 #endif
     scheduleVolumeSave();
@@ -5681,7 +6611,8 @@ void loop() {
 #endif
 #endif
     muteB = false;
-    if (!usbDisplayBusy) toDisplay = 1;
+    // LMS shows its pause on the symbol, so a mute shows on the volume bar.
+    if (!usbDisplayBusy) toDisplay = audioModeCurrent() == AudioMode::Lms ? 3 : 1;
   }
   if ((muteB == true) && (muteON == true))
   {
@@ -5702,14 +6633,14 @@ void loop() {
 #endif
 #endif
     muteB = false;
-    if (!usbDisplayBusy) toDisplay = 2;
+    if (!usbDisplayBusy) toDisplay = audioModeCurrent() == AudioMode::Lms ? 3 : 2;
   }
 
 
 #if ENABLE_MUSE_LMS
-  const bool lmsPage = serviceLmsPageInput(remoteStep);
+  const bool lmsPage = !settingsPage && serviceLmsPageInput(remoteStep);
 #endif
-  if ((Bdonate == false) && !usbDisplayBusy && !captivePortalApReady
+  if ((Bdonate == false) && !usbDisplayBusy && !captivePortalApReady && !settingsPage
 #if ENABLE_MUSE_LMS
       && !lmsPage
 #endif
@@ -5857,6 +6788,16 @@ void loop() {
   }
   if (emptyPresetAt && millis() - emptyPresetAt >= 1500) emptyPresetAt = 0;
 #if ENABLE_MUSE_LMS
+  if (audioModeCurrent() == AudioMode::Lms && receiverHasLevel.load() && !muteON &&
+      vol > 0 && vol != lmsLevel) {
+    lmsLevel = vol;
+    lmsLevelSavePending = true;
+    lmsLevelChangedAtMs = millis();
+  }
+  if (lmsLevelSavePending && millis() - lmsLevelChangedAtMs >= 2000 &&
+      saveStoredInt("/lmsvol", lmsLevel)) lmsLevelSavePending = false;
+#endif
+#if ENABLE_MUSE_LMS
   if (!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy) {
     static bool browserShown = false;
     const bool shown = lmsBrowserService(tft);
@@ -5864,17 +6805,30 @@ void loop() {
       // The browser covered the body and the footer: clear them for the
       // playback screen, which repaints its own parts on the next pass.
       tft.setRotation(1);
-      tft.fillRect(0, PLAYBACK_ART_Y, 320, 240 - PLAYBACK_ART_Y, TFT_BLACK);
-      tft.setTextColor(TFT_GREY, TFT_BLACK);
-      tft.setTextDatum(TL_DATUM);
-      tft.drawString("Hold VOL: info   CHECK: setup", 12, 220, 2);
-      tft.drawString(version, 308 - tft.textWidth(version, 2), 220, 2);
+      tft.fillRect(0, STATUS_BAR_H, 320, BODY_BOTTOM - STATUS_BAR_H, TFT_BLACK);
     }
     browserShown = shown;
   }
 #endif
-  servicePlaybackDisplay(!captivePortalApReady && !BSettings && !Bdonate &&
-                         !modSta && !usbDisplayBusy && !emptyPresetAt
+  // Nothing else (clock, portal, setup, USB display) covers the screen.
+  const bool screenFree = !clockShown && !captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy;
+  if (screenFree && settingsMenuOpen.load()) drawSettingsMenu();
+  if (screenFree && !(localUiDisplayOverrideMask & LOCAL_UI_CAPTIVE_PORTAL)) {
+    drawStatusBar(statusBarDirty.exchange(false));
+    static int shownHints = -1;
+#if ENABLE_MUSE_LMS
+    const int hints = settingsMenuOpen.load() ? HINTS_SETTINGS : lmsBrowserIsOpen() ? HINTS_BROWSER
+                    : lmsPageVisible() ? HINTS_LMS : HINTS_PRESETS;
+#else
+    const int hints = settingsMenuOpen.load() ? HINTS_SETTINGS : HINTS_PRESETS;
+#endif
+    if (footerDirty.exchange(false) || hints != shownHints) drawFooterHints(hints);
+    shownHints = hints;
+  } else {
+    statusBarDirty = true;   // another screen covers them: redraw on return
+    footerDirty = true;
+  }
+  servicePlaybackDisplay(screenFree && !settingsMenuOpen.load() && !modSta && !emptyPresetAt
 #if ENABLE_MUSE_LMS
                          && !lmsBrowserIsOpen()
 #endif
@@ -5986,6 +6940,7 @@ void audio_showstation(const char *info) {
 }
 void audio_showstreaminfo(const char *info) {
   Serial.print("streaminfo  "); Serial.println(info);
+  if (audioModeAllows(AudioMode::Radio)) setRadioStreamInfo(info, UINT32_MAX);
 }
 void audio_showstreamtitle(const char *info) {
   Serial.print("streamtitle "); Serial.println(info);
@@ -5999,6 +6954,9 @@ void audio_showstreamtitle(const char *info) {
 }
 void audio_bitrate(const char *info) {
   Serial.print("bitrate     "); Serial.println(info);
+  uint32_t rate = strtoul(info, nullptr, 10);
+  if (rate >= 1000) rate /= 1000;   // bits/s
+  if (audioModeAllows(AudioMode::Radio) && rate) setRadioStreamInfo(nullptr, rate);
 }
 void audio_commercial(const char *info) { //duration in sec
   Serial.print("commercial  "); Serial.println(info);

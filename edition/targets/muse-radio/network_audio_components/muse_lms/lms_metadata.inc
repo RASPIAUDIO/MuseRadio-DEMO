@@ -65,12 +65,30 @@ void muse_lms_refresh(uint32_t token, uint32_t ip, uint16_t port, const char* ma
   if (live && !stationName.length() && cJSON_IsString(current) &&
       title!=current->valuestring && !strstr(current->valuestring,"://"))
     stationName=current->valuestring;
+  // Some streams send their file name or address as the title
+  // ("franceculture-hifi.aac"): one word with a short extension, or a URL.
+  // Show the station's name instead.
+  if (live && stationName.length() && title.indexOf(' ')<0) {
+    const int ext=int(title.length())-title.lastIndexOf('.');
+    if (title.indexOf("://")>=0 || (title.lastIndexOf('.')>0 && ext>=3 && ext<=5)) title="";
+  }
+  const double seconds = cJSON_IsNumber(duration) ? duration->valuedouble : 0;
+  auto* position=cJSON_GetObjectItemCaseSensitive(result,"time");
+  if (cJSON_IsNumber(position) && !live) {
+    // Only a real gap (a seek): small differences are network and buffer delay.
+    const int32_t offset=int32_t(position->valuedouble*1000)-int32_t(muse_lms_elapsed());
+    lmsOffsetMs=offset>2000 ? offset : 0;
+    // Once the silent hold is over, the new stream plays: the offset is final.
+    const uint32_t hold=lmsHoldUntil.load();
+    if (offset>2000 && (!hold || (int32_t)(millis()-hold)>=0)) lmsResumePending=false;
+  }
   cJSON_Delete(reply);
   if (!title.length() && stationName.length()) title=stationName;
   if (!title.length() || !lms.owns(token)) return;
   const String track = title + "\n" + artist + "\n" + album + "\n" + stationName +
                        "\n" + artwork + "\n" + coverId;
   lmsLive=live;
+  lmsDurationMs=!live && seconds>0 ? uint32_t(seconds*1000) : 0;   // reply already freed
   if (token == previousToken && previousTrack == track) {
     if (!retry || (int32_t)(millis()-retry)<0) return;
   } else {
@@ -82,14 +100,14 @@ void muse_lms_refresh(uint32_t token, uint32_t ip, uint16_t port, const char* ma
   constexpr size_t maxArt = 128 * 1024;
   auto* jpeg = static_cast<uint8_t*>(heap_caps_malloc(maxArt, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (!jpeg) return;
-  size_t size = readLmsResponse(root+"/music/current/cover_120x120.jpg?player="+mac, nullptr, jpeg, maxArt);
+  size_t size = readLmsResponse(root+"/music/current/cover_150x150.jpg?player="+mac, nullptr, jpeg, maxArt);
   void* pixels = size && lms.owns(token) ? events.decodeArtwork(jpeg, size) : nullptr;
   // Only accept relative, image-specific LMS paths. Never fetch an arbitrary
   // stream-supplied host. The server handles external art via music/current.
   if (!pixels && lms.owns(token)) {
     String fallback;
     if (coverId.length()==8 && strspn(coverId.c_str(),"0123456789abcdefABCDEF")==8)
-      fallback="/music/"+coverId+"/cover_120x120.jpg";
+      fallback="/music/"+coverId+"/cover_150x150.jpg";
     if (artwork.startsWith(root+"/")) artwork.remove(0,root.length());
     if (artwork.length()<=768 && (artwork.startsWith("/imageproxy/") ||
         artwork.startsWith("/music/") || artwork.startsWith("/plugins/")) &&

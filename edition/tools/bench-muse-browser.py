@@ -30,6 +30,7 @@ class Rpc(BaseHTTPRequestHandler):
             'artists': {'count': 1, 'artists_loop': [{'artist': 'Émilie', 'id': 5}]},
             'albums': {'count': 1, 'albums_loop': [{'album': 'First album', 'id': 42}]},
             'titles': {'count': 2, 'titles_loop': [{'title': 'First', 'id': 6}, {'title': 'Second', 'id': 7}]},
+            'podcasts': {'count': 1, 'loop_loop': [{'title':'Lab podcast','id':'p.1','hasitems':1}]},
             'favorites': {'count': 0, 'loop_loop': []},
             'playlists': {'count': 1, 'playlists_loop': [{'playlist': 'Mix', 'id': 9}]},
             'radios': {'count': 1, 'radioss_loop': [{'name': 'Music', 'cmd': 'music'}]},
@@ -128,9 +129,9 @@ def exercise(udp, slim, addr, out):
         expect('radio', True)
         keys('check check click')
         expect('usb-audio', True, True, True)
-        keys('down click home down down click home down down down click')
+        keys('down click home down down click home down down down click home down down down down click')
         wait_for(lambda: any(c[0] == 'artists' for c in requests), 'Artists')
-        assert {'favorites', 'radios'} <= {c[0] for c in requests}
+        assert {'favorites', 'radios', 'podcasts'} <= {c[0] for c in requests}
         keys('click down click down down click')
         wait_for(lambda: ['playlist', 'index', '1'] in requests, 'second track selected')
         assert ['playlistcontrol', 'cmd:load', 'album_id:42'] in requests
@@ -140,7 +141,7 @@ def exercise(udp, slim, addr, out):
                  (out / 'boot.log').read_text(errors='replace').split('Key back')[-1]
                  and 'Key back' in (out / 'boot.log').read_text(errors='replace'),
                  'first key after Playing returns to album list')
-        keys('home down down down down down click')
+        keys('home down down down down down down click')
         wait_for(lambda: any(c[0] == 'playlists' for c in requests), 'Playlists')
         keys('now')
         expect('usb-audio', True, True)

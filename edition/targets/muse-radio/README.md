@@ -29,14 +29,14 @@ In the network preview, starting an AirPlay 2 or Sendspin stream temporarily tak
 
 When the receiver releases the stream, the previous local volume and mute state return. USB resumes live if still streaming. If USB stopped, or the listener was playing radio, the station reconnects after a 1.5-second guard. Pausing an app may keep its stream open. Stop playback or disconnect the receiver to release it.
 
-Press a preset or CHECK during USB playback to select radio even while the computer streams. Press CHECK from radio to select USB even if the PC has not started playback. The display shows “Waiting for USB audio” until the first samples arrive. During AirPlay or Sendspin, CHECK ends the session and restores the previous local source. Holding CHECK still opens settings. The controller regression test in `tests/audio-mode/handover.cpp` covers both receivers and USB activity changes during playback.
+Press a preset or CHECK during USB playback to select radio even while the computer streams. Press CHECK from radio to select USB even if the PC has not started playback. The display shows “Waiting for USB audio” until the first samples arrive. During AirPlay or Sendspin, CHECK ends the session and restores the previous local source. Holding CHECK opens the settings menu. The controller regression test in `tests/audio-mode/handover.cpp` covers both receivers and USB activity changes during playback.
 
 - Local-first radio presets and catalog: no remote station server can overwrite the user's list.
 - Atomic LittleFS updates with recovery for Wi-Fi, presets, volume, station, Spotify auth, and USB display preference.
 - Captive portal with multiple saved networks, scanned SSIDs, manual hidden-SSID entry, network removal, up to 99 radio presets, and manual stream URLs.
-- Hold the ADC check button for 5 seconds to open settings. ADC buttons 1, 2, and 3 select presets 1, 2, and 3 directly.
+- Hold the ADC check button for 5 seconds to open the settings menu: connections, screen, sources, sleep timer, audio, voice, system and about. ADC buttons 1, 2, and 3 select presets 1, 2, and 3 directly. In the menus and on the Squeezelite page they follow the hints at the bottom of the screen.
 - The local playback screen shows a scrolling title, a Spotify cover when available, a source logo otherwise, and an eight-band spectrum drawn from the PCM sent to I2S.
-- Hold the volume knob for about 1.2 seconds and release to show **Audio diagnostics**. Repeat to return to playback. A short press still toggles mute.
+- Hold the volume knob for about 1.2 seconds to show **Audio diagnostics**. Any button returns to playback. A short press toggles mute. The lower dial pauses or resumes active LMS playback.
 - Audio diagnostics show the active source, codec and input/I2S rates, recent AirPlay timing, and I2S short writes. AirPlay also shows queue drops, and USB shows underruns.
 - AirPlay 1/RAOP is experimental, source-available, not Apple certified, and must not be presented as official commercial AirPlay compatibility.
 - USB speaker and microphone use PCM stereo, 16-bit, 44.1 kHz. USB display remains experimental and yields rendering time when audio buffers are low.

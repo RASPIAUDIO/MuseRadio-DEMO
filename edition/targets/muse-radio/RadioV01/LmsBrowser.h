@@ -6,14 +6,11 @@
 //
 // The model is portable C++ (no ESP code) so tools/lms-view-sim can drive it
 // against a real LMS. Network work happens in key(); drawing only reads a
-// BrowserView snapshot, so the TFT stays owned by the caller's task.
+// ListView snapshot, so the TFT stays owned by the caller's task.
 
 #include <stddef.h>
 #include <stdint.h>
-
-class TFT_eSPI;
-
-enum class BrowserKey : uint8_t { Up, Down, Select, Back, Home };
+#include "ListView.h"
 
 // What the browser asks of its owner after a key.
 enum class BrowserResult : uint8_t {
@@ -21,28 +18,6 @@ enum class BrowserResult : uint8_t {
   Played,      // something was sent to LMS for playback
   NowPlaying,  // the listener asked for the playback screen
   Top,         // Back on the top level
-};
-
-constexpr int kBrowserRows = 6;
-
-struct BrowserRow {
-  char name[80];
-  bool folder;   // opens a list
-  bool action;   // "Play all"
-};
-
-struct BrowserView {
-  uint32_t serial = 0;        // changes whenever the view differs
-  char title[64] = "";
-  char position[16] = "";     // "12/240", empty on Home
-  int rows = 0;
-  int selected = -1;          // index into row[]
-  BrowserRow row[kBrowserRows] = {};
-  int listSize = 0;           // for the scrollbar: all items, 0 = no bar
-  int listTop = 0;
-  char message[80] = "";      // when set, replaces the list
-  char detail[80] = "";
-  uint16_t messageColor = 0xFFFF;
 };
 
 // Sends one JSON-RPC request body to LMS and returns the reply body,
@@ -57,8 +32,8 @@ class LmsBrowser {
   void begin(BrowserTransport transport, BrowserProgress progress, void* context, const char* playerId);
   void resume() { if (message_[0]) setMessage(nullptr, nullptr, 0xFFFF); }
   void home();                     // reset to the Home menu
-  BrowserResult key(BrowserKey key);
-  void snapshot(BrowserView& out) const;
+  BrowserResult key(ListKey key);
+  void snapshot(ListView& out) const;
   bool atTop() const { return depth_ <= 1; }
 
  private:
@@ -86,9 +61,6 @@ class LmsBrowser {
   char detail_[80] = "";
   uint16_t messageColor_ = 0xFFFF;
 };
-
-// Full repaint when previous is null; otherwise only what changed.
-void drawBrowserView(TFT_eSPI& tft, const BrowserView& view, const BrowserView* previous);
 
 // UTF-8 to the ASCII range of the TFT_eSPI fonts: accents dropped (e -> e),
 // other characters become '?'. Writes at most size-1 bytes.

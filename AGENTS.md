@@ -1,6 +1,8 @@
 # Vibe-code your Muse Radio
 
-**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Radio Squeezelite Edition · B34
+For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For the local B35 build use [the B35 integration notes](edition/recovery/B35.md). Build with `python recovery/prepare.py F:/mb35 35` from edition. Hold CHECK for five seconds for Settings.
+
+**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Radio Squeezelite Edition · B35
 
 [Copy the prompt](#give-this-to-your-agent) · [Hardware](#hardware-map) · [Audio codec](#es8388-field-guide) · [USB commands](#talk-to-the-radio) · [Build](#build-the-right-firmware) · [Fast tests](#test-in-seconds) · [Emulation](#run-the-firmware-without-a-radio) · [Installation](#put-it-on-a-radio)
 
@@ -77,7 +79,7 @@ This guide follows the [published Beta 22 source](https://github.com/RASPIAUDIO/
 | USB setup and settings | R/MuseImprovSerial.cpp, R/DebugLog.cpp, [common/serial](edition/common/serial/) | [web/SerialConfig](edition/web/SerialConfig/), R/MuseSystemPage.h and R/MuseSystemWeb.cpp |
 | AirPlay, Sendspin, Spotify | R/AirPlayService.cpp, R/NetworkAudioService.cpp, R/SpotifyConnect.cpp | M/network_audio_components/{airplay2,sendspin_sink,sendspin_lib,muse_noise_c}, M/components/cspot_component |
 | LMS decoder or timing | [M/network_audio_components/muse_lms](edition/targets/muse-radio/network_audio_components/muse_lms/) · player.c, compressed.c, CMakeLists.txt | R/LmsOgg.cpp and the [shared player core](edition/targets/squeezelite-s31/components/squeezelite/) including pcm.c |
-| LMS front panel | R/LmsBrowser.cpp handles logic, R/LmsBrowserDraw.cpp paints, R/LmsBrowserService.cpp talks to LMS | Use the native renderer first, then the virtual buttons below |
+| LMS front panel | R/LmsBrowser.cpp handles logic, R/ListViewDraw.cpp paints, R/LmsBrowserService.cpp talks to LMS | Use the native renderer first, then the virtual buttons below |
 
 The S31 directory supplies shared player code. All physical wiring and USB behavior here belong to the **S3 Muse Radio**. The Luxe, Proto, MnCast and S31 need their own board profiles.
 
@@ -218,7 +220,7 @@ For a mic check, save the original register dump privately, try `mic clean`, `mi
 
 - **Wi-Fi** · Open `http://<radio-ip>/system` for everyday controls. Use `/advanced` over Wi-Fi for the player, audio, network, hardware, read-only NVS and console views. A read-only probe is `curl -fsS http://<radio-ip>/api/system` after substituting the address. Compare `audio.source`, `codec`, `input_rate`, `output_rate`, `sync`, `short_writes`, `buffer_events` and `lms.connected` before, during and after a handover.
 - **USB** · Improv handles onboarding. The settings client sends permitted requests to the local web server through CDC. Follow [MuseImprovSerial.cpp](edition/targets/muse-radio/RadioV01/MuseImprovSerial.cpp) → [serial_settings.c](edition/common/serial/serial_settings.c) → [MuseSystemWeb.cpp](edition/targets/muse-radio/RadioV01/MuseSystemWeb.cpp) → [MuseSystemPage.h](edition/targets/muse-radio/RadioV01/MuseSystemPage.h). Add only the necessary route to the Muse allowlist. Keep `/advanced` Wi-Fi only.
-- **Forms** · GET `/setup`, `/rescan`, `/system`, `/api/system`. POST `/wifi/save`, `/wifi/forget`, `/radio/save`, `/radio/pick`, `/radio/clear`, `/radio/defaults`, `/api/lms`, `/api/airplay`, `/api/sendspin`, `/api/sendspin/token`, `/api/sendspin/forget`, `/api/sound`, `/api/restart`. The System handlers validate the local host and require `X-Muse-Settings: 1` on Wi-Fi modifications. Follow `allow()` and the existing browser requests. Keep those checks intact. Sound uses `enabled`, `loudness` and all ten `b0` through `b9` integers in −12…+12 dB.
+- **Forms** · GET `/setup`, `/rescan`, `/system`, `/api/system`. POST `/api/display`, `/wifi/save`, `/wifi/forget`, `/radio/save`, `/radio/pick`, `/radio/clear`, `/radio/defaults`, `/api/lms`, `/api/airplay`, `/api/sendspin`, `/api/sendspin/token`, `/api/sendspin/forget`, `/api/sound`, `/api/restart`. The System handlers validate the local host and require `X-Muse-Settings: 1` on Wi-Fi modifications. Follow `allow()` and the existing browser requests. Keep those checks intact. Sound uses `enabled`, `loudness` and all ten `b0` through `b9` integers in −12…+12 dB.
 - **LittleFS** · `/wifi.json` and older `/ssid`, `/pwd` are private. Preserve `/radio_catalog.csv` (name, category, country and URL separated by pipes), paired `/nameS` and `/linkS`, `/station`, `/volume100` and migration from `/volume`. Reuse atomic recovery and deferred volume saves. GUI preset 1 maps to index 0.
 - **NVS** · Inspect `muse_audio` and `sendspin` readers and writers. Give new settings a safe default on an existing unit. Test first boot and a second read after restart. Never post flash dumps, pairing tokens, Wi-Fi files or live user data in issues.
 
@@ -292,7 +294,7 @@ for name in handover mic volume usb-level eq-rates; do
   g++ -std=c++17 -DMUSE_EQ_HOST_TEST -DENABLE_MUSE_LMS=1 -I"$d/libraries/ESP32-audioI2S/src" -I"$d/tests/audio-mode" -I"$r" "$d/tests/audio-mode/$name.cpp" ${extra:+"$extra"} -o "$name"
   ./"$name"
 done
-g++ -std=c++17 -I"$t" -I"$r" -I"$d/libraries/TFT_eSPI/Fonts" -I"$d/libraries/ArduinoJson/src" "$t/check.cpp" "$r/LmsBrowser.cpp" "$r/LmsBrowserDraw.cpp" -o check-screen
+g++ -std=c++17 -I"$t" -I"$r" -I"$d/libraries/TFT_eSPI/Fonts" -I"$d/libraries/ArduinoJson/src" "$t/check.cpp" "$r/LmsBrowser.cpp" "$r/ListViewDraw.cpp" "$r/SettingsMenu.cpp" "$r/UiTheme.cpp" -o check-screen
 ./check-screen
 echo "$out"
 ```

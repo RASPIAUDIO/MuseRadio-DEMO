@@ -235,7 +235,19 @@ def main():
     commands.add_parser("lab-s3").add_argument("--toolchains", type=Path, default=ROOT / "toolchains.local.json")
     commands.add_parser("verify").add_argument("board", choices=board_choices)
     commands.add_parser("serve").add_argument("--port", type=int, default=8767)
+    sim = commands.add_parser("simulate",help="Run the B35 Muse front panel on Linux / WSL")
+    sim.add_argument("--lab",type=Path,required=True,help="esp-emu 1.4 lab")
+    sim.add_argument("--build",type=Path,required=True,help="Folder with firmware.bin and partitions.bin")
+    sim.add_argument("--seed",type=Path,required=True,help="Synthetic Lab FM LittleFS")
+    sim.add_argument("--web",type=Path,required=True,help="SerialConfig/firmware/s3 folder")
+    sim.add_argument("--output",type=Path,required=True,help="New output directory")
+    sim.add_argument("--smoke",action="store_true",help="Exercise GPIO and capture LCD frames without a window")
+    sim.add_argument("--lms",help="Optional real server HOST:9000 for interactive use")
     args = parser.parse_args()
+    if args.command=="simulate":
+        if args.lms and args.smoke: parser.error("Use virtual LMS during automated tests")
+        from tools.emulator.workflow import simulate
+        return simulate(args)
     boards = configurations()
     if args.command == "list":
         for name, board in boards.items():

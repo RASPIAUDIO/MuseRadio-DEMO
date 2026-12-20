@@ -40,6 +40,11 @@ NetworkAudioProgress networkAudioSendspinProgress();
 #if ENABLE_MUSE_LMS
 NetworkAudioProgress networkAudioAirProgress();
 bool networkAudioLmsLive();
+uint32_t networkAudioLmsDurationMs();   // length of the LMS track, 0 if unknown
+uint32_t networkAudioLmsPositionMs();    // where the LMS track is, seeks included
+void networkAudioLmsHold(uint32_t ms);   // LMS plays silence for this long
+void networkAudioLmsResuming(bool resuming);   // a seek follows: position not known yet
+bool networkAudioLmsPositionPending();   // true until it is
 #endif
 char* networkAudioSendspinToken();
 bool networkAudioSetEnabled(AudioMode source, bool enabled);

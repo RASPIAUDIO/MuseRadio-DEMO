@@ -90,6 +90,14 @@ void networkLinkActive(AudioMode mode, bool active) {
 #if ENABLE_MUSE_LMS
 static std::atomic<uint32_t> airStamp;
 static std::atomic<bool> lmsLive;
+static std::atomic<uint32_t> lmsDurationMs;   // 0: unknown or live
+// Squeezelite counts from the start of the stream; after a seek LMS starts
+// the stream mid-song. The server's position minus ours, from the status poll.
+static std::atomic<int32_t> lmsOffsetMs;
+// Resuming: the timer stays hidden until the seek's offset is known (or 10 s).
+static std::atomic<bool> lmsResumePending{false};
+static std::atomic<uint32_t> lmsResumeUntil{0};
+static std::atomic<uint32_t> lmsHoldUntil{0};   // LMS output silent until then
 #endif
 class Stream {
  public:
@@ -110,7 +118,7 @@ class Stream {
 #endif
     progress = {};
 #if ENABLE_MUSE_LMS
-    if (source==AudioMode::Lms) lmsLive=false;
+    if (source==AudioMode::Lms) { lmsLive=false; lmsDurationMs=0; lmsOffsetMs=0; }
 #endif
     queuedUntil = esp_timer_get_time();
     events.begin(source);
@@ -336,7 +344,22 @@ bool muse_lms_save(const muse_lms_config_t *config) {
 
 uint32_t muse_lms_acquire(uint32_t rate) { return lms.begin(rate, 4); }
 bool muse_lms_owns(uint32_t token) { return lms.owns(token); }
+void networkAudioLmsHold(uint32_t ms) { lmsHoldUntil = (millis() + ms) | 1; }
+void networkAudioLmsResuming(bool resuming) {
+  lmsResumeUntil = resuming ? millis() + 10000 : millis();
+  lmsResumePending = resuming;
+}
+bool networkAudioLmsPositionPending() {
+  if (lmsResumePending && (int32_t)(millis() - lmsResumeUntil.load()) >= 0) lmsResumePending = false;
+  return lmsResumePending.load();
+}
 size_t muse_lms_write(uint32_t token, const uint8_t* pcm, size_t bytes, uint32_t rate) {
+  // Resuming: silence in place of the song's start, played before the seek.
+  const uint32_t hold = lmsHoldUntil.load();
+  if (hold && (int32_t)(millis() - hold) < 0) {
+    static const uint8_t zeros[512] = {};
+    return lms.write(token, zeros, bytes < sizeof zeros ? bytes : sizeof zeros, 12, rate);
+  }
   return lms.write(token, pcm, bytes, 12, rate);
 }
 void muse_lms_release(uint32_t token) { lms.end(token); }
@@ -447,6 +470,17 @@ void networkAudioDiagnostics(AudioMode source, NetworkAudioDiagnostics& d) {
 
 #if ENABLE_MUSE_LMS
 bool networkAudioLmsLive() { return lmsLive.load(); }
+uint32_t networkAudioLmsDurationMs() { return lmsDurationMs.load(); }
+uint32_t networkAudioLmsPositionMs() {
+  static uint32_t lastElapsed;
+  const uint32_t elapsed = muse_lms_elapsed();
+  if (elapsed + 1000 < lastElapsed) {   // a new stream: the poll will tell
+    lmsOffsetMs = 0;
+    if ((int32_t)(millis() - lmsResumeUntil.load()) < 0) lmsResumePending = true;
+  }
+  lastElapsed = elapsed;
+  return elapsed + lmsOffsetMs.load();
+}
 NetworkAudioProgress networkAudioAirProgress() {
   auto p=airplay.currentProgress();
   if(p.known) p.positionMs+=millis()-airStamp.load();

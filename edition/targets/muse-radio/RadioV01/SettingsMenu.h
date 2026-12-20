@@ -1,0 +1,90 @@
+#pragma once
+// The on-device settings menu, drawn as a ListView. Host-portable: the owner
+// stores the values and applies them (tools/lms-view-sim can drive it).
+//
+//   Settings portal >    Wi-Fi networks and radio presets (web portal)
+//   Screen          >    Colour, Brightness, Off on battery, Off on USB power,
+//                        Clock when off (dim clock instead of black), Time zone
+//   Sources         >    Start-up source (Radio, USB audio, Squeezelite or the last
+//                        used), Return to radio (when LMS, AirPlay, Spotify or USB stops)
+//   Sleep timer     Off  mutes and turns the screen off
+//   System          >    Update, Restart, Forget Wi-Fi (both press twice)
+//   About           >    version, network, battery, memory
+//
+// Back in a submenu returns to the main menu; Back there, or Home, leaves.
+// Select on a value starts changing it ("< 30 s >"); the knob then changes
+// the value, and Select or Back keeps it.
+#include <stdint.h>
+#include "ListView.h"
+
+enum class SettingsResult : uint8_t {
+  None,        // redraw
+  Changed,     // a value was kept: store it
+  Portal,      // open the settings portal
+  Diagnostics, Update,
+  Restart,     // confirmed
+  ForgetWifi,  // confirmed
+  Close,       // leave the menu
+};
+
+constexpr int kScreenTimeoutCount = 6;
+int screenTimeoutSeconds(int index);   // 0 = never
+const char* screenTimeoutName(int index);
+constexpr int kBrightnessCount = 5;
+int brightnessPercent(int index);
+constexpr int kSleepTimerCount = 6;
+int sleepTimerMinutes(int index);      // 0 = off
+constexpr int kTimeZoneCount = 14;
+constexpr int kDefaultTimeZone = 2;    // Central Europe
+const char* timeZoneName(int index);
+const char* timeZonePosix(int index);  // for setenv("TZ")
+enum StartupSource : int { STARTUP_LAST, STARTUP_RADIO, STARTUP_USB, STARTUP_SQUEEZELITE, kStartupSourceCount };
+const char* startupSourceName(int index);
+
+struct SettingsValues {
+  int theme = 0;              // azure
+  int brightness = kBrightnessCount - 1;   // 100 %
+  int screenOffBattery = 2;   // index into the timeouts: 30 s
+  int screenOffUsb = 0;       // never
+  int startup = STARTUP_RADIO;
+  int radioAfterLms = 0;      // a source ended or was lost: play the radio
+  int clock = 0;              // 1: dim clock when the screen times out
+  int timeZone = kDefaultTimeZone;
+  int eq=0, loud=0, gain[10]={};
+  int word=0, sensitivity=0, follow=0, action=0;
+  bool armed=false, paired=false, ha=false;
+  int sleepTimer = 0;         // not stored: off at every start
+};
+
+constexpr int kAboutLines = 7;
+
+class SettingsMenu {
+ public:
+  void open(const SettingsValues& values);
+  SettingsResult key(ListKey key);
+  void snapshot(ListView& out) const;
+  const SettingsValues& values() const { return values_; }
+  void setMic(bool armed) { values_.armed=armed; serial_++; }
+  bool inAbout() const { return about_; }
+  // The About page, filled by the owner while it shows.
+  void setAboutLine(int line, const char* name, const char* value);
+  // A word at the right of the title bar, in the theme colour ("Saving...").
+  void setStatus(const char* text);
+
+ private:
+  void change(int step);
+  int count() const;              // rows in the list showing
+  int item(int index) const;      // which setting a row is
+  SettingsValues values_;
+  int selected_ = 0;
+  int top_ = 0;
+  bool editing_ = false;
+  bool armed_ = false;        // Restart / Forget Wi-Fi pressed once
+  bool about_ = false;
+  int page_ = 0;              // 0: the main menu, else a submenu
+  int mainSelected_ = 0;      // the submenu's row, to return to
+  char aboutName_[kAboutLines][20] = {};
+  char aboutValue_[kAboutLines][40] = {};
+  char status_[16] = "";
+  uint32_t serial_ = 1;
+};

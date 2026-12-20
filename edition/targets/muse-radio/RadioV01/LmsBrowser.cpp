@@ -1,6 +1,7 @@
 #if !defined(ARDUINO) || (defined(ENABLE_MUSE_LMS) && ENABLE_MUSE_LMS)
 // Portable LMS browser model. See LmsBrowser.h.
 #include "LmsBrowser.h"
+#include "UiTheme.h"
 #include <ArduinoJson.h>
 #include <new>
 #include <stdio.h>
@@ -15,8 +16,8 @@ constexpr int kPage = 50;          // items fetched at a time
 constexpr int kPageAhead = 6;      // fetch the next page this close to the end
 constexpr int kMaxItems = 2000;
 constexpr uint16_t kRed = 0xF800;
-constexpr uint16_t kGreen = 0x07E0;
 constexpr uint16_t kGrey = 0x8410;
+
 
 // Lists and items live in PSRAM on the radio: internal RAM is kept for Wi-Fi and audio.
 void* bAlloc(size_t size)
@@ -53,12 +54,13 @@ JsonAllocator jsonAllocator;
 
 enum List : int { L_HOME, L_OPML, L_RADIOS, L_ARTISTS, L_ALBUMS, L_TITLES, L_PLAYLISTS, L_PLAYLIST_TRACKS };
 enum Kind : uint8_t { I_MENU, I_OPML, I_SERVICE, I_ARTIST, I_ALBUM, I_TRACK, I_PLAYLIST };
-enum Menu : uint8_t { M_NOW_PLAYING, M_FAVORITES, M_RADIO, M_ARTISTS, M_ALBUMS, M_PLAYLISTS };
+enum Menu : uint8_t { M_NOW_PLAYING, M_FAVORITES, M_RADIO, M_PODCASTS, M_ARTISTS, M_ALBUMS, M_PLAYLISTS };
 
 const struct { const char* name; Menu menu; bool folder; } kHome[] = {
   {"Now Playing", M_NOW_PLAYING, false},
   {"Favorites", M_FAVORITES, true},
   {"Radio", M_RADIO, true},
+  {"Podcasts", M_PODCASTS, true},   // the Podcast plugin: subscriptions, new episodes
   {"Artists", M_ARTISTS, true},
   {"Albums", M_ALBUMS, true},
   {"Playlists", M_PLAYLISTS, true},
@@ -318,11 +320,13 @@ bool LmsBrowser::fetchPage(Level& level)
   const int got = entries.size();
   level.total = result["count"].is<int>() ? result["count"].as<int>() : level.next + got;
   level.next = got ? level.next + got : level.total;   // nothing more to come
-  char name[sizeof(BrowserRow::name)];
+  char name[sizeof(ListRow::name)];
   int skipped = 0;
   for (JsonObject entry : entries) {
     if (level.count >= kMaxItems) break;
     const char* label = entry[field] | (const char*)nullptr;
+    // Podcast episodes carry a "title" instead of a "name".
+    if (!label && kind == I_OPML) label = entry["title"] | (const char*)nullptr;
     if (!label) continue;
     const char* type = entry["type"] | "";
     if (strstr(type, "search")) { skipped++; continue; }   // no keyboard on the radio
@@ -358,7 +362,7 @@ bool LmsBrowser::push(int list, const char* title, const char* cmd, const char* 
   if (!memory) return false;
   Level* level = new (memory) Level();
   level->list = list;
-  char folded[sizeof(BrowserView::title)];
+  char folded[sizeof(ListView::title)];
   browserFoldText(title, folded, sizeof folded);
   level->title = bStrdup(folded);
   level->cmd = bStrdup(cmd);
@@ -402,6 +406,7 @@ bool LmsBrowser::open(Level& level, const Item& item)
       switch (item.menu) {
         case M_FAVORITES: return push(L_OPML, "Favorites", "favorites", nullptr, nullptr);
         case M_RADIO: return push(L_RADIOS, "Radio", nullptr, nullptr, nullptr);
+        case M_PODCASTS: return push(L_OPML, "Podcasts", "podcasts", nullptr, nullptr);
         case M_ARTISTS: return push(L_ARTISTS, "Artists", nullptr, nullptr, nullptr);
         case M_ALBUMS: return push(L_ALBUMS, "Albums", nullptr, nullptr, nullptr);
         case M_PLAYLISTS: return push(L_PLAYLISTS, "Playlists", nullptr, nullptr, nullptr);
@@ -472,39 +477,39 @@ bool LmsBrowser::play(Level& level, const Item* item, int index)
     const char* w[] = {"playlistcontrol", "cmd:load", tag};
     done = request(w, 3, false, nullptr);
   }
-  if (done) setMessage("Playing", item ? item->name : level.title, kGreen);
+  if (done) setMessage("Playing", item ? item->name : level.title, uiAccent());
   else setMessage("The server did not answer", item ? item->name : level.title, kRed);
   return done;
 }
 
-BrowserResult LmsBrowser::key(BrowserKey key)
+BrowserResult LmsBrowser::key(ListKey key)
 {
-  if (key == BrowserKey::Home || !depth_) {
+  if (key == ListKey::Home || !depth_) {
     home();
     return BrowserResult::None;
   }
   if (message_[0]) {
     // Any key dismisses a message (errors, "Playing").
     setMessage(nullptr, nullptr, 0xFFFF);
-    if (key != BrowserKey::Up && key != BrowserKey::Down) return BrowserResult::None;
+    if (key != ListKey::Up && key != ListKey::Down) return BrowserResult::None;
   }
   Level& level = *stack_[depth_ - 1];
   switch (key) {
-    case BrowserKey::Up:
+    case ListKey::Up:
       if (level.sel > 0) level.sel--;
       break;
-    case BrowserKey::Down:
+    case ListKey::Down:
       if (level.sel < level.rows() - 1) level.sel++;
       if (level.sel >= level.rows() - kPageAhead && level.next < level.total && level.count < kMaxItems) {
         fetchPage(level);
         setMessage(nullptr, nullptr, 0xFFFF);
       }
       break;
-    case BrowserKey::Back:
+    case ListKey::Back:
       if (depth_ == 1) return BrowserResult::Top;
       pop();
       break;
-    case BrowserKey::Select: {
+    case ListKey::Select: {
       if (level.playTag && level.sel == 0) {
         return play(level, nullptr, 0) ? BrowserResult::Played : BrowserResult::None;
       }
@@ -526,9 +531,9 @@ BrowserResult LmsBrowser::key(BrowserKey key)
   return BrowserResult::None;
 }
 
-void LmsBrowser::snapshot(BrowserView& out) const
+void LmsBrowser::snapshot(ListView& out) const
 {
-  out = BrowserView{};
+  out = ListView{};
   out.serial = serial_;
   snprintf(out.message, sizeof out.message, "%s", message_);
   snprintf(out.detail, sizeof out.detail, "%s", detail_);
@@ -548,9 +553,9 @@ void LmsBrowser::snapshot(BrowserView& out) const
   // Keep the selection in view (top is mutable presentation state).
   Level& mut = const_cast<Level&>(level);
   if (mut.sel < mut.top) mut.top = mut.sel;
-  if (mut.sel >= mut.top + kBrowserRows) mut.top = mut.sel - kBrowserRows + 1;
-  for (int r = 0; r < kBrowserRows && mut.top + r < rows; r++) {
-    BrowserRow& row = out.row[out.rows++];
+  if (mut.sel >= mut.top + kListRows) mut.top = mut.sel - kListRows + 1;
+  for (int r = 0; r < kListRows && mut.top + r < rows; r++) {
+    ListRow& row = out.row[out.rows++];
     const int index = mut.top + r;
     if (level.playTag && index == 0) {
       snprintf(row.name, sizeof row.name, "Play all");
@@ -561,7 +566,7 @@ void LmsBrowser::snapshot(BrowserView& out) const
     }
     if (index == level.sel) out.selected = r;
   }
-  if (rows > kBrowserRows) {
+  if (rows > kListRows) {
     out.listSize = level.total > level.count ? level.total + level.offset() : rows;
     out.listTop = mut.top;
   }

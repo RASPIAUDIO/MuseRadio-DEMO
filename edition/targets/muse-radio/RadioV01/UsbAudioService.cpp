@@ -78,6 +78,7 @@ TaskHandle_t s_monitorTask = nullptr;
 TaskHandle_t s_eventTask = nullptr;
 std::atomic<bool> s_started(false);
 std::atomic<bool> s_active(false);
+std::atomic<bool> s_silenced(false);
 std::atomic<bool> s_pcmOutputEnabled(false);
 std::atomic<bool> s_outputModeReady(false);
 std::atomic<bool> s_prebufferReady(false);
@@ -505,6 +506,8 @@ void pcmOutputTask(void*)
 #if ENABLE_MUSE_LMS
       writeLen = adaptUsbFrames(writeLen);
 #endif
+      // Keep the clock and the buffer running, but play nothing.
+      if (s_silenced.load(std::memory_order_relaxed)) memset(s_pcmWriteBuffer, 0, writeLen);
       size_t offset = 0;
       while (offset < writeLen && audioModeAllows(AudioMode::UsbAudio)) {
         const uint32_t writeStartUs = micros();
@@ -875,6 +878,11 @@ void usbAudioSetLocalVolume(uint8_t volume, uint8_t maxVolume)
   }
 }
 
+void usbAudioSilence(bool silent)
+{
+  s_silenced.store(silent, std::memory_order_relaxed);
+}
+
 void usbAudioSetLocalMute(bool muted)
 {
   const esp_err_t err = uac_device_set_mute_state(muted);
@@ -979,6 +987,8 @@ const char* usbAudioDeviceName()
 void usbAudioSetLocalVolume(uint8_t, uint8_t) {}
 
 void usbAudioSetLocalMute(bool) {}
+
+void usbAudioSilence(bool) {}
 
 void usbAudioSendHostVolumeDelta(int8_t) {}
 

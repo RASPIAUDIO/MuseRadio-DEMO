@@ -201,6 +201,7 @@ void remoteSettings() {
 }
 void saveWake() {
   if (!allow(true)) return;
+  if (museUiBusy()) { web.send(409,"text/plain","Exit the radio menu first."); return; }
   const String w=web.arg("word"),a=web.arg("action"),s=web.arg("stop");
   const unsigned old=MuseHA::wakeConfig();
   const String l=web.hasArg("level")?web.arg("level"):String(MuseWake::level(old));
@@ -270,6 +271,7 @@ void status() {
   if (!root) { web.send(503, "text/plain", "Settings are temporarily unavailable."); return; }
   playerStatus(cJSON_AddObjectToObject(root, "lms"));
   irStatus(cJSON_AddObjectToObject(root,"ir"));
+  museUiStatus(cJSON_AddObjectToObject(root,"display"));
   if (auto* ha=cJSON_AddObjectToObject(root,"ha")) {
     const unsigned config=MuseHA::wakeConfig();
     cJSON_AddNumberToObject(ha,"word",MuseWake::keyword(config));
@@ -385,6 +387,7 @@ void forgetPairings() {
 
 void saveSound() {
   if (!allow(true)) return;
+  if (museUiBusy()) { web.send(409,"text/plain","Exit the radio menu first."); return; }
   MuseEqualizerSettings settings{};
   if (!parseSwitch("enabled", settings.enabled) || !parseSwitch("loudness", settings.loudness)) {
     web.send(400, "text/plain", "Invalid sound settings.");
@@ -422,6 +425,20 @@ void museSystemWebRegister() {
 #if ENABLE_MUSE_LMS
     web.on("/advanced", HTTP_GET, museSystemWebPage);
     web.on("/api/lms", HTTP_POST, savePlayer);
+    web.on("/api/display", HTTP_POST, []{
+      if(!allow(true)) return;
+      if(museUiBusy()) { web.send(409,"text/plain","Exit the radio menu first."); return; }
+      int indexes[9];
+      for(int j=0;j<9;j++) {
+        const auto v=web.arg(String("s")+j);
+        if (!v.length() || v.length()>2 || strspn(v.c_str(),"0123456789")!=v.length()) {
+          web.send(400,"text/plain","Missing or invalid choice."); return;
+        }
+        indexes[j]=v.toInt();
+      }
+      if (!museUiApply(indexes,9)) { web.send(400,"text/plain","Invalid setting or storage failure."); return; }
+      saved(true);
+    });
     web.on("/api/wake", HTTP_POST, saveWake);
     web.on("/api/remote", HTTP_POST, remoteSettings);
     {
