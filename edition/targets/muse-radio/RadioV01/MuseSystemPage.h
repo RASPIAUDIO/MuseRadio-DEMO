@@ -125,7 +125,7 @@ R"HTML(<h3>Sendspin Duplex</h3>
 <p>Stop pauses LMS or a supported Sendspin group. It stops live radio until unmute and silences other sources locally. Music or TV may trigger it. During a spoken reply it cancels the reply.</p>
 <button class="primary">Save voice settings</button>
 <output id="wakeResult" aria-live="polite"></output>
-<p>Saving or restarting turns hands-free listening off. From the playback screen, hold VOL for 3 seconds and release to turn it on or off. The station knob still works for push-to-talk.</p>
+<p>On the radio, confirm a wake word in Settings → Voice to enable hands-free listening. The radio remembers your choice after restart. Saving here turns listening off until you confirm the word on the radio or hold VOL for 3 seconds. The station knob still works for push-to-talk.</p>
 </form>
 )HTML"
 #endif
@@ -391,7 +391,7 @@ function wakeHelp(){
 by('wakeWord').onchange=by('wakeAction').onchange=wakeHelp;
 action('wakeForm',async()=>{
  await request('/api/wake',{word:by('wakeWord').value,action:by('wakeAction').value,stop:by('wakeStop').value,level:by('wakeLevel').value,verify:by('wakeVerify').checked?1:0,follow:by('wakeFollow').checked?1:0});
- note('wakeResult',by('wakeWord').value==='0'?'Saved. Hands-free off.':'Saved. Hold VOL for 3 seconds on the radio to start.');
+ note('wakeResult',by('wakeWord').value==='0'?'Saved. Hands-free off.':'Saved. Confirm the wake word in Voice on the radio or hold VOL for 3 seconds to enable it.');
  await refresh();
 },'wakeResult');
 let hideKeyTimer;

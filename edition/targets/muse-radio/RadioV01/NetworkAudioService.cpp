@@ -471,6 +471,15 @@ void networkAudioDiagnostics(AudioMode source, NetworkAudioDiagnostics& d) {
 }
 
 #if ENABLE_MUSE_LMS
+// Called only by the main loop. Share the existing modem sleep policy so
+// handing off to another receiver cannot put its Wi-Fi link to sleep.
+void networkAudioRadioLink(bool active) {
+  static bool streaming = false;
+  if (streaming == active) return;
+  networkLinkActive(AudioMode::Radio, active);
+  streaming = active;
+}
+
 bool networkAudioLmsLive() { return lmsLive.load(); }
 uint32_t networkAudioLmsDurationMs() { return lmsDurationMs.load(); }
 uint32_t networkAudioLmsPositionMs() {

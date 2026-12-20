@@ -645,8 +645,9 @@ static void pumpNetworkMic() {
   if (!guard || millis()-lastMicPoll.load()<50 || !(control.accepts(Mode::Mic) || MuseHA::wantsSamples())) return;
   const auto bytes=s_audio->readRawPCM16(block,sizeof(block),SAMPLE_RATE,CHANNELS);
   if (bytes) {
-    applyMicNoiseGate(block,bytes);
+    // Keep host noise-gate settings out of local detection and AEC.
     MuseHA::microphone(block,bytes);
+    applyMicNoiseGate(block,bytes);
     push(Mode::Mic,block,bytes,ticket);
   }
 }
@@ -664,9 +665,11 @@ esp_err_t uacInputCb(uint8_t* buf, size_t len, size_t* bytesRead, void*)
 #endif
     readLen = s_audio->readRawPCM16(buf, len, SAMPLE_RATE, CHANNELS);
     if (readLen > 0) {
-      applyMicNoiseGate(buf, readLen);
 #if ENABLE_MUSE_LMS
       MuseHA::microphone(buf,readLen);
+#endif
+      applyMicNoiseGate(buf, readLen);
+#if ENABLE_MUSE_LMS
       MuseDuplex::push(MuseDuplex::Mode::Mic,buf,readLen,ticket);
       for (size_t i = 0; i < readLen; ++i) {
         if (buf[i]) { micSignalBlocks.fetch_add(1, std::memory_order_relaxed); break; }
@@ -778,6 +781,10 @@ void monitorTask(void*)
 } // namespace
 #if ENABLE_MUSE_LMS
 uint32_t usbMicSignalBlocks() { return micSignalBlocks.load(std::memory_order_relaxed); }
+bool usbMicInUse() {
+  const uint32_t polled = lastMicPoll.load();
+  return polled && uint32_t(millis() - polled) < 200;
+}
 #endif
 
 void usbAudioStartUsbDebugOnly()
@@ -963,6 +970,9 @@ String s_deviceName;
 void usbAudioBegin(Audio&, UsbAudioEventHandler) {}
 
 void usbAudioStartUsbDebugOnly() {}
+#if ENABLE_MUSE_LMS
+bool usbMicInUse() { return false; }
+#endif
 
 bool usbAudioActive()
 {

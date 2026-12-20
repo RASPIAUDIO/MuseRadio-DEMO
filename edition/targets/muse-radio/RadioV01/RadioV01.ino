@@ -25,6 +25,7 @@
 #if ENABLE_MUSE_LMS
 #include "MuseDuplex.h"
 #include "MuseHA.h"
+#include "MuseMicIcon.h"
 #include "MuseWake.h"
 #include "cJSON.h"
 #endif
@@ -51,6 +52,7 @@
 #include "MuseAlarm.h"
 #include "MuseWifiView.h"
 #include "MuseTransition.h"
+#include "RadioStreamHealth.h"
 #include "UiTheme.h"
 #if ENABLE_MUSE_NETWORK_AUDIO
 #include "MuseEqualizer.h"
@@ -1260,7 +1262,11 @@ int delay2 = 500;
 int station = 0;
 int previousStation;
 int MS;
+#if ENABLE_MUSE_LMS
+static std::atomic<bool> connected{false};
+#else
 bool connected = true;
+#endif
 static volatile bool spotifyPlaybackActive = false;
 static String spotifyTrackTitle;
 static String spotifyTrackArtist;
@@ -4580,11 +4586,17 @@ static std::atomic<bool> stopLiveRadio{false};
 #endif
 static void playRadio(void* data)
 {
+#if ENABLE_MUSE_LMS
+  RadioStreamHealth health;
+#endif
   while (started == false) delay(100);
   while (1)
   {
     if (!audioModeRadioReady())
     {
+#if ENABLE_MUSE_LMS
+      health = {};
+#endif
       vTaskDelay(20 / portTICK_PERIOD_MS);
       continue;
     }
@@ -4593,10 +4605,16 @@ static void playRadio(void* data)
     if (stopLiveRadio) {
       if ((!muteON && !muteB) || station!=previousStation) stopLiveRadio=false;
       else {
+        health = {};
         if (connected) { audio.stopSong(); connected=false; }
         vTaskDelay(pdMS_TO_TICKS(40));
         continue;
       }
+    }
+    if (station != previousStation) health = {};
+    if (!connected && health.waiting(millis())) {
+      vTaskDelay(pdMS_TO_TICKS(40));
+      continue;
     }
 #endif
     // printf("st %d prev %d\n",station,previousStation);
@@ -4624,18 +4642,48 @@ static void playRadio(void* data)
 #endif
       const int requestedStation = station;
       if (!audioModeRadioReady()) continue;
+#if ENABLE_MUSE_LMS
+      // Other source owners can invalidate this attempt while DNS or TCP blocks.
+      connected = true;
+      health.opened(millis(), museRadioLastWriteMs());
+      const bool opened = audio.connecttohost(linkS);
+#else
       audio.connecttohost(linkS);
+#endif
       previousStation = requestedStation;
       if (!audioModeRadioReady()) {
         connected = false;
         continue;
       }
+#if ENABLE_MUSE_LMS
+      if (!opened) {
+        connected = false;
+        const auto wait = health.retry(millis());
+        printf("[radio-retry] open failed, retry in %lu ms\n", (unsigned long)wait);
+        continue;
+      }
+#endif
       refreshVolume();
       //    staEncoder.setCount(station);
       if (connected == false) delay(50);
       toDisplay = 2;
     }
     if (audioModeRadioReady()) audio.loop();
+#if ENABLE_MUSE_LMS
+    // A redirect, HTTP error or EOF can stop the decoder after a successful
+    // connect. A stalled socket can also stay open without producing PCM.
+    const uint32_t now = millis();
+    if (connected && station == previousStation && audioModeRadioReady() &&
+        !stopLiveRadio && health.due(now)) {
+      const bool running = audio.isRunning();
+      if (!running || health.stalled(now, museRadioLastWriteMs())) {
+        connected = false;
+        const auto wait = health.retry(now);
+        printf("[radio-retry] %s, retry in %lu ms\n",
+               running ? "no PCM" : "decoder stopped", (unsigned long)wait);
+      }
+    }
+#endif
     vTaskDelay(1);
   }
 }
@@ -4703,7 +4751,7 @@ static void drawWifiIcon(int bars)
 {
   constexpr int x = 13, y = 16;   // centre of the arcs, at the dot
   constexpr uint16_t on = TFT_WHITE, off = 0x4208;
-  tft.fillRect(0, 0, 40, STATUS_BAR_H - 1, TFT_BLACK);
+  tft.fillRect(0, 0, 31, STATUS_BAR_H - 1, TFT_BLACK);
   if (mode == '0') {
     tft.setTextDatum(TL_DATUM);
     tft.setTextColor(TFT_WHITE, TFT_BLACK);
@@ -4764,8 +4812,23 @@ static void drawStatusBar(bool force)
   static uint32_t checkedAt = 0;
   static int shownBars = -2, shownBattery = -2, shownSource = -2;
   const int source = statusSource.load();
+  if (force) {
+    tft.setRotation(1);
+    tft.fillRect(0, 0, 320, STATUS_BAR_H, TFT_BLACK);
+    tft.drawFastHLine(0, STATUS_BAR_H - 1, 320, 0x2104);
+  }
   if (force || source != shownSource) drawStatusSource(source);
   shownSource = source;
+#if ENABLE_MUSE_LMS
+  // Sampling and sharing can change faster than the Wi-Fi/battery poll.
+  static auto lastMic = MuseMicIcon::State::Off;
+  const auto& duplex = MuseDuplex::control;
+  const auto mic = MuseMicIcon::select(MuseHA::wakeListening(),
+      duplex.mode == MuseDuplex::Mode::Mic, duplex.streaming, duplex.frames.load(),
+      MuseHA::micSending(), usbMicInUse());
+  if (force || mic != lastMic) MuseMicIcon::draw(tft, mic, 33, 1);
+  lastMic = mic;
+#endif
   if (!force && millis() - checkedAt < 2000) return;
   checkedAt = millis();
   const int bars = wifiBars();
@@ -4773,12 +4836,6 @@ static void drawStatusBar(bool force)
   const bool usb = batteryOnUsb.load();
   const int battery = usb ? (percent >= 95 ? 101 : 100) :
                       percent <= 0 ? percent : std::min(3, (percent + 32) / 33) * 2 + (percent <= 15);
-  tft.setRotation(1);
-  if (force) {
-    tft.fillRect(0, 0, 320, STATUS_BAR_H, TFT_BLACK);
-    tft.drawFastHLine(0, STATUS_BAR_H - 1, 320, 0x2104);
-    drawStatusSource(source);
-  }
   if (force || bars != shownBars) drawWifiIcon(bars);
   if (force || battery != shownBattery) drawBatteryIcon(percent, usb);
   shownBars = bars;
@@ -5548,6 +5605,9 @@ static void settingsMenuKey(ListKey key)
 {
   settingsInputMs = millis();
   displayON();
+#if ENABLE_MUSE_LMS
+  const bool confirmWord = key==ListKey::Select && settingsMenu.editingWakeWord();
+#endif
   const SettingsResult result = settingsMenu.key(key);
   const int previousSleep = uiSettings.sleepTimer;
   uiSettings = settingsMenu.values();   // values apply while they change
@@ -5575,12 +5635,13 @@ static void settingsMenuKey(ListKey key)
       }
       if(changed && !museEqualizerSave(eq)) settingsMenu.setStatus("Save failed");
       const auto c=MuseHA::wakeConfig();
-      if(uiSettings.word!=MuseWake::keyword(c) || uiSettings.sensitivity!=MuseWake::level(c) ||
+      if(confirmWord || uiSettings.word!=MuseWake::keyword(c) || uiSettings.sensitivity!=MuseWake::level(c) ||
          uiSettings.follow!=MuseWake::follow(c)) {
         bool ok=MuseHA::saveWake(uiSettings.word,MuseWake::action(c),MuseWake::stop(c),uiSettings.sensitivity,
-                                 uiSettings.word && MuseWake::verify(c),uiSettings.follow);
+                                 uiSettings.word && MuseWake::verify(c),uiSettings.follow,
+                                 confirmWord ? MuseHA::WakeEdit::Word : MuseHA::WakeEdit::Options);
         settingsMenu.setMic(MuseHA::wakeArmed());
-        settingsMenu.setStatus(ok?"Wake mic off":"Save failed");
+        settingsMenu.setStatus(!ok?"Save failed":MuseHA::wakeArmed()?"Wake mic on":"Wake mic off");
         savingShownUntil=millis()+1800;
       }
     }
@@ -6001,7 +6062,12 @@ static bool duplexFooter(bool visible) {
   const Mode m=control.mode.load();
   const bool live=control.streaming && control.frames.load();
   const int state=static_cast<int>(m)+(live?4:0);
-  if (!state && previous) { footerDirty=true; previous=0; }
+  if (!state && previous) {
+    // Temporary banners extend two pixels above the footer.
+    tft.fillRect(0,218,320,BODY_BOTTOM-218,TFT_BLACK);
+    footerDirty=true;
+    previous=0;
+  }
   if (state && (state!=previous || millis()-lastDraw>=500)) {
     const bool menu=m==Mode::Menu;
     const uint16_t bg=m==Mode::Off ? TFT_BLACK : (live ? TFT_RED : TFT_ORANGE);
@@ -6186,6 +6252,9 @@ void loop() {
     } else startWifiCaptivePortalBackground();
   }
   serviceNetworkConsole();
+#if ENABLE_MUSE_LMS
+  networkAudioRadioLink(connected && !stopLiveRadio && !BSettings && audioModeRadioReady());
+#endif
   museSystemWebService();
   if (!captivePortalApReady && captiveRestartPending &&
       static_cast<int32_t>(millis() - captiveRestartAtMs) >= 0) esp_restart();
@@ -6762,6 +6831,9 @@ void audio_info(const char *info) {
     sscanf(info, "SampleRate=%d", &sampleRate);
     printf("==================>>>>>>>>>>%d\n", sampleRate);
   }
+#if !ENABLE_MUSE_LMS
+  // The Squeezelite player owns connection state in playRadio. Descriptive
+  // decoder events (including "Closing web stream") are not connection ACKs.
   connected = true;
   if (strstr(info, "failed") != nullptr) {
     connected = false;
@@ -6784,6 +6856,7 @@ void audio_info(const char *info) {
     }
 
   }
+#endif
 }
 
 void QRcreate(void)

@@ -65,6 +65,7 @@ class SettingsMenu {
  public:
   void open(const SettingsValues& values);
   SettingsResult key(ListKey key);
+  bool editingWakeWord() const;
   void snapshot(ListView& out) const;
   const SettingsValues& values() const { return values_; }
   void setMic(bool armed) { values_.armed=armed; serial_++; }
@@ -82,6 +83,7 @@ class SettingsMenu {
   int selected_ = 0;
   int top_ = 0;
   bool editing_ = false;
+  int originalWord_ = 0, originalFollow_ = 0;
   bool armed_ = false;        // Restart / Forget Wi-Fi pressed once
   bool about_ = false;
   int page_ = 0;              // 0: the main menu, else a submenu

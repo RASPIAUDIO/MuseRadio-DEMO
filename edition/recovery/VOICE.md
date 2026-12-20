@@ -16,7 +16,7 @@ If the start of your answer is missing, wait until the spoken question finishes 
 
 Hold the lower station knob to speak, then release it for a single reply. With a paired Assist pipeline you can read the transcript and reply while the radio plays the response audio.
 
-For follow-ups, choose **Ask Home Assistant** in **System → Hands-free voice**, enable **Continuous conversation**, save and hold **VOL** for three seconds. Wait for the red **MIC ON** banner before answering. Tap **CHECK** to cancel. A restart or a voice settings change disarms the microphone.
+For follow-ups, choose **Ask Home Assistant** in **System → Hands-free voice**, enable **Continuous conversation**, save and hold **VOL** for three seconds. Wait for the red **MIC ON** banner before answering. Tap **CHECK** to cancel. Listening stays enabled across restarts until you disable it or save voice settings over USB or Wi-Fi.
 
 ## B32
 
@@ -50,6 +50,12 @@ The bar shows elapsed time and the digits show time remaining. In these simulato
 
 ## Choose a wake word
 
+![B37 local detection and active microphone icons](../docs/guide/b37/microphone.png)
+
+Turquoise arrows mean the Muse is listening locally. A red microphone means Sendspin microphone sharing, a recent voice transmission to Assist or USB microphone capture. Playing music over USB alone does not turn it red.
+
+**From the radio**, hold **CHECK** for five seconds. Open **Voice → Wake word**, press the lower dial to edit, choose a phrase and press again to confirm. Exit with **CHECK**. Listening starts on the playback screen, including USB audio, and resumes after restart. A word saved by older firmware needs one confirmation on the radio. Changing sensitivity locally preserves your listening choice.
+
 Connect a microphone to the Muse. The radio listens locally for **one selected phrase at a time**. Try starting preset 3 first. This works without Home Assistant, a token or a voice server.
 
 | Open settings | Steps |
@@ -70,7 +76,7 @@ Connect a microphone to the Muse. The radio listens locally for **one selected p
 | **Pause or silence playback** | Stops live radio until unmuted, requests pause from LMS or a compatible Sendspin group, or mutes the Muse for other sources. |
 | **Ask Home Assistant** | After pairing, say your wake word. Wait for **MIC ON** unless [wake verification](#optional-assist-wake-verification) is ready. Ask your question and pause. Press **CHECK** to cancel. |
 
-**To stop listening**, hold VOL for 3 seconds again. Restarting or saving voice settings also disarms the microphone. To clear the selection, choose **Wake word → Off** and save. You can still hold the lower station dial to talk to Assist.
+**To stop listening**, hold VOL for 3 seconds again. This stays off after restart. To clear the selection, choose **Wake word → Off** and save. You can still hold the lower station dial to talk to Assist.
 
 Wake detection keeps ambient audio on the radio. By default, Assist receives only the request after wake-up. With optional verification ready, a local trigger also sends up to 1.5 seconds of preceding audio. USB microphone capture and Sendspin Duplex sharing have separate controls. End sharing and return to the playback screen before arming. If music masks your voice, turn it down or use the lower dial. Music and TV can trigger the optional **Stop** command. [Tests and limitations](B31.md)
 

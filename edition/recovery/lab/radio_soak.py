@@ -18,10 +18,10 @@ def sample(status, station):
     a, net = status["audio"], status["lms"]
     return dict(up=net["uptime"], rssi=net["rssi"], ram=net["ram"], psram=net["psram"],
                 ha=status["ha"]["connected"], ota=status["update"], http=status["update_http"],
-                tuned=a["source"] == "radio" and a["station"] == station,
-                rate=a["output_rate"], buffer=a["radio_buffer_bytes"],
-                missing=a["radio_missing_buffers"], short=a["short_writes"],
-                gaps=a["buffer_events"], max_interval=a["radio_max_interval_ms"])
+                source=a["source"], tuned=a["source"] == "radio" and a.get("station") == station,
+                rate=a["output_rate"], buffer=a.get("radio_buffer_bytes"),
+                missing=a.get("radio_missing_buffers"), short=a["short_writes"],
+                gaps=a["buffer_events"], max_interval=a.get("radio_max_interval_ms"))
 
 
 def issues(row, prev, elapsed):
@@ -32,9 +32,12 @@ def issues(row, prev, elapsed):
     if prev:
         if row["up"] < prev["up"] or row["up"] - prev["up"] < elapsed - 2:
             yield "uptime_discontinuity"
-        for key in ("short", "missing", "gaps"):
-            if row[key] > prev[key]:
-                yield key
+        # USB and network receivers have their own counters. Only compare
+        # two observations of the target station.
+        if row["tuned"] and prev["tuned"]:
+            for key in ("short", "missing", "gaps"):
+                if row[key] is not None and prev[key] is not None and row[key] > prev[key]:
+                    yield key
         if prev["ha"] and not row["ha"]:
             yield "ha_disconnected"
 

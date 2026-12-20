@@ -105,6 +105,7 @@ void SettingsMenu::setAboutLine(int line, const char* name, const char* value)
 
 int SettingsMenu::count() const { return kPages[page_].count; }
 int SettingsMenu::item(int index) const { return kPages[page_].items[index]; }
+bool SettingsMenu::editingWakeWord() const { return editing_ && item(selected_) == I_WORD; }
 
 void SettingsMenu::setStatus(const char* text)
 {
@@ -181,6 +182,12 @@ SettingsResult SettingsMenu::key(ListKey key)
     return SettingsResult::None;
   }
   if (editing_) {
+    if (editingWakeWord() && (key == ListKey::Back || key == ListKey::Home)) {
+      values_.word = originalWord_;
+      values_.follow = originalFollow_;
+      editing_ = false;
+      return key == ListKey::Home ? SettingsResult::Close : SettingsResult::None;
+    }
     switch (key) {
       case ListKey::Up: change(-1); return SettingsResult::None;
       case ListKey::Down: change(1); return SettingsResult::None;
@@ -221,6 +228,10 @@ SettingsResult SettingsMenu::key(ListKey key)
           return SettingsResult::None;
         }
         return it == I_RESTART ? SettingsResult::Restart : SettingsResult::ForgetWifi;
+      }
+      if (it == I_WORD) {
+        originalWord_ = values_.word;
+        originalFollow_ = values_.follow;
       }
       editing_ = true;
       return SettingsResult::None;

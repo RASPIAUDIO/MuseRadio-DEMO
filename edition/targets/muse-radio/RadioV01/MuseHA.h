@@ -3,12 +3,15 @@
 #include <cstdint>
 
 namespace MuseHA {
-// Only a physical dial can arm the local microphone.
+// Only an explicit on-device choice can persist hands-free listening.
+enum class WakeEdit { Remote, Word, Options };
 unsigned wakeConfig();
 bool wakeArmed();
 bool wakeListening();
+bool micSending();
 bool wantsSamples();
-bool saveWake(unsigned word,unsigned action,unsigned stop,unsigned level=0,unsigned verify=0,unsigned follow=0);
+bool saveWake(unsigned word,unsigned action,unsigned stop,unsigned level=0,unsigned verify=0,unsigned follow=0,
+              WakeEdit edit=WakeEdit::Remote);
 unsigned replyCount();
 unsigned followCount();
 bool verificationReady();

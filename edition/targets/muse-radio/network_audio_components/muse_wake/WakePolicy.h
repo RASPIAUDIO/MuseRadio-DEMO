@@ -12,6 +12,13 @@ constexpr unsigned stop(unsigned c) { return (c>>8)&15; }
 constexpr unsigned level(unsigned c) { return (c>>12)&15; }
 constexpr unsigned verify(unsigned c) { return (c>>16)&1; }
 constexpr bool follow(unsigned c) { return c&(1u<<17); }
+// One NVS write commits the word and the listener's choice together. Earlier
+// firmware and remote settings have no local enable bit.
+constexpr unsigned localEnable = 1u << 18;
+constexpr bool autoStart(unsigned c) { return keyword(c) && (c & localEnable); }
+constexpr unsigned setAutoStart(unsigned c, bool enable) {
+  return (c & ~localEnable) | (enable && keyword(c) ? localEnable : 0u);
+}
 constexpr bool trackPolarity(unsigned id) { return id==1 || id==3; }
 // Five consecutive 30 ms inference steps. Stop is a local action only.
 // Nabu uses a conservative threshold above the ESPHome Radio preset (217).

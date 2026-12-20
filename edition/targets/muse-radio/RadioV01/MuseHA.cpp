@@ -33,6 +33,7 @@ enum class Stage { Idle, Starting, Sending, Thinking, Speaking, Drain, Holding, 
 std::atomic<Stage> phase{Stage::Idle};
 std::atomic<bool> configured{false}, online{false}, subscribed{false}, abortRun{false};
 std::atomic<uint32_t> pressedAt{0};
+std::atomic<uint32_t> lastMicTx{0};
 std::atomic<unsigned> presses{0};
 std::atomic<uint32_t> lastMusic{0};
 std::mutex audioLock, uiLock;
@@ -86,6 +87,15 @@ void disarm() {
   armed=false; wakeMask(0); eventWake=0;
   if (automatic) abortRun=true;
 }
+void hit(unsigned stamp,unsigned event);
+bool writeWake(unsigned value) { // audioLock serializes local, remote and VOL edits
+  Preferences store;
+  return store.begin(ns,false) && store.putUInt("wake",value)==sizeof(value);
+}
+void armLocal() {
+  lastTurn=millis()-2000;
+  armed=true;
+}
 
 char message[256]{};
 uint32_t shownAt=0,showTime=5500;
@@ -133,20 +143,28 @@ bool capturing() { return (phase==Stage::Holding || phase==Stage::AutoCapture ||
 unsigned wakeConfig() { return prefsWake; }
 bool wakeArmed() { return armed; }
 bool wakeListening() { return sampling; }
+bool micSending() {
+  // Keep short Assist sends visible across a display refresh.
+  const uint32_t sent = lastMicTx.load();
+  return sent && uint32_t(millis() - sent) < 450;
+}
 bool wantsSamples() { return capturing() || sampling; }
-bool saveWake(unsigned w,unsigned a,unsigned s,unsigned l,unsigned v,unsigned follow) {
+bool saveWake(unsigned w,unsigned a,unsigned s,unsigned l,unsigned v,unsigned follow,WakeEdit edit) {
   if (!MuseWake::valid(w,a,s,l,v) || follow>1 || (follow && (!w || a))) return false;
-  const unsigned value=MuseWake::pack(w,a,s,l,v)|(follow<<17);
-  Preferences store;
-  if (!store.begin(ns,false) || store.putUInt("wake",value)!=sizeof(uint32_t)) return false;
   std::lock_guard<std::mutex> guard(audioLock);
+  const bool enable=w && (edit==WakeEdit::Word ||
+      (edit==WakeEdit::Options && armed && w==MuseWake::keyword(prefsWake)));
+  const unsigned value=MuseWake::setAutoStart(MuseWake::pack(w,a,s,l,v)|(follow<<17),enable);
+  if (enable && !MuseWake::start(hit)) return false;
+  if (!writeWake(value)) return false;
   disarm();
   if (willing(prefsWake)!=willing(value) ||
       (willing(value) && MuseWake::keyword(value)!=MuseWake::keyword(prefsWake))) {
     negotiated=false; refresh=online.load();
   }
   prefsWake=value;
-  show("Wake mic OFF");
+  if (enable) armLocal();
+  else if (edit==WakeEdit::Remote) show("Wake mic OFF",1500);
   return true;
 }
 namespace {
@@ -199,12 +217,21 @@ void hit(unsigned stamp,unsigned event) {
 }
 void toggleWake() {
   std::lock_guard<std::mutex> guard(audioLock);
-  if (armed) { disarm(); show("Wake mic OFF"); return; }
+  if (armed) {
+    disarm();
+    const unsigned value=MuseWake::setAutoStart(prefsWake,false);
+    if (!writeWake(value)) { show("Mic off until reboot"); return; }
+    prefsWake=value;
+    show("Wake mic OFF",1500);
+    return;
+  }
   if (!MuseWake::keyword(prefsWake) || !screenOk || active() || MuseDuplex::control.mode!=MuseDuplex::Mode::Off) return;
   if (!MuseWake::start(hit)) { show("Low memory   MIC OFF"); return; }
-  lastTurn=millis()-2000;
-  armed=true;
-  show("Local wake mic ON");
+  const unsigned value=MuseWake::setAutoStart(prefsWake,true);
+  if (!writeWake(value)) { show("Save failed   MIC OFF"); return; }
+  prefsWake=value;
+  armLocal();
+  show("Local wake mic ON",1500);
 }
 unsigned serviceWake(bool visible,bool audible) {
   screenOk=visible;
@@ -267,11 +294,8 @@ bool banner(char* line,size_t size,bool& listening,TimerGauge& gauge) {
   unsigned elapsed=millis()-shownAt;
   listening=capturing();
   if (!message[0] || (!active() && elapsed>=showTime)) {
-    if (timers.draw(millis(),line,size,armed,gauge)) return true;
-    if (!armed) return false;
-    const char* words[]={"Off","Okay Nabu","Hey Mycroft","Hey Jarvis"};
-    snprintf(line,size,"Wake %s   VOL 3s off",sampling?words[MuseWake::keyword(prefsWake)]:"paused");
-    return true;
+    // The status bar shows microphone activity. Keep preset names visible.
+    return timers.draw(millis(),line,size,false,gauge);
   }
   if (timerFinished) gauge={TimerGauge::Finished,1000};
   const size_t n=strlen(message);
@@ -847,6 +871,7 @@ bool timerEvent(Fields f) {
         if (abortRun) break;
         p.bytes(1,block,n*sizeof(*block));
         if (!link.send(106,p)) return false;
+        lastMicTx=millis();
       }
     } else if (state==Stage::Drain) {
       bool empty;
@@ -947,7 +972,14 @@ void begin() {
   uint8_t key[32]{};
   Preferences prefs;
   unsigned v=prefs.begin(ns,true)?prefs.getUInt("wake",defaults):defaults;
-  if (MuseWake::valid(MuseWake::keyword(v),MuseWake::action(v),MuseWake::stop(v),MuseWake::level(v),MuseWake::verify(v))) prefsWake=v;
+  if (MuseWake::valid(MuseWake::keyword(v),MuseWake::action(v),MuseWake::stop(v),MuseWake::level(v),MuseWake::verify(v))) {
+    std::lock_guard<std::mutex> guard(audioLock);
+    prefsWake=v;
+    if (MuseWake::autoStart(v) && !armed) {
+      if (MuseWake::start(hit)) armLocal();
+      else show("Low memory   MIC OFF");
+    }
+  }
   configured=loadKey(key);
   memset(key,0,sizeof(key));
   if (!configured || running) return;

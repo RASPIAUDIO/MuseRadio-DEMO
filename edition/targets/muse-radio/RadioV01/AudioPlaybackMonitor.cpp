@@ -74,6 +74,15 @@ void museAudioWriteObserved(uint8_t source, const char* codec, uint32_t inputRat
   portEXIT_CRITICAL(&monitorMux);
 }
 
+#if ENABLE_MUSE_LMS
+uint32_t museRadioLastWriteMs() {
+  portENTER_CRITICAL(&monitorMux);
+  const auto stamp = sources[static_cast<size_t>(AudioMode::Radio)].lastPcmAt;
+  portEXIT_CRITICAL(&monitorMux);
+  return stamp;
+}
+#endif
+
 AudioPlaybackSnapshot audioPlaybackSnapshot(AudioMode mode, uint32_t now) {
   const size_t index = static_cast<size_t>(mode);
   if (index >= SOURCE_COUNT) return {};

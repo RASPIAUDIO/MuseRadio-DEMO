@@ -38,6 +38,7 @@ void networkAudioCancelPlayback(AudioMode source);
 void networkAudioDiagnostics(AudioMode source, NetworkAudioDiagnostics& diagnostics);
 NetworkAudioProgress networkAudioSendspinProgress();
 #if ENABLE_MUSE_LMS
+void networkAudioRadioLink(bool active);
 NetworkAudioProgress networkAudioAirProgress();
 bool networkAudioLmsLive();
 uint32_t networkAudioLmsDurationMs();   // length of the LMS track, 0 if unknown

@@ -10,6 +10,7 @@ uint32_t museRadioGaps();
 uint32_t museRadioMissedBuffers();
 uint32_t museRadioFillBytes();
 uint32_t museRadioLongestIntervalMs();
+uint32_t museRadioLastWriteMs();
 #endif
 
 struct AudioPlaybackSnapshot {

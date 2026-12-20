@@ -1,8 +1,8 @@
 # Vibe-code your Muse Radio
 
-From `edition/`, use `python firmware.py menu` to iterate on the menu at desktop speed. For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For the local B35 build use [the B35 integration notes](edition/recovery/B35.md). Build with `python recovery/prepare.py F:/mb35 35` from edition. Hold CHECK for five seconds for Settings.
+From `edition/`, use `python firmware.py menu` to iterate on the menu at desktop speed. For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For B37 see [the release notes](edition/recovery/B37.md). Build with `python recovery/prepare.py F:/mb37 37` from edition. Hold CHECK for five seconds for Settings.
 
-**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Radio Squeezelite Edition · B35
+**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Radio Squeezelite Edition · B37
 
 [Copy the prompt](#give-this-to-your-agent) · [Hardware](#hardware-map) · [Audio codec](#es8388-field-guide) · [USB commands](#talk-to-the-radio) · [Build](#build-the-right-firmware) · [Fast tests](#test-in-seconds) · [Emulation](#run-the-firmware-without-a-radio) · [Installation](#put-it-on-a-radio)
 

@@ -20,6 +20,7 @@ uint32_t usbAudioBufferedMs();
 uint32_t usbAudioUnderruns();
 #if ENABLE_MUSE_LMS
 uint32_t usbMicSignalBlocks();
+bool usbMicInUse();
 #endif
 bool usbAudioBufferHealthy();
 const char* usbAudioDeviceName();

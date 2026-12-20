@@ -10,10 +10,10 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Radio Squeezelite Edition or open its USB settings"></a>
   <br>
-  <strong>B36 USB 2</strong> · <a href="#install-b36">Installation</a> · <a href="edition/recovery/B36.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
+  <strong>B37</strong> · <a href="#install-b37">Installation</a> · <a href="edition/recovery/B37.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
 </p>
 
-*The two playback screens above are emulator captures with fictional stations and artwork. The controls and setup instructions below cover B36 USB 2 on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
+*The two playback screens above are emulator captures with fictional stations and artwork. The controls and setup instructions below cover B37 on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
 
 ## Start here
 
@@ -25,7 +25,7 @@
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b36) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b37) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
@@ -33,7 +33,9 @@
 | Add voice or automation | [Local wake word](#local-wake-word) · [Home Assistant pairing](#connect-home-assistant) · [Voice commands](#talk-to-assist) · [Button automations](#home-assistant-shortcuts) · [Share an input](#sendspin-duplex) |
 | Maintain or modify the radio | [USB and Wi-Fi settings](#which-interface-should-i-open) · [Updates](#updates-and-recovery) · [Troubleshooting](#troubleshooting) · [Build and simulator](#build-and-project-history) |
 
-> **Already running B36?** The revised USB package is labeled **B36 USB 2** in the installer. Both builds report B36 on the radio. The revision frees internal memory during update checks. In a one-hour test, FIP stopped playing even though the radio remained reachable. Switching to another station and back restored playback. [Test results and limits](edition/recovery/B36.md#verification-and-known-issues)
+**New in B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
+
+> **Upgrading from B34, B35 or B36?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. If you saved a wake word on an older release, confirm it once on the radio to enable it.
 
 ## What you can play
 
@@ -73,11 +75,13 @@ With Squeezelite enabled, the Muse looks for LMS over Wi-Fi in the background. Y
 <a id="install-b33"></a>
 <a id="install-b35"></a>
 
-## Install B36
+<a id="install-b36"></a>
+
+## Install B37
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **Radio Squeezelite Edition · B36 USB 2**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **Radio Squeezelite Edition · B37**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Radio Squeezelite Edition** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
@@ -159,7 +163,7 @@ Hold **CHECK** for five seconds. Turn the lower dial to move and press it to sel
 | **Sources** | Start-up source (Radio, USB audio, Squeezelite or the last used). Optional return to radio from silent standby when LMS, AirPlay, Spotify or Sendspin stops, or when the USB cable is pulled. Enable Source fade for softer transitions. |
 | **Sleep timer** | Mute and turn the screen off after 15 to 90 minutes |
 | **Audio** | Diagnostics, equalizer, loudness and ten band gains |
-| **Voice** | Wake word, sensitivity and conversation. Changing a voice setting disarms local wake detection. Hold VOL for three seconds on the playback screen to arm it again. |
+| **Voice** | Confirm a wake word to enable local detection. Choose Off to disable it. The Muse remembers both choices. You can also adjust sensitivity and conversation here. |
 | **System** | Check for updates, restart, forget Wi-Fi. Press twice to confirm. |
 | **About** | Firmware, IP address, Wi-Fi, battery, memory, CPU frequency, uptime and LMS server |
 | **Alarm clock** | Schedule a station or chime, choose the volume and set fade-in and snooze |
@@ -339,12 +343,18 @@ On **Recovery B with B26 or later installed**, hold **OK** for about two seconds
 
 ## Local wake word
 
+![Playback icons for local wake detection and active microphone use](edition/docs/guide/b37/microphone.png)
+
+**On the radio**, hold **CHECK** for five seconds, open **Voice → Wake word**, press the lower dial to edit, turn it and press it to confirm. Tap **CHECK** to return to playback. Detection starts automatically and survives a restart. Confirming the same word works too, including a word saved with older firmware. Choose **Off** to forget the word. Holding **VOL** for three seconds toggles listening without changing the word and saves that choice.
+
+The microphone with two turquoise arrows indicates local detection. A red microphone indicates Sendspin microphone sharing, a recent audio transmission to Assist or a USB host using the microphone. USB speaker playback alone does not require the red microphone. A remote voice settings save over Wi-Fi or USB always requires a new local confirmation.
+
 **Try a voice shortcut without a home server.** Connect a compatible microphone to the Muse. The radio runs microWakeWord locally with one selected phrase at a time.
 
 1. Open **System → Services → Hands-free voice** over USB or Wi-Fi. Select **Okay Nabu**, **Hey Mycroft** or **Hey Jarvis**.
 2. Choose **When heard → Play preset 3**. Leave **Say “Stop”** off for this first test. Click **Save voice settings**.
 3. Return to the playback screen. Hold the upper **VOL** dial for **three seconds** and release. Look for **Local wake mic ON**. Say the selected phrase to start the station.
-4. Hold **VOL** for three seconds again to disarm. Rebooting or saving voice settings also disarms listening. To clear the selection, choose **Wake word → Off** and save.
+4. Hold **VOL** for three seconds again to disarm. To clear the selection, choose **Wake word → Off** and save.
 
 | Voice setting | How to use it |
 | --- | --- |
@@ -446,9 +456,9 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**B36 USB 2 is a USB release.** There is no OTA prompt for this package. The installer writes the player and its matching Recovery. Leave **Erase all** off to preserve compatible settings. [Install B36](#install-b36)
+**B37 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-37). On an older layout, [install B37 over USB](#install-b37). Leave **Erase all** off to preserve compatible settings.
 
-**Future signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
+**Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
 1. When a newer version is offered, hold the lower dial for **1.5 seconds** and release to review it.
 2. Within **12 seconds**, tap the lower dial to approve or press **VOL** to postpone. With the original remote, hold **OK** to review, then tap **OK** to approve or **Back** to postpone.
@@ -465,7 +475,7 @@ Use the [Recovery instructions](edition/recovery/OTA.md#failure-paths) if an ins
 | System will not save a display change | Exit Settings on the Muse first. The on-device menu locks those settings while open. |
 | The screen says **Waiting for USB audio** | Select the Muse as the computer output and play sound, or press a preset to return to a station. |
 | **Waiting for LMS** | Standalone listening remains available. Check the server address and network, or disable Squeezelite if you do not use LMS. |
-| FIP is silent while the web page still responds | Check volume and mute. Choose another working station, then return to FIP. Reselecting FIP alone did not recover our test unit. [B36 USB 2 test record](edition/recovery/B36.md#verification-and-known-issues) |
+| FIP is silent while the web page still responds | Check volume and mute. B37 retries a stalled station automatically. If it stays silent, try another station to check the connection. [How stream recovery works](edition/recovery/B37.md#internet-radio) |
 | The cover is missing | Check whether the sender supplies artwork. For a radio station the logo or track cover can change independently of the title. USB provides no cover. |
 | A voice command does nothing | Leave the Share menu, confirm the microphone is connected and look for **Local wake mic ON**. For Assist, check the encrypted connection and pipeline. Try push-to-talk. |
 | The alarm says **Waiting for network time** | Connect to Wi-Fi after power-up, check the time zone, then verify the clock and alarm schedule. |
@@ -514,16 +524,17 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/mb36 36
+python recovery/prepare.py F:/mb37 37
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [USB 2 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-36-usb2) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B37 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-37) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B37 · Wake words during USB playback, microphone indicators and stream recovery](edition/recovery/B37.md)
 - [B36 · Wi-Fi entry, favorites, alarm clock, meters, station search and USB 2](edition/recovery/B36.md)
 - [B35 · Local menus and display](edition/recovery/B35.md)
 - [B34 · Short and quiet voice replies](edition/recovery/B34.md)
