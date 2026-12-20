@@ -49,6 +49,7 @@
 #include "PlaybackDisplay.h"
 #include "SettingsMenu.h"
 #include "MuseAlarm.h"
+#include "MuseWifiView.h"
 #include "MuseTransition.h"
 #include "UiTheme.h"
 #if ENABLE_MUSE_NETWORK_AUDIO
@@ -1531,33 +1532,6 @@ void headerL(const char *string1, const char *string2, uint16_t color)
 ////////////////////////////////////////////////////////////////////////
 // Draw the WiFi password and wrap it on two lines if needed
 ////////////////////////////////////////////////////////////////////////
-static void drawPassword(const char *password)
-{
-  constexpr int MAX_PER_LINE = 16;
-  int rectHeight = 30;
-  if (strlen(password) > MAX_PER_LINE) rectHeight = 50;
-
-  tft.fillRect(20, 120, 300, rectHeight, TFT_NAVY);
-  tft.setTextColor(TFT_YELLOW);
-  tft.setTextDatum(TL_DATUM);
-  tft.setFreeFont(FSB12);
-  tft.drawString("pwd:", 20, 120, GFXFF);
-
-  tft.setTextColor(TFT_GREEN);
-  if (strlen(password) <= MAX_PER_LINE)
-  {
-    tft.drawString(password, 80, 120, GFXFF);
-  }
-  else
-  {
-    char line1[MAX_PER_LINE + 1];
-    strncpy(line1, password, MAX_PER_LINE);
-    line1[MAX_PER_LINE] = '\0';
-    tft.drawString(line1, 80, 120, GFXFF);
-    tft.drawString(password + MAX_PER_LINE, 80, 140, GFXFF);
-  }
-}
-
 static const byte CAPTIVE_DNS_PORT = 53;
 static const char *CAPTIVE_PORTAL_URL = "http://192.168.4.1";
 static const char *CAPTIVE_AP_PASSWORD = "museradio";
@@ -1601,7 +1575,7 @@ static std::atomic<bool> portalJoined{false};
 static bool captiveRestartPending = false;
 static uint32_t captiveRestartAtMs = 0;
 static bool captiveReturnToRadioEnabled = false;
-static bool captiveManualFallbackRequested = false;
+static MuseWifi::Setup wifiSetup;
 
 static String htmlEscape(const String &value)
 {
@@ -2403,56 +2377,45 @@ static void drawCaptivePortalScreen()
 {
   wakeTftBacklight();
   tft.setRotation(1);
-  tft.fillScreen(TFT_WHITE);
   tft.setTextSize(1);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(TFT_BLACK, TFT_WHITE);
-  tft.drawString("Settings portal", 160, 6, 4);
-  tft.drawString(("AP: " + captiveApName).c_str(), 160, 34, 2);
-  tft.drawString("PWD: museradio", 160, 52, 2);
-  tft.drawString("Scan QR: connect WiFi", 160, 70, 2);
-  tft.drawString("Portal: 192.168.4.1", 160, 86, 2);
+  tft.setTextPadding(0);
+  MuseWifi::View<TFT_eSPI> view{tft};
+  view.start(captiveApName.c_str(),CAPTIVE_AP_PASSWORD,wifiFailText,captiveReturnToRadioEnabled);
   drawPortalBattery();
+  QRCode code;
+  const String payload=captiveWifiQrPayload();
+  uint8_t bits[qrcode_getBufferSize(4)];
+  qrcode_initText(&code,bits,4,0,payload.c_str());
+  for (int y=0;y<code.size;y++)
+    for(int x=0;x<code.size;x++)
+      if(qrcode_getModule(&code,x,y)) tft.fillRect(21+3*x,45+3*y,3,3,TFT_BLACK);
+}
 
-  QRCode qrcode;
-  String portalQr = captiveWifiQrPayload();
-  uint8_t qrcodeData[qrcode_getBufferSize(4)];
-  qrcode_initText(&qrcode, qrcodeData, 4, 0, portalQr.c_str());
-
-  uint16_t scale = 3;
-  uint16_t offsetX = (tft.width() - qrcode.size * scale) / 2;
-  uint16_t offsetY = 104;
-
-  for (uint8_t y = 0; y < qrcode.size; y++) {
-    for (uint8_t x = 0; x < qrcode.size; x++) {
-      uint16_t color = qrcode_getModule(&qrcode, x, y) ? TFT_BLACK : TFT_WHITE;
-      tft.fillRect(offsetX + x * scale, offsetY + y * scale, scale, scale, color);
-    }
-  }
-
-  tft.setTextColor(TFT_GREY, TFT_WHITE);
-  if (captiveReturnToRadioEnabled) {
-    tft.drawString("CHECK: back to radio", 160, 207, 2);
-    tft.drawString("Knob: manual | Auto after 60s idle", 160, 226, 1);
-  } else if (wifiFailText[0]) {
-    // Why the saved network failed, above the knob hint.
-    tft.setTextColor(TFT_RED, TFT_WHITE);
-    tft.drawString(wifiFailText, 160, 205, 2);
-    tft.setTextColor(TFT_GREY, TFT_WHITE);
-    tft.drawString("Press knob: manual setup", 160, 226, 1);
+static void drawWifiPage(bool reveal) {
+  if (!wifiSetup.active()) { drawCaptivePortalScreen(); return; }
+  // Release the full-screen buffer before station playback starts.
+  TFT_eSprite frame(&tft);
+  if (psramFound() && frame.createSprite(320,240)) {
+    MuseWifi::View<TFT_eSprite> view{frame};
+    view.manual(wifiSetup,reveal);
+    frame.pushSprite(0,0);
+    frame.fillSprite(0); // discard transient password pixels before freeing
+    frame.deleteSprite();
   } else {
-    tft.drawString("Press knob: manual setup", 160, 222, 2);
+    MuseWifi::View<TFT_eSPI> view{tft};
+    view.manual(wifiSetup,reveal);
   }
 }
 
-static bool captiveManualButtonPressed()
-{
-  return gpio_get_level(CLICK2) == 0;
-}
-
-static void waitCaptiveManualButtonReleased()
-{
-  while (gpio_get_level(CLICK2) == 0) delay(10);
+static void drawWifiHint(unsigned frame) {
+  const bool welcome=!wifiSetup.active();
+  if (!welcome && wifiSetup.page!=MuseWifi::Page::List) return;
+  TFT_eSprite hint(&tft);
+  if (!hint.createSprite(48,54)) return; // the words remain even without animation
+  MuseWifi::View<TFT_eSprite> view{hint};
+  view.motion(welcome,frame);
+  hint.pushSprite(welcome?257:253,welcome?63:32);
+  hint.deleteSprite();
 }
 
 static void startWifiCaptivePortal()
@@ -2481,7 +2444,7 @@ static void startWifiCaptivePortal()
   captiveApName = "MuseRadio-" + mac.substring(mac.length() - 4);
   captiveRestartPending = false;
   captiveRestartAtMs = 0;
-  captiveManualFallbackRequested = false;
+  wifiSetup.welcome();
 
   WiFi.softAPdisconnect(true);
   delay(100);
@@ -2508,28 +2471,23 @@ static void startWifiCaptivePortal()
       delay(200);
     }
   }
-  if (!apStarted) {
-    captivePortalApFailed = true;
-    tft.fillScreen(TFT_BLACK);
-    tft.setTextDatum(TC_DATUM);
-    tft.setTextColor(TFT_RED);
-    tft.drawString("WiFi setup AP failed", 160, 105, 4);
-    delay(2000);
-    captiveManualFallbackRequested = true;
-    setLocalUiDisplayOverride(LOCAL_UI_CAPTIVE_PORTAL, false);
-    return;
+  if (apStarted) {
+    drawCaptivePortalScreen();
+    captiveDns.start(CAPTIVE_DNS_PORT, "*", captivePortalIP);
+    registerSetupRoutes();
+    captiveServer.begin();
+    debugPrintf("Captive portal started: %s\n", CAPTIVE_PORTAL_URL);
+  } else {
+    // The local path still works if no software access point can be created.
+    WiFi.mode(WIFI_STA);
+    wifiSetup.page=MuseWifi::Page::Scanning;
+    wifiSetup.lastInput=millis();
+    drawWifiPage(false);
   }
-
-  drawCaptivePortalScreen();
-  captivePortalApReady = true;
-  captiveScanCount = WiFi.scanNetworks(false, true);
-
-  captiveDns.start(CAPTIVE_DNS_PORT, "*", captivePortalIP);
-  registerSetupRoutes();
-  captiveServer.begin();
-
-  debugPrintf("Captive portal started: %s\n", CAPTIVE_PORTAL_URL);
-
+  captivePortalApReady=true;
+  captiveScanCount=0;
+  WiFi.scanNetworks(true,true);
+  bool scanning=true;
   uint32_t lastPortalClientMs = millis();
   // Retry saved networks asynchronously when the startup portal is idle.
   // Only in the portal that opened because the boot join failed; not in the
@@ -2539,47 +2497,113 @@ static void startWifiCaptivePortal()
   unsigned nextSaved=0;
   bool joining=false;
   uint32_t lastSavedScanMs = millis();
-  bool savedScanRunning = false;
-  uint32_t checkReleasedAtMs = 0;
-  uint32_t checkPressedAtMs = 0;
-  bool checkButtonArmed = false;
+  MuseWifi::Edge buttons;
+  int64_t dial=staEncoder.getCount();
+  uint32_t joinAt=0, hintStarted=millis(), hintAt=0;
+  unsigned phase=0;
+  bool revealed=false;
+  bool starting=false;
   while (true) {
-    captiveDns.processNextRequest();
-    captiveServer.handleClient();
+    if (apStarted) {
+      captiveDns.processNextRequest();
+      captiveServer.handleClient();
+    }
     debugAdcButtonsTick();
     debugLogService();
-    if (captiveReturnToRadioEnabled && !captiveRestartPending) {
-      const uint32_t nowMs = millis();
-      if (WiFi.softAPgetStationNum() > 0) lastPortalClientMs = nowMs;
-
-      const int portalButton = readAdcButtonIndex(nullptr, nullptr);
-      if (!checkButtonArmed) {
-        if (portalButton != sw3) {
-          if (checkReleasedAtMs == 0) checkReleasedAtMs = nowMs;
-          if ((nowMs - checkReleasedAtMs) >= 250) checkButtonArmed = true;
-        } else {
-          checkReleasedAtMs = 0;
-        }
-      } else if (portalButton == sw3) {
-        if (checkPressedAtMs == 0) checkPressedAtMs = nowMs;
-        if ((nowMs - checkPressedAtMs) >= 50) {
-          debugPrintf("Captive portal: CHECK pressed, returning to radio\n");
-          captiveRestartPending = true;
-          captiveRestartAtMs = nowMs + 250;
-        }
+    bool usbJoining=false;
+#if ENABLE_MUSE_NETWORK_AUDIO && ENABLE_USB_DEBUG_CDC
+    // Settings runs on loop() itself. The startup portal has its own task.
+    if (captiveReturnToRadioEnabled) museImprovService();
+    usbJoining=museImprovJoining();
+#endif
+    const auto now=millis();
+    if (scanning && WiFi.scanComplete()!=WIFI_SCAN_RUNNING) {
+      captiveScanCount=WiFi.scanComplete();
+      scanning=false;
+    }
+    if (!captiveRestartPending) {
+      using namespace MuseWifi;
+      const auto previous=wifiSetup.page;
+      const auto current=staEncoder.getCount();
+      const int movement=int((current-dial)/2);
+      dial+=2*movement;
+      const int key=buttons.poll(!gpio_get_level(CLICK2)?int(Dial):readAdcButtonIndex(nullptr,nullptr),now);
+      bool dirty=false;
+      if (usbJoining || wifiSetup.expired(now)) {
+        if (!usbJoining && previous==Page::Joining) WiFi.disconnect(false,false);
+        wifiSetup.welcome();
+        starting=false;
       } else {
-        checkPressedAtMs = 0;
+        const auto action=wifiSetup.input(key,movement,now);
+        dirty=wifiSetup.active() && (key!=Released || movement);
+        if (action==Action::Exit && captiveReturnToRadioEnabled) {
+          captiveRestartPending=true;
+          captiveRestartAtMs=now+250;
+        } else if (action==Action::Scan) {
+          if (joining) { WiFi.disconnect(false,false); joining=false; }
+          if (!scanning && (previous==Page::List || WiFi.scanComplete()<0)) {
+            captiveScanCount=0;
+            WiFi.scanNetworks(true,true);
+            scanning=true;
+          }
+        } else if (action==Action::Connect) {
+          // Forget no credentials. Wait for the previous association to clear.
+          WiFi.disconnect(false,false);
+          starting=true;
+          joinAt=now;
+        } else if (action==Action::Cancel) {
+          starting=false;
+          WiFi.disconnect(false,false);
+        }
+        if (wifiSetup.page==Page::Scanning && !scanning) {
+          for (int j=0;j<captiveScanCount && wifiSetup.count<Setup::maxNetworks;j++)
+            wifiSetup.add(WiFi.SSID(j).c_str(),WiFi.encryptionType(j)==WIFI_AUTH_OPEN);
+          wifiSetup.scanned();
+        }
+        if (wifiSetup.page==Page::Joining) {
+          if (starting && now-joinAt>=200 && WiFi.status()!=WL_CONNECTED) {
+            WiFi.begin(wifiSetup.ssid,wifiSetup.password);
+            starting=false;
+          } else if (!starting && WiFi.status()==WL_CONNECTED &&
+                     WiFi.localIP()!=IPAddress() && WiFi.SSID()==wifiSetup.ssid) {
+            if (saveWifiCredential(wifiSetup.ssid,wifiSetup.password)) {
+              wifiSetup.saved();
+              captiveRestartPending=true;
+              captiveRestartAtMs=now+1800;
+            } else {
+              WiFi.disconnect(false,false);
+              wifiSetup.failed("Not saved. Check network limit.");
+            }
+          } else if (now-joinAt>=18000) {
+            WiFi.disconnect(false,false);
+            starting=false;
+            wifiSetup.failed("Could not join. Check Wi-Fi and key.");
+          }
+        }
       }
-
-      if (!captiveRestartPending &&
-          (nowMs - lastPortalClientMs) >= CAPTIVE_IDLE_RETURN_MS) {
-        debugPrintf("Captive portal: no AP client for %u ms, returning to radio\n",
-                    (unsigned)CAPTIVE_IDLE_RETURN_MS);
-        captiveRestartPending = true;
-        captiveRestartAtMs = nowMs + 250;
+      if (!apStarted && !wifiSetup.active() && !usbJoining) {
+        wifiSetup.page=Page::List;
+        wifiSetup.lastInput=now;
+      }
+      const bool reveal=wifiSetup.page==Page::Password && !gpio_get_level(CLICK1);
+      if (dirty || previous!=wifiSetup.page || reveal!=revealed) {
+        revealed=reveal;
+        drawWifiPage(reveal);
+        if (previous!=wifiSetup.page) { hintStarted=now;phase=0; }
+        hintAt=now;
+      }
+      if ((!wifiSetup.active() || wifiSetup.page==Page::List) &&
+          (dirty || previous!=wifiSetup.page || (now-hintStarted<12000 && now-hintAt>=230))) {
+        drawWifiHint(phase++);
+        hintAt=now;
+      }
+      if (wifiSetup.active() || usbJoining || WiFi.softAPgetStationNum()>0) lastPortalClientMs=now;
+      if (captiveReturnToRadioEnabled && now-lastPortalClientMs>=CAPTIVE_IDLE_RETURN_MS) {
+        captiveRestartPending=true;
+        captiveRestartAtMs=now+250;
       }
     }
-    if (savedWifiCount > 0 && !captiveRestartPending) {
+    if (savedWifiCount > 0 && !captiveRestartPending && !wifiSetup.active() && !usbJoining && !scanning) {
       const auto now=millis();
       if (WiFi.softAPgetStationNum()) {
         lastSavedScanMs=now; // never interrupt an active setup
@@ -2602,16 +2626,8 @@ static void startWifiCaptivePortal()
         joining=false;
       }
     }
-    if (captiveManualButtonPressed()) {
-      waitCaptiveManualButtonReleased();
-      captiveServer.stop();
-      captiveDns.stop();
-      WiFi.softAPdisconnect(true);
-      captiveManualFallbackRequested = true;
-      setLocalUiDisplayOverride(LOCAL_UI_CAPTIVE_PORTAL, false);
-      return;
-    }
     if (captiveRestartPending && (int32_t)(millis() - captiveRestartAtMs) >= 0) {
+      wifiSetup.wipe();
       drawRestartingScreen();
       delay(1000);
       esp_restart();
@@ -4171,6 +4187,14 @@ static void keyb(void* pdata)
 
   while (1)
   {
+    if (captivePortalApReady) {
+      // The portal owns the physical controls. Do not also trigger PTT,
+      // preset, mute or USB display actions while entering a password.
+      adcHeldButton=candidate=-1;
+      CLICK2E=CLICK2B=CLICK1E=CLICK1B=false;
+      delay(30);
+      continue;
+    }
     int adcRaw = 0;
     int adcDiff = 0;
     int adcButton = readAdcButtonIndex(&adcRaw, &adcDiff);
@@ -4722,7 +4746,7 @@ static void drawBatteryIcon(int percent, bool usb, bool light = false)
 
 static void drawPortalBattery()
 {
-  drawBatteryIcon(batteryPercent.load(), batteryOnUsb.load(), true);
+  drawBatteryIcon(batteryPercent.load(), batteryOnUsb.load(), false);
 }
 
 // The current source, centred in the status bar.
@@ -4852,7 +4876,7 @@ static void displayONOFF(void* data)
     const int seconds = screenTimeoutSeconds(batteryOnUsb.load() ? uiSettings.screenOffUsb
                                                                   : uiSettings.screenOffBattery);
     // Menus close themselves after 30 s; keep them lit until then.
-    bool menu = settingsMenuOpen.load();
+    bool menu = settingsMenuOpen.load() || captivePortalApReady;
 #if ENABLE_MUSE_LMS
     menu = menu || lmsBrowserIsOpen() || MuseHA::active() || MuseDuplex::control.mode!=MuseDuplex::Mode::Off;
 #ifdef MUSE_RECOVERY_B
@@ -4901,305 +4925,9 @@ void retrieveDisplay(void)
 
 
 
-void settingsDisplay(int pos)
-{
-  tft.setTextDatum(TL_DATUM);
-  /*
-    if(pos == 0)tft.setTextColor(TFT_GREEN); else tft.setTextColor(TFT_WHITE);
-    tft.drawString("- 4G", 110, 90, 4);
-    if(pos > 1) tft.setTextColor(TFT_GREEN);else tft.setTextColor(TFT_WHITE);
-    tft.drawString("- WiFi :", 110, 140, 4);
-  */
-  if (pos == 0)tft.setTextColor(TFT_GREEN); else tft.setTextColor(TFT_WHITE);
-  tft.drawString("- New connection", 10, 90, 4);
-  if (pos == 1)tft.setTextColor(TFT_GREEN); else tft.setTextColor(TFT_WHITE);
-  tft.drawString("- Dismiss", 10, 140, 4);
-}
+// Both the first boot and the Settings entry use one nonblocking editor.
+void settings(void) { startWifiCaptivePortal(); }
 
-static bool editWifiSsidOnDevice(char* out, size_t outSize)
-{
-  if (!out || outSize == 0) return false;
-  out[0] = 0;
-
-  const char charSet[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+=%*&-_(){}[]@,;:?./X";
-  const int charSetLength = strlen(charSet);
-  const int okIndex = charSetLength - 1;
-  char selectedChar[2] = {0};
-  int pl = 0;
-  int previousPl = -1;
-
-  headerL("SETTINGS", "Manual WiFi SSID", TFT_NAVY);
-  tft.setTextColor(TFT_RED);
-  tft.setTextDatum(TC_DATUM);
-  tft.setFreeFont(FSB9);
-  tft.drawString("Click=add  2=delete  3=done", 160, 60, GFXFF);
-  staEncoder.setCount(0);
-
-  while (true)
-  {
-    tft.fillRect(0, 80, 320, 82, TFT_NAVY);
-    tft.setTextDatum(TL_DATUM);
-    tft.setFreeFont(FSB12);
-    tft.setTextColor(TFT_YELLOW);
-    tft.drawString("ssid:", 20, 86, GFXFF);
-    tft.setTextColor(TFT_GREEN);
-    tft.drawString(out, 82, 86, GFXFF);
-    tft.setTextDatum(TC_DATUM);
-    tft.setTextColor(TFT_GREY);
-    tft.drawString("Use exact case for hidden networks", 160, 136, 2);
-
-    while ((gpio_get_level(CLICK2) == 1) && (button_get_level(sw1) == 1) && (button_get_level(sw3) == 1))
-    {
-      pl = staEncoder.getCount() / 2;
-      if (pl < 0) {
-        pl = 0;
-        staEncoder.setCount(0);
-      }
-      if (pl > okIndex) {
-        pl = okIndex;
-        staEncoder.setCount(pl * 2);
-      }
-
-      selectedChar[0] = (pl != okIndex) ? charSet[pl] : 'X';
-      if (pl != previousPl)
-      {
-        previousPl = pl;
-        tft.fillRect(100, 170, 120, 40, TFT_NAVY);
-        for (int i = -2; i <= 2; i++) {
-          int index = (pl + i + charSetLength) % charSetLength;
-          int xPos = 160 + i * 25;
-          int yPos = 180;
-          int textSize = (i == 0) ? 4 : 2;
-          if (index == okIndex) {
-            tft.setTextColor(TFT_GREEN);
-            tft.drawString("ok", xPos - 10, yPos, textSize);
-          } else {
-            tft.setTextColor((i == 0) ? TFT_YELLOW : TFT_WHITE);
-            tft.drawChar(charSet[index], xPos, yPos, textSize);
-          }
-        }
-      }
-      delay(80);
-    }
-
-    if (gpio_get_level(CLICK2) == 0)
-    {
-      if (pl == okIndex) {
-        while (gpio_get_level(CLICK2) == 0) delay(10);
-        return strlen(out) > 0;
-      }
-      size_t len = strlen(out);
-      if (len + 1 < outSize) {
-        out[len] = selectedChar[0];
-        out[len + 1] = 0;
-      }
-      while (gpio_get_level(CLICK2) == 0) delay(10);
-    }
-
-    if (button_get_level(sw1) == 0)
-    {
-      size_t len = strlen(out);
-      if (len > 0) out[len - 1] = 0;
-      while (button_get_level(sw1) == 0) delay(10);
-    }
-
-    if (button_get_level(sw3) == 0)
-    {
-      while (button_get_level(sw3) == 0) delay(10);
-      return strlen(out) > 0;
-    }
-  }
-}
-///////////////////////////////////////////////////////////////////////
-// settings init
-///////////////////////////////////////////////////////////////////////
-void settings(void)
-{
-  printf("SETTINGS portal\n");
-  startWifiCaptivePortal();
-  if (!captiveManualFallbackRequested) return;
-
-  int j;
-  int pos;
-  char charSet[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+=%*&-_(){}[]@,;:?./X";
-  int charSetLength = strlen(charSet);
-  char selectedChar[2] = {0}; // To store the currently selected character
-  backlightOn();
-  printf("SETTINGS!!!\n");
-  tft.setRotation(1);
-  pos = 0;
-  {
-    headerL("SETTINGS", "2- Select your Wifi credentials", TFT_NAVY);
-    tft.setTextColor(TFT_RED);
-    tft.setTextDatum(TC_DATUM);
-    tft.setFreeFont(FSB9);
-
-    WiFi.mode(WIFI_STA);
-    WiFi.disconnect();
-    delay(500);
-
-    WiFi.scanDelete();
-    int nSsid = WiFi.scanNetworks();
-    printf("ssid# %d\n", nSsid);
-    if (nSsid < 0) nSsid = 0;
-    if (nSsid > 5) nSsid = 5;
-    const int manualIndex = nSsid;
-    j = 0;
-    staEncoder.setCount(0);
-    while (gpio_get_level(CLICK2) == 1)
-    {
-      j = staEncoder.getCount() / 2;
-      if (j > manualIndex) {
-        j = manualIndex;
-        staEncoder.setCount(j * 2);
-      }
-      if (j < 0) {
-        j = 0;
-        staEncoder.setCount(0);
-      }
-
-      tft.fillRect(0, 78, 320, 150, TFT_NAVY);
-      for (int i = 0; i <= manualIndex; i++)
-      {
-        printf("j = %d\n", j);
-        tft.setTextDatum(TL_DATUM);
-        if (i == j)tft.setTextColor(TFT_GREEN); else tft.setTextColor(TFT_WHITE);
-        tft.setFreeFont(FSB12);
-        if (i == manualIndex) {
-          snprintf(s, sizeof(s), "%d- Manual SSID", i + 1);
-        } else {
-          snprintf(s, sizeof(s), "%d- %s", i + 1, WiFi.SSID(i).c_str());
-        }
-        tft.drawString(s, 20, 80 + i * 25, GFXFF);
-      }
-      delay(100);
-    }
-    while (gpio_get_level(CLICK2) == 0) delay(10);
-    if (j == manualIndex) {
-      if (!editWifiSsidOnDevice((char*)ssid, sizeof(ssid))) {
-        captiveManualFallbackRequested = false;
-        startWifiCaptivePortal();
-        return;
-      }
-    } else {
-      strcpy((char*)ssid, WiFi.SSID(j).c_str());
-    }
-    printf("ssid = %s\n", ssid);
-    delay(1000);
-    headerL("SETTINGS", "2- Select your Wifi credentials", TFT_NAVY);
-    tft.setTextColor(TFT_RED);
-    tft.setTextDatum(TC_DATUM);
-    tft.setFreeFont(FSB9);
-    tft.drawString("2 = delete   check = done ", 160, 60, GFXFF);
-    c[1] = 0;
-    pwd[0] = 0;
-    staEncoder.setCount(0);
-    Bvalid = false;
-    while ( (button_get_level(sw3) == 1) && (Bvalid == false))
-    {
-      tft.setTextColor(TFT_YELLOW);
-      tft.setTextDatum(TL_DATUM);
-      tft.setFreeFont(FSB12);
-      tft.drawString("ssid:", 20, 80, GFXFF);
-        tft.setTextColor(TFT_GREEN);
-        tft.drawString((char*)ssid, 80, 80, GFXFF);
-        drawPassword((char*)pwd);
-
-
-      tft.setTextColor(TFT_YELLOW);
-      tft.setTextDatum(TL_DATUM);
-
-      while ((gpio_get_level(CLICK2) == 1) && (button_get_level(sw1) == 1) && (button_get_level(sw3) == 1))
-      {
-        PL = staEncoder.getCount() / 2;
-        if (PL < 0) {
-          PL = 0;
-          staEncoder.setCount(PL);
-        }
-        if (PL > (charSetLength - 1)) {
-          PL = charSetLength - 1;
-          staEncoder.setCount(PL * 2);
-        }
-
-        // Update the selected character
-        selectedChar[0] = (PL != charSetLength - 1) ? charSet[PL] : 'X';
-
-        if (PL != PPL)
-        {
-          PPL = PL;
-
-            // Display current password
-            drawPassword((char*)pwd);
-
-          // Display carousel
-          tft.fillRect(100, 170, 120, 40, TFT_NAVY);
-          for (int i = -2; i <= 2; i++) {
-            int index = (PL + i + charSetLength) % charSetLength;
-            char displayChar = charSet[index];
-            int xPos = 160 + i * 25;
-            int yPos = 180;
-            int textSize = (i == 0) ? 4 : 2;
-
-            if (index == charSetLength - 1) {
-              // Special case for 'X' (end of charSet)
-              tft.setTextColor(TFT_GREEN);
-              tft.drawString("ok", xPos - 10, yPos, textSize);
-            } else {
-              tft.setTextColor((i == 0) ? TFT_YELLOW : TFT_WHITE);
-              tft.drawChar(displayChar, xPos, yPos, textSize);
-            }
-          }
-        }
-        delay(100);
-      }
-
-      if (gpio_get_level(CLICK2) == 0)
-      {
-        if (PL != (charSetLength - 1))
-        {
-          if (strlen((char*)pwd) < 64) strcat((char*)pwd, selectedChar);
-          printf("pwd = %s\n", pwd);
-        }
-        else
-        {
-          Bvalid = true;
-          printf("Bvalid\n");
-        }
-        while (gpio_get_level(CLICK2) == 0) delay(10);
-      }
-
-
-      if (button_get_level(sw1) == 0)
-      {
-        if (strlen((char*)pwd) > 0) pwd[strlen((char*)pwd) - 1] = 0;
-        while (button_get_level(sw1) == 0) delay(10);
-      }
-
-    }
-    printf("ssid: %s   pwd: %s\n", ssid, pwd);
-
-    saveWifiCredential((char*)ssid, (char*)pwd);
-  }
-  //  }
-  drawRestartingScreen();
-
-  delay(1000);
-  esp_restart();
-
-  /*
-    backlightOn();
-    tft.fillScreen(TFT_NAVY);
-    tft.setTextDatum(TC_DATUM);
-    tft.setTextColor(TFT_GREEN);
-    tft.drawString("Settings modified!", 150, 85, 4);
-    tft.setTextColor(TFT_RED);
-    tft.drawString("Please, restart!", 150, 125, 4);
-    tft.setTextColor(TFT_YELLOW);
-    tft.drawString("(power switch => OFF/ON)", 150, 155, 2);
-    for(;;);
-  */
-}
-///////////////////////////////////////////////////////////////////////
 // init WiFi credentials using Improv
 ////////////////////////////////////////////////////////////////////////
 ImprovWiFi improvSerial(&USBSerial);
@@ -6639,7 +6367,7 @@ void loop() {
   {
     if (captivePortalApReady) {
       setLocalUiDisplayOverride(LOCAL_UI_CAPTIVE_PORTAL, true);
-      drawCaptivePortalScreen();
+      // All portal drawing belongs to the portal task.
     } else if (settingsMenuOpen.load()) {
       printf("ADC settings hold ignored: menu already open\n");
     } else if (BSettings == false) {
@@ -6653,7 +6381,7 @@ void loop() {
   const bool usbDisplayBusy = usbDisplayPlaybackActive || usbDisplayActive();
 
 #if ENABLE_USB_DISPLAY
-  if (CLICK2B && !BSettings && !modSta && (usbDisplayBusy || !usbDisplayProfileEnabled))
+  if (CLICK2B && !captivePortalApReady && !BSettings && !modSta && (usbDisplayBusy || !usbDisplayProfileEnabled))
   {
     CLICK2B = false;
     toggleUsbDisplayProfileAndRestart();

@@ -38,7 +38,7 @@ size_t receiveCount = 0;
 portMUX_TYPE receiveMux = portMUX_INITIALIZER_UNLOCKED;
 std::atomic<uint32_t> lastFrame{0};
 std::atomic<unsigned> ipEvents{0};
-std::atomic<bool> inProgress{false};
+std::atomic<bool> inProgress{false}, provisioning{false};
 MuseSaveWifi saveCredentials = nullptr;
 const char* version = "2.0";
 struct {
@@ -183,6 +183,7 @@ void startWifi(const uint8_t* data, size_t length) {
       memchr(data + 1, 0, ssidLength) || memchr(password, 0, passwordLength)) { error(1); return; }
   memcpy(joining.ssid, data + 1, ssidLength);
   memcpy(joining.password, password, passwordLength);
+  provisioning=true;
   joining.ipEvent = ipEvents.load();
   joining.wasOnline = online();
   joining.deadline = millis() + ConnectTimeout;
@@ -228,6 +229,8 @@ extern "C" void muse_usb_cdc_receive(uint8_t byte) {
   improv_parser_feed(&parser, byte, now, received);
   forwardText();
 }
+
+bool museImprovJoining() { return provisioning.load(); }
 
 bool museImprovQuiet() {
   const uint32_t latest = lastFrame.load();
@@ -275,6 +278,7 @@ void museImprovService() {
       erase(&joining, sizeof(joining));
     }
   }
+  if (!joining.active && !restartAt) provisioning=false;
   if (!scanning && !joining.active && !restartAt) inProgress.store(false);
   if (restartAt && static_cast<int32_t>(millis() - restartAt) >= 0) ESP.restart();
 }

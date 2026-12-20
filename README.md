@@ -294,6 +294,8 @@ Do not use this kit on layout B.
 
 ### Connect to Wi-Fi
 
+**On the radio · local B36 build** — Press the lower knob on the QR screen. Turn to choose a network or a character, press to select it, then press **CHECK** to connect. [See the three animated steps](edition/recovery/B36.md#connect-with-just-the-radio).
+
 **From your computer** — Choose **Open settings over USB → Wi-Fi**. Pick a scanned network or enter a hidden SSID, type the password and click **Save network**. Use **Scan again** if needed. The eye button shows or hides your entry. **Quick Wi-Fi setup** offers a shorter Improv Serial path.
 
 <details>

@@ -66,3 +66,23 @@ unshare -Urn "$py" tools/bench-muse-edition.py --lab "$lab" --codec flac --depth
 ~~~
 
 The workflow checks the layout, boot files, application digest and synthetic seed before booting. The 8 MiB test image contains Lab FM at `0x210000` and the selected B35 or B36 application at `0x300000`. It omits the Recovery payload. Never flash this image to a device or use a personal dump as the seed. Use a separate recovery lab to test OTA, power cuts and rollback.
+
+## Wi-Fi setup without a phone
+
+In the fast panel, hold CHECK for five seconds and select **Connections → Wi-Fi portal**. Press the lower knob for a synthetic list. Use the controls in the [animated guide](../../recovery/B36.md#connect-with-just-the-radio). A valid entry simulates success and returns to playback. The panel never joins a network. Use only dummy inputs.
+
+From the edition directory, run the input tests and regenerate the GIFs with the simulator environment.
+
+~~~bash
+g++ -std=c++17 -Wall -Wextra -Werror -Itargets/muse-radio/RadioV01 recovery/lab/wifi_setup_test.cpp -o "$work/check-wifi"
+"$work/check-wifi"
+"$py" tools/emulator/wifi_guide.py
+~~~
+
+For a first-boot hardware emulation, start from a copy of the synthetic 8 MiB Lab FM image above. In its 896 KiB LittleFS partition at 0x210000 remove only the test Wi-Fi credentials (wifi.json and any backup or legacy files). Keep the station fixture. Use a fresh output directory. The smoke sequence uses the virtual dial, GPIO and ADC to enter the test AP password, hold the reveal control, release it and request a connection. The test image and screenshots contain synthetic credentials.
+
+~~~bash
+mkdir "$work/first-boot"
+MUSE_FIRST_BOOT=1 MUSE_B_IMAGE="$work/no-wifi.bin" unshare -Urn "$py" \
+  tools/emulator/emu_live.py --edition "$PWD" --lab "$lab" --out "$work/first-boot" --smoke
+~~~

@@ -256,6 +256,9 @@ class Panel(Device):
                                      (48600,"adc 728"),(48800,"adc 3200"),(50600,"vu"),(51000,"quit")])
                 else:
                     sequence.append((22600,"quit"))
+                if os.environ.get("MUSE_FIRST_BOOT")=="1":
+                    from wifi_smoke import steps
+                    sequence=steps()
                 self.sequence=iter(sequence)
                 self.next=next(self.sequence)
             if now>=self.next[0]*MS:
@@ -356,3 +359,7 @@ finally:
             proc.wait(10)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+if a.smoke and os.environ.get("MUSE_FIRST_BOOT") == "1":
+    from wifi_smoke import verify
+    verify(a.out)

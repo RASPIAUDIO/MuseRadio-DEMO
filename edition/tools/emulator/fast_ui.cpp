@@ -8,6 +8,7 @@
 #define MC_DATUM 4
 #include <algorithm>
 #include "MuseVu.h"
+#include "wifi_canvas.h"
 
 // Adapt the same meter drawing routine to the native panel's RGB565 canvas.
 struct HostMeter {
@@ -33,7 +34,7 @@ SettingsValues saved;
 LmsBrowser browser;
 TFT_eSPI lcd;
 ListView view;
-enum Page { Playback, Settings, Library, Stations, Notice };
+enum Page { Playback, Settings, Library, Stations, Notice, Wireless };
 Page page = Playback;
 int source = 0, station = 0, cursor = 0;
 const char* stations[] = {"Lab FM", "RFI Monde", "Custom"};
@@ -69,7 +70,7 @@ void settingsKey(ListKey key) {
     case SettingsResult::None:
     case SettingsResult::Changed: return;
     case SettingsResult::Close: page = Playback; return;
-    case SettingsResult::Portal: notice = "Wi-Fi portal"; break;
+    case SettingsResult::Portal: wifiFromMenu=true; wizard.welcome(); page=Wireless; return;
     case SettingsResult::Diagnostics: notice = "Audio diagnostics"; break;
     case SettingsResult::Update: notice = "Check for updates"; break;
     case SettingsResult::Restart: notice = "Restart"; break;
@@ -79,7 +80,9 @@ void settingsKey(ListKey key) {
 }
 }
 
+extern "C" void wifi_home() { wifiFromMenu=false; wizard.welcome(); page=Wireless; }
 extern "C" void open_settings() {
+  wizard.welcome();
   settings.open(saved);
   settings.setAboutLine(0,"Firmware","B36");
   settings.setAboutLine(1,"Mode","PC preview");
@@ -88,6 +91,12 @@ extern "C" void open_settings() {
 }
 
 extern "C" void check_tap() {
+  if (page==Wireless) {
+    if(!wizard.active() || wizard.page==MuseWifi::Page::Saved) {
+      wizard.welcome();page=Playback;
+    } else wifiKey(MuseWifi::Check);
+    return;
+  }
   if (page == Settings) { settingsKey(ListKey::Home); return; }
   if (page == Notice) { page=Playback; return; }
   source = (source+1)%3;
@@ -102,6 +111,11 @@ extern "C" void check_tap() {
 extern "C" void input_key(int code) {
   if (code<0 || code>4) return;
   auto key = static_cast<ListKey>(code);
+  if (page==Wireless) {
+    if(key==ListKey::Up || key==ListKey::Down) wifiKey(-1,key==ListKey::Up?-1:1);
+    else wifiKey(key==ListKey::Select?MuseWifi::Dial:MuseWifi::Back);
+    return;
+  }
   if (page == Settings) { settingsKey(key); return; }
   if (page == Notice) { page=Playback; return; }
   if (page == Library) {
@@ -118,6 +132,7 @@ extern "C" void input_key(int code) {
 
 extern "C" void preset(int n) {
   if (n<0 || n>=3) return;
+  if (page==Wireless) { wifiKey(n);return; }
   if (page == Settings) {
     const ListKey keys[] = {ListKey::Home,ListKey::Select,ListKey::Back};
     settingsKey(keys[n]);

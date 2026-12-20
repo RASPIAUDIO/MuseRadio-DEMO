@@ -4,7 +4,7 @@ import statistics
 import time
 from unittest.mock import patch
 
-from fast_panel import FastPanel, PLAY, SETTINGS, LMS, tk
+from fast_panel import FastPanel, PLAY, SETTINGS, LMS, WIFI, tk
 
 
 class TestRoot(tk.Tk):
@@ -86,7 +86,28 @@ def exercise(panel):
     turn()
     select()
     assert ui.get_station()==1 and ui.get_page()==PLAY
-    print("PASS mouse hold, turns, clicks, Settings, LMS and stations")
+    ui.open_settings()
+    select()
+    select()
+    assert ui.get_page()==WIFI and ui.wifi_page()==0
+    select()
+    assert ui.wifi_page()==2
+    press(571,855)  # 3 for a hidden network
+    assert ui.wifi_page()==3
+    press(150,855)  # 1 for back
+    assert ui.wifi_page()==2
+    select()
+    assert ui.wifi_page()==4
+    for _ in range(8):
+        turn()
+        select()
+    press(360,855)  # 2 deletes, leaving a short password
+    press(360,683)
+    assert ui.wifi_page()==4
+    select()
+    press(360,683)
+    assert ui.wifi_page()==6
+    print("PASS mouse hold, turns, clicks, Settings, LMS, stations and local Wi-Fi entry")
 
 
 if __name__ == "__main__":
