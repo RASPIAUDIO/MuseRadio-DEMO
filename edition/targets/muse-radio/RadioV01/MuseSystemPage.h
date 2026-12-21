@@ -62,7 +62,9 @@ a{color:#8ad6ff}nav{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
 <small id="sleepLeft"></small>
 <p id="alarmState" aria-live="polite"></p>
 <button id="nap" type="button" hidden>Snooze</button> <button id="alarmOff" type="button" hidden>Stop alarm</button></section>
-<section id="player"><h2>Squeezelite / LMS</h2>
+)HTML"
+#include "MuseStartupPage.h"
+R"HTML(<section id="player"><h2>Squeezelite / LMS</h2>
 <form id="playerForm"><label><input id="lmsEnabled" type="checkbox"> Enable Squeezelite</label>
 <dl><dt>Connection</dt><dd id="lmsStatus">Connecting…</dd><dt>Active server</dt><dd id="activeServer">—</dd></dl>
 <label>Player name<input id="lmsName" type="text" required maxlength="63" autocomplete="off"></label>

@@ -60,6 +60,7 @@
 #include "MuseEqualizer.h"
 #include "MuseImprovSerial.h"
 #include "MuseSystemWeb.h"
+#include "MuseStartup.h"
 #include "NetworkAudioService.h"
 #if ENABLE_MUSE_LMS
 #include "muse_lms.h"
@@ -5222,10 +5223,22 @@ void setup() {
   debugPrintf("screen init...\n");
   //  tft.init();
   tft.setRotation(1);
-  tft.fillScreen(TFT_WHITE);
-  drawImage("/Raspiaudio.png", 0, 0);
-  tft.setTextColor(TFT_WHITE);
-  tft.drawString(version, 308 - tft.textWidth(version, 2), 220, 2);
+#if ENABLE_MUSE_LMS
+  if (auto* startup = MuseStartup::load()) {
+    const bool swap = tft.getSwapBytes();
+    tft.setSwapBytes(false);
+    tft.pushImage(0, 0, 320, 240, startup);
+    tft.setSwapBytes(swap);
+    free(startup);
+    debugPrintf("Custom startup image 320x240\n");
+  } else
+#endif
+  {
+    tft.fillScreen(TFT_WHITE);
+    drawImage("/Raspiaudio.png", 0, 0);
+    tft.setTextColor(TFT_WHITE);
+    tft.drawString(version, 308 - tft.textWidth(version, 2), 220, 2);
+  }
   backlightOn();
   delay(2000);
 

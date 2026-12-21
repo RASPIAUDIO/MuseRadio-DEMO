@@ -64,7 +64,7 @@ static bool allowed(const char *profile, uint8_t method, const char *path) {
         if (method != 1) return false;
         const char *routes[] = {
 #if ENABLE_MUSE_LMS
-            "/api/lms", "/api/homeassistant", "/api/wake", "/api/remote", "/api/display",
+            "/api/lms", "/api/homeassistant", "/api/wake", "/api/remote", "/api/display", "/api/startup-image",
 #endif
             "/api/airplay", "/api/sendspin", "/api/sendspin/token", "/api/sendspin/forget",
             "/api/sound", "/api/restart", "/wifi/save", "/wifi/forget", "/radio/save", "/radio/pick",

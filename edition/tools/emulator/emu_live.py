@@ -272,6 +272,8 @@ class Panel(Device):
                 if os.environ.get("MUSE_FIRST_BOOT")=="1":
                     from wifi_smoke import steps
                     sequence=steps()
+                if os.environ.get("MUSE_CAPTURE_STARTUP")=="1":
+                    sequence=[(1000,"boot-1"),(1750,"boot-2"),(2250,"boot-3"),(3000,"quit")]
                 self.sequence=iter(sequence)
                 self.next=next(self.sequence)
             if now>=self.next[0]*MS:

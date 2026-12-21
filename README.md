@@ -10,12 +10,14 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Muse Radio unified firmware or open its USB settings"></a>
   <br>
-  <strong>B39</strong> · <a href="#install-b39">Installation</a> · <a href="edition/recovery/B39.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
+  <strong>B40</strong> · <a href="#install-b40">Installation</a> · <a href="edition/recovery/B40.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
 </p>
 
-*The two playback screens above are emulator captures with fictional stations and artwork. [B39](edition/recovery/B39.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
+*The two playback screens above are emulator captures with fictional stations and artwork. [B40](edition/recovery/B40.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
 
-> **New in B39** · Hold **✓ CHECK** for 1.2 seconds to open Settings. Sendspin sharing and Home Assistant shortcuts are now in **Actions**. If your radio still shows **B38**, keep holding CHECK for five seconds for Settings. On B38, release at two seconds for sharing, or after one second and before two for a shortcut.
+> **New in B40** · [Choose your own startup picture](#customize-the-startup-screen) in **System → Startup image** over USB or Wi-Fi. Crop it in your browser and preview the result before saving.
+
+> **Since B39** · Hold **✓ CHECK** for 1.2 seconds to open Settings. Sendspin sharing and Home Assistant shortcuts are now in **Actions**. If your radio still shows **B38**, keep holding CHECK for five seconds for Settings. On B38, release at two seconds for sharing, or after one second and before two for a shortcut.
 
 ## Start here
 
@@ -27,7 +29,7 @@
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b39) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b40) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
@@ -35,13 +37,13 @@
 | Add voice or automation | [Local wake word](#local-wake-word) · [Home Assistant pairing](#connect-home-assistant) · [Voice commands](#talk-to-assist) · [Button automations](#home-assistant-shortcuts) · [Share an input](#sendspin-duplex) |
 | Maintain or modify the radio | [USB and Wi-Fi settings](#which-interface-should-i-open) · [Updates](#updates-and-recovery) · [Troubleshooting](#troubleshooting) · [Build and simulator](#build-and-project-history) |
 
-**Wi-Fi in B39** · The radio retries saved networks before opening setup. If it cannot connect, the [Wi-Fi message guide](edition/recovery/B39.md#if-wi-fi-fails) explains what to check. Try again before deleting a saved network.
+**Wi-Fi since B39** · The radio retries saved networks before opening setup. If it cannot connect, the [Wi-Fi message guide](edition/recovery/B39.md#if-wi-fi-fails) explains what to check. Try again before deleting a saved network.
 
 **Since B38** · Review a future Wi-Fi update with a click, then confirm on the orange screen within 45 seconds. The volume dial postpones without muting. B38 also revises echo cancellation at 44.1 and 48 kHz. Quiet requests can still go unanswered over music. [Voice tests and limitations](edition/recovery/B38.md#on-device-results)
 
 **Since B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
 
-> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B39. Confirm a wake word saved before B37 once on the radio.
+> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B40. Confirm a wake word saved before B37 once on the radio.
 
 ## What you can play
 
@@ -85,11 +87,24 @@ With Squeezelite enabled, the Muse looks for LMS over Wi-Fi in the background. Y
 
 <a id="install-b37"></a>
 
-## Install B39
+## Customize the startup screen
+
+Use your own logo or photo for the first two seconds after power-on.
+
+1. With B40 installed, open [USB settings](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) in Chrome or Edge and select **Open settings over USB**, or visit the radio’s local Wi-Fi address.
+2. Open **System → Startup image → Choose image**. Pick a JPEG, PNG or WebP.
+3. Drag and zoom to frame your picture. **Fill** covers the screen. **Fit** keeps the entire picture with black margins. The browser automatically prepares a 320 × 240 JPEG of up to 48 KiB. Only that small file goes to the radio.
+4. Choose **Save to radio**. Use **View saved** to check it, then restart when convenient. **Restore original logo** brings back the logo and version on the next boot.
+
+![Startup image editor with a sample landscape](edition/docs/guide/b40/startup.png)
+
+[See the result on the simulated display and read the B40 notes](edition/recovery/B40.md)
+
+## Install B40
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **Muse Radio unified firmware · B39**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **Muse Radio unified firmware · B40**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Muse Radio unified firmware** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
@@ -348,7 +363,7 @@ To customize it, open **System → Infrared remote**, select an action and click
 
 The trash button never deletes stations. Use the front panel to open the setup portal.
 
-On **B38 and B39**, press **OK** once to review an update. Wait for orange, then press **OK** again to install or **Back** to postpone.
+On **B38 and later**, press **OK** once to review an update. Wait for orange, then press **OK** again to install or **Back** to postpone.
 
 On **Recovery B with B26 through B37 installed**, hold **OK** for about two seconds when an update is offered, then release. Wait for the confirmation screen. Tap **OK** again to install, or press **Back** to postpone. B24 and B25 still need the front-panel dials to approve their next update.
 
@@ -467,11 +482,11 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**B39 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-39). On an older layout, [install B39 over USB](#install-b39). Leave **Erase all** off to preserve compatible settings.
+**B40 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-40). On an older layout, [install B40 over USB](#install-b40). Leave **Erase all** off to preserve compatible settings.
 
 **Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
-**With B38 or B39 installed**, tap the lower dial when the blue offer appears. Read the orange prompt, then tap the lower dial again to install or the upper dial to postpone. The radio waits 45 seconds. Doing nothing postpones the update. The original remote uses two separate **OK** taps or **Back** to postpone. [B38 test notes](edition/recovery/B38.md)
+**With B38 or later installed**, tap the lower dial when the blue offer appears. Read the orange prompt, then tap the lower dial again to install or the upper dial to postpone. The radio waits 45 seconds. Doing nothing postpones the update. The original remote uses two separate **OK** taps or **Back** to postpone. [B38 test notes](edition/recovery/B38.md)
 
 **With B24–B37 still installed**, use the previous controls to upgrade.
 
@@ -539,16 +554,17 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/mb39 39
+python recovery/prepare.py F:/mb40 40
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B39 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-39) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B40 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-40) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B40 · Custom startup image over USB and Wi-Fi](edition/recovery/B40.md)
 - [B39 · Simpler buttons, Actions and Wi-Fi recovery](edition/recovery/B39.md)
 - [B38 · Update controls, microphone processing and test results](edition/recovery/B38.md)
 - [B37 · Wake words during USB playback, microphone indicators and stream recovery](edition/recovery/B37.md)

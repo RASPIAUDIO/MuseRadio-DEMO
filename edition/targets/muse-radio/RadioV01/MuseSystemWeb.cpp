@@ -7,6 +7,7 @@
 #include "MuseHA.h"
 #include "MuseWake.h"
 #include "MuseRemote.h"
+#include "MuseStartup.h"
 #include <Preferences.h>
 #include <mutex>
 #include "LmsBrowserService.h"
@@ -425,6 +426,11 @@ void museSystemWebRegister() {
 #if ENABLE_MUSE_LMS
     web.on("/advanced", HTTP_GET, museSystemWebPage);
     web.on("/api/lms", HTTP_POST, savePlayer);
+    web.on("/api/startup-image", HTTP_POST, []{
+      if (!allow(true)) return;
+      if (museUiBusy()) { web.send(409, "text/plain", "Exit the radio menu first."); return; }
+      MuseStartup::handle(web);
+    });
     web.on("/api/display", HTTP_POST, []{
       if(!allow(true)) return;
       if(museUiBusy()) { web.send(409,"text/plain","Exit the radio menu first."); return; }
@@ -491,6 +497,9 @@ void museSystemWebStop() {
 }
 
 void museSystemWebService() {
+#if ENABLE_MUSE_LMS
+  MuseStartup::expire();
+#endif
   if (listening) web.handleClient();
   const uint32_t due = restartAt.load();
   if (due && static_cast<int32_t>(millis() - due) >= 0) ESP.restart();
