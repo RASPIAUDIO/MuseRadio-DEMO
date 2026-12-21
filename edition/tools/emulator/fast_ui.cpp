@@ -71,6 +71,10 @@ void settingsKey(ListKey key) {
     case SettingsResult::Changed: return;
     case SettingsResult::Close: page = Playback; return;
     case SettingsResult::Portal: wifiFromMenu=true; wizard.welcome(); page=Wireless; return;
+    case SettingsResult::Share: notice = "Sendspin share"; break;
+    case SettingsResult::Shortcut1: case SettingsResult::Shortcut2:
+    case SettingsResult::Shortcut3: case SettingsResult::ShortcutCheck:
+      notice = "Home Assistant shortcut"; break;
     case SettingsResult::Diagnostics: notice = "Audio diagnostics"; break;
     case SettingsResult::Update: notice = "Check for updates"; break;
     case SettingsResult::Restart: notice = "Restart"; break;
@@ -84,7 +88,7 @@ extern "C" void wifi_home() { wifiFromMenu=false; wizard.welcome(); page=Wireles
 extern "C" void open_settings() {
   wizard.welcome();
   settings.open(saved);
-  settings.setAboutLine(0,"Firmware","B36");
+  settings.setAboutLine(0,"Firmware","B39");
   settings.setAboutLine(1,"Mode","PC preview");
   settings.setAboutLine(2,"Network","Offline");
   page = Settings;

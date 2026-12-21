@@ -10,10 +10,12 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Muse Radio unified firmware or open its USB settings"></a>
   <br>
-  <strong>B38</strong> · <a href="#install-b38">Installation</a> · <a href="edition/recovery/B38.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
+  <strong>B39</strong> · <a href="#install-b39">Installation</a> · <a href="edition/recovery/B39.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
 </p>
 
-*The two playback screens above are emulator captures with fictional stations and artwork. The controls and setup instructions below cover B38 on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
+*The two playback screens above are emulator captures with fictional stations and artwork. [B39](edition/recovery/B39.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
+
+> **New in B39** · Hold **✓ CHECK** for 1.2 seconds to open Settings. Sendspin sharing and Home Assistant shortcuts are now in **Actions**. If your radio still shows **B38**, keep holding CHECK for five seconds for Settings. On B38, release at two seconds for sharing, or after one second and before two for a shortcut.
 
 ## Start here
 
@@ -21,11 +23,11 @@
 
 1. On the QR screen, press the lower dial, pick a 2.4 GHz network and enter the password. Press **CHECK** to connect. You can also [use a phone or USB](#connect-to-wi-fi).
 2. After the restart, tap **2** for France Culture on a factory setup. Turn the upper dial to set volume. Turn the lower dial to browse other stations and press it to play one.
-3. Hold **CHECK** for five seconds to explore Settings. Try **Screen → Meters → Analog VU** or set an [alarm](#alarm-clock). Press **1** to leave Settings.
+3. Hold **CHECK** for 1.2 seconds to explore Settings. Try **Screen → Meters → Analog VU** or set an [alarm](#alarm-clock). Press **1** to leave Settings.
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b38) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b39) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
@@ -33,11 +35,13 @@
 | Add voice or automation | [Local wake word](#local-wake-word) · [Home Assistant pairing](#connect-home-assistant) · [Voice commands](#talk-to-assist) · [Button automations](#home-assistant-shortcuts) · [Share an input](#sendspin-duplex) |
 | Maintain or modify the radio | [USB and Wi-Fi settings](#which-interface-should-i-open) · [Updates](#updates-and-recovery) · [Troubleshooting](#troubleshooting) · [Build and simulator](#build-and-project-history) |
 
-**New in B38** · Review a future Wi-Fi update with a click, then confirm on the orange screen within 45 seconds. The volume dial postpones without muting. B38 also revises echo cancellation at 44.1 and 48 kHz. Quiet requests can still go unanswered over music. [Voice tests and limitations](edition/recovery/B38.md#on-device-results)
+**Wi-Fi in B39** · The radio retries saved networks before opening setup. If it cannot connect, the [Wi-Fi message guide](edition/recovery/B39.md#if-wi-fi-fails) explains what to check. Try again before deleting a saved network.
+
+**Since B38** · Review a future Wi-Fi update with a click, then confirm on the orange screen within 45 seconds. The volume dial postpones without muting. B38 also revises echo cancellation at 44.1 and 48 kHz. Quiet requests can still go unanswered over music. [Voice tests and limitations](edition/recovery/B38.md#on-device-results)
 
 **Since B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
 
-> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B38. Confirm a wake word saved before B37 once on the radio.
+> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B39. Confirm a wake word saved before B37 once on the radio.
 
 ## What you can play
 
@@ -81,11 +85,11 @@ With Squeezelite enabled, the Muse looks for LMS over Wi-Fi in the background. Y
 
 <a id="install-b37"></a>
 
-## Install B38
+## Install B39
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **Muse Radio unified firmware · B38**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **Muse Radio unified firmware · B39**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Muse Radio unified firmware** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
@@ -94,7 +98,7 @@ With Squeezelite enabled, the Muse looks for LMS over Wi-Fi in the background. Y
 
 ### Connect to Wi-Fi
 
-Choose any of the three methods. To reopen setup, hold **✓ CHECK** for five seconds and choose **Connections → Wi-Fi portal**.
+Choose any of the three methods. To reopen setup, hold **✓ CHECK** for 1.2 seconds and choose **Connections → Wi-Fi portal**.
 
 **On the radio** — From the QR screen, press the lower dial. Turn to highlight a network or character and press to select. Press **CHECK** to connect. The Muse saves a new network after it gets an IP address, then restarts.
 
@@ -121,7 +125,7 @@ Unfinished input clears after three minutes of inactivity. Use USB or a phone fo
 
 </details>
 
-**From your phone** — Hold **CHECK** for five seconds, choose **Connections → Wi-Fi portal** and scan the QR code on **your Muse**. Join its temporary network. If the portal does not open, visit [192.168.4.1](http://192.168.4.1/) while connected to that network. Save your home network, then reconnect your phone to it.
+**From your phone** — Hold **CHECK** for 1.2 seconds, choose **Connections → Wi-Fi portal** and scan the QR code on **your Muse**. Join its temporary network. If the portal does not open, visit [192.168.4.1](http://192.168.4.1/) while connected to that network. Save your home network, then reconnect your phone to it.
 
 <p align="center"><img src="edition/docs/guide/portal.png" width="320" alt="Example setup screen with a fictional MuseRadio-DEMO hotspot and QR code"></p>
 
@@ -131,7 +135,7 @@ Unfinished input clears after three minutes of inactivity. Use USB or a phone fo
 
 | Where | How to open it | What it controls |
 | --- | --- | --- |
-| Radio | Hold **CHECK** for five seconds | [Local settings](#settings-on-the-radio), including alarm and sound |
+| Radio | Hold **CHECK** for 1.2 seconds | [Local settings](#settings-on-the-radio), including alarm and sound |
 | USB | [Configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) → **Open settings over USB** | **Wi-Fi** and **System**, including private Home Assistant key setup |
 | Local Wi-Fi | Open `http://<radio-ip>/system` | **System** for presets, services, sound, display, alarm and remote learning |
 | Advanced player | Open `http://<radio-ip>/advanced` | [Squeezelite diagnostics](#open-advanced-squeezelite-over-wi-fi) over Wi-Fi |
@@ -147,10 +151,10 @@ Find the radio’s IP under **Settings → About**. Replace the bracketed addres
 
 | On the playback screen | Tap or turn | Hold and release |
 | --- | --- | --- |
-| **VOL** · upper dial | Turn for volume. Press to mute or unmute. | About **1.2 s** for audio information. **3 s** to arm or disarm a configured wake microphone. |
+| **VOL** · upper dial | Turn for volume. Press to mute or unmute. | With a wake word selected, hold **3 s** to toggle its microphone. Otherwise hold **1.2 s** for audio information. Release to confirm. |
 | **Stations** · lower dial | Turn to browse, press to select. In LMS playback, press to pause or resume. | With Assist set up, hold until **MIC ON**, speak, then release to send. |
-| **1 · 2 · 3** | Play a preset, including during USB playback. LMS and menus use their own key labels. | **1 to under 2 s** for an HA shortcut. **2 s or more** during Internet radio replaces that favorite. |
-| **✓ CHECK** | Cycle Radio → USB → Squeezelite → Radio. Skip Squeezelite when LMS is unavailable. | **1 to under 2 s** for an HA shortcut. **2 to under 5 s** for paired Sendspin sharing. **5 s** for Settings. |
+| **1 · 2 · 3** | Play a preset, including during USB playback. LMS and menus use their own key labels. | While listening to Internet radio, hold **2 s** and release to save the current station in that slot. |
+| **✓ CHECK** | Cycle Radio → USB → Squeezelite → Radio. Skip Squeezelite when LMS is unavailable. | **1.2 s** opens Settings. Keep holding until the menu appears. |
 
 When the screen is off, the first press wakes it. During a call to Assist, tap **CHECK** to cancel. During live sharing, tap it to stop sharing. When an alarm rings, **1** snoozes and **3** or **CHECK** stops it.
 
@@ -158,7 +162,7 @@ When the screen is off, the first press wakes it. During a call to Assist, tap *
 
 ![Settings on the simulated Muse](edition/docs/guide/b35/settings.png) ![Connections on the simulated Muse](edition/docs/guide/b35/connections.png)
 
-Hold **CHECK** for five seconds. Turn the lower dial to move and press it to select. **1** exits, **2** selects and **3** goes back. Tap **CHECK** to leave. Select a value, turn the dial to change it and press again to keep it. The menu closes after 30 seconds without input.
+Hold **CHECK** for 1.2 seconds. Turn the lower dial to move and press it to select. **1** exits, **2** selects and **3** goes back. Tap **CHECK** to leave. Select a value, turn the dial to change it and press again to keep it. The menu closes after 30 seconds without input.
 
 | Menu | What you can change |
 | --- | --- |
@@ -171,6 +175,7 @@ Hold **CHECK** for five seconds. Turn the lower dial to move and press it to sel
 | **System** | Check for updates, restart, forget Wi-Fi. Press twice to confirm. |
 | **About** | Firmware, IP address, Wi-Fi, battery, memory, CPU frequency, uptime and LMS server |
 | **Alarm clock** | Schedule a station or chime, choose the volume and set fade-in and snooze |
+| **Actions** | Open the Sendspin input chooser or trigger a Home Assistant shortcut (1, 2, 3 or CHECK) |
 
 ### Screen and meters
 
@@ -211,7 +216,7 @@ Use a direct MP3 or AAC stream URL. A station homepage usually points to a web p
 
 **Example** — Wake up to preset 3 at 07:15 on weekdays, reaching volume 34 over 30 seconds.
 
-1. Hold **CHECK** for five seconds. Set **Screen → Time zone** and confirm the clock is correct.
+1. Hold **CHECK** for 1.2 seconds. Set **Screen → Time zone** and confirm the clock is correct.
 2. Open **Alarm clock**. Set **Hour** to 07, **Minute** to 15, **Repeat** to **Mon–Fri** and **Sound** to **Preset 3**.
 3. Set the target volume to **34**, **Fade in** to **30 seconds** and **Snooze** to **9 minutes**. Set **Alarm** to **On** last.
 4. Alternatively, open **System → Display & sources** over USB or Wi-Fi. Set the same values and click **Save display, sources and alarm**.
@@ -265,7 +270,7 @@ When Music Assistant requests pairing, use **Show pairing token** and enter it i
 
 Share **one live input** from the Muse to another speaker while keeping the receiver available. This requires a paired Sendspin server supporting live sources. For ordinary voice commands, leave sharing off.
 
-1. Check **System → Services → Sendspin Duplex** for **Off · ready**. On the playback screen, hold **CHECK** for two seconds and release before five.
+1. Check **System → Services → Sendspin Duplex** for **Off · ready**. Hold **CHECK** for 1.2 seconds and choose **Actions → Sendspin share**.
 2. Within 12 seconds, press **1** to send the PC audio arriving over USB, **2** to share the microphone or **3** to cancel.
 3. In Music Assistant, pick another destination and play the Muse input under **Live sources**. Orange means armed. Red **LIVE USB** or **LIVE MIC** indicates transmission. Confirm sound at the destination.
 4. Tap **CHECK** or click **Stop sharing** in System. Starting again requires another physical selection.
@@ -343,7 +348,7 @@ To customize it, open **System → Infrared remote**, select an action and click
 
 The trash button never deletes stations. Use the front panel to open the setup portal.
 
-On **B38**, press **OK** once to review an update. Wait for orange, then press **OK** again to install or **Back** to postpone.
+On **B38 and B39**, press **OK** once to review an update. Wait for orange, then press **OK** again to install or **Back** to postpone.
 
 On **Recovery B with B26 through B37 installed**, hold **OK** for about two seconds when an update is offered, then release. Wait for the confirmation screen. Tap **OK** again to install, or press **Back** to postpone. B24 and B25 still need the front-panel dials to approve their next update.
 
@@ -351,7 +356,7 @@ On **Recovery B with B26 through B37 installed**, hold **OK** for about two seco
 
 ![Playback icons for local wake detection and active microphone use](edition/docs/guide/b37/microphone.png)
 
-**On the radio**, hold **CHECK** for five seconds, open **Voice → Wake word**, press the lower dial to edit, turn it and press it to confirm. Tap **CHECK** to return to playback. Detection starts automatically and survives a restart. Confirming the same word works too, including a word saved with older firmware. Choose **Off** to forget the word. Holding **VOL** for three seconds toggles listening without changing the word and saves that choice.
+**On the radio**, hold **CHECK** for 1.2 seconds, open **Voice → Wake word**, press the lower dial to edit, turn it and press it to confirm. Tap **CHECK** to return to playback. Detection starts automatically and survives a restart. Confirming the same word works too, including a word saved with older firmware. Choose **Off** to forget the word. Holding **VOL** for three seconds toggles listening without changing the word and saves that choice.
 
 The microphone with two turquoise arrows indicates local detection. A red microphone indicates Sendspin microphone sharing, a recent audio transmission to Assist or a USB host using the microphone. USB speaker playback alone does not require the red microphone. A remote voice settings save over Wi-Fi or USB always requires a new local confirmation.
 
@@ -420,7 +425,7 @@ First verify [Sendspin playback](#set-up-airplay-and-sendspin) in Music Assistan
 
 ### Home Assistant shortcuts
 
-Hold **1**, **2**, **3** or **CHECK** for one second and release before two seconds on the normal playback screen. With Home Assistant connected, these generate shortcut events. In Internet radio mode, holding a numbered key for two seconds instead saves a favorite.
+Open **Settings → Actions** and select **HA shortcut 1**, **2**, **3** or **CHECK** with the lower dial. Home Assistant receives the same four `hold` events as before, so existing automations can keep their triggers.
 
 - **Run an automation** — Use the corresponding event entity, such as **Shortcut 2**, as a state-change trigger. Leave its station field empty. For example, use the button to activate an evening scene.
 - **Start a Music Assistant station directly** — Set the **Music Assistant player** entity and the relevant **Station 1–4** URI on the ESPHome device. **CHECK** uses slot 4. Enable **Allow the device to perform Home Assistant actions** for this path. Assign each action once to avoid duplicate playback.
@@ -462,11 +467,11 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**B38 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-38). On an older layout, [install B38 over USB](#install-b38). Leave **Erase all** off to preserve compatible settings.
+**B39 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-39). On an older layout, [install B39 over USB](#install-b39). Leave **Erase all** off to preserve compatible settings.
 
 **Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
-**With B38 installed**, tap the lower dial when the blue offer appears. Read the orange prompt, then tap the lower dial again to install or the upper dial to postpone. The radio waits 45 seconds. Doing nothing postpones the update. The original remote uses two separate **OK** taps or **Back** to postpone. [B38 test notes](edition/recovery/B38.md)
+**With B38 or B39 installed**, tap the lower dial when the blue offer appears. Read the orange prompt, then tap the lower dial again to install or the upper dial to postpone. The radio waits 45 seconds. Doing nothing postpones the update. The original remote uses two separate **OK** taps or **Back** to postpone. [B38 test notes](edition/recovery/B38.md)
 
 **With B24–B37 still installed**, use the previous controls to upgrade.
 
@@ -505,7 +510,7 @@ On a computer or phone on the same network, open the Muse’s IP address in a br
 
 <p align="center"><img src="edition/docs/guide/advanced.png" width="660" alt="Advanced Squeezelite over Wi-Fi with navigation, ten-band equalizer, loudness and FLAC diagnostics"></p>
 
-For a quick check, hold **VOL** for about 1.2 seconds and release. In `/api/system`, compare **output_rate** and **radio_buffer_bytes** with **buffer_events**, **radio_missing_buffers** and **short_writes**. A responsive web page or zero short writes alone cannot confirm audible playback. [Run a read-only endurance check](edition/recovery/OTA.md#checking-for-updates-during-playback)
+For a quick check, open **Settings → Audio → Diagnostics**. Without a configured wake word you can also hold **VOL** for 1.2 seconds and release. In `/api/system`, compare **output_rate** and **radio_buffer_bytes** with **buffer_events**, **radio_missing_buffers** and **short_writes**. A responsive web page or zero short writes alone cannot confirm audible playback. [Run a read-only endurance check](edition/recovery/OTA.md#checking-for-updates-during-playback)
 
 ## Audio support and beta limits
 
@@ -526,7 +531,7 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ## Build and project history
 
-**Try a change without flashing.** From `edition/` run `python firmware.py menu` to explore settings and LMS menus with sample data. Hold **CHECK** for five seconds to enter Settings. See the [fast simulator and full ESP32-S3 emulator](edition/tools/emulator/README.md) for dependencies and limitations.
+**Try a change without flashing.** From `edition/` run `python firmware.py menu` to explore settings and LMS menus with sample data. Hold **CHECK** for 1.2 seconds to enter Settings. See the [fast simulator and full ESP32-S3 emulator](edition/tools/emulator/README.md) for dependencies and limitations.
 
 **Develop with an AI coding agent.** Give your agent the [starter prompt and engineering guide](AGENTS.md#give-this-to-your-agent) and this source tree. Start with one change, such as “Make the title easier to read across the room.” The guide includes the [GPIO map](AGENTS.md#hardware-map), [ES8388 commands](AGENTS.md#es8388-field-guide) and [tests without a radio](AGENTS.md#run-the-firmware-without-a-radio).
 
@@ -534,16 +539,17 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/mb38 38
+python recovery/prepare.py F:/mb39 39
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B38 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-38) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B39 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-39) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B39 · Simpler buttons, Actions and Wi-Fi recovery](edition/recovery/B39.md)
 - [B38 · Update controls, microphone processing and test results](edition/recovery/B38.md)
 - [B37 · Wake words during USB playback, microphone indicators and stream recovery](edition/recovery/B37.md)
 - [B36 · Wi-Fi entry, favorites, alarm clock, meters, station search and USB 2](edition/recovery/B36.md)

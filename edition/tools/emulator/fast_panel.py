@@ -26,7 +26,7 @@ def compile_ui():
                                     ("SettingsMenu", "ListViewDraw", "UiTheme", "LmsBrowser")]
     cache = Path.home() / ".cache/muse-radio"
     cache.mkdir(parents=True, exist_ok=True, mode=0o700)
-    lib = cache / "b36-menu.so"
+    lib = cache / "b39-menu.so"
     deps = code + [HERE/"wifi_canvas.h",libs/"QRCode/src/qrcodeR.c",libs/"QRCode/src/qrcodeR.h",include[0]/"TFT_eSPI.h", libs/"TFT_eSPI/Fonts/Font16.c"]
     deps += [src/(name+".h") for name in ("SettingsMenu","UiTheme","LmsBrowser","ListView","PlaybackLayout","MuseVu","MuseWifiSetup","MuseWifiView")]
     if not lib.exists() or any(p.stat().st_mtime_ns > lib.stat().st_mtime_ns for p in deps):
@@ -61,7 +61,7 @@ class FastPanel(FrontPanel):
         self.consumed = False
         self.last = time.monotonic()
         self.make_window(args, offline=True)
-        self.root.title("Muse Radio B36  •  Fast UI  •  Offline")
+        self.root.title("Muse Radio B39  •  Fast UI  •  Offline")
         self.draw()
 
     def open_settings(self):
@@ -103,7 +103,7 @@ class FastPanel(FrontPanel):
                     self.root.after_cancel(self.hold_timer)
                     self.hold_timer = None
                 if not self.consumed:
-                    if elapsed >= 5:
+                    if elapsed >= 1.2:
                         self.open_settings()
                     else:
                         self.ui.check_tap()
@@ -127,7 +127,7 @@ class FastPanel(FrontPanel):
     def hold_tick(self):
         if self.check_at is None:
             return
-        left = 5 - (time.monotonic()-self.check_at)
+        left = 1.2 - (time.monotonic()-self.check_at)
         if left <= 0:
             self.hold_timer = None
             self.consumed = True
@@ -162,7 +162,7 @@ class FastPanel(FrontPanel):
     def draw(self):
         page, source = self.ui.get_page(), self.ui.get_source()
         img = (self.playback if page == PLAY else self.base).copy()
-        label = "Hold CHECK for 5 seconds"
+        label = "Hold CHECK for 1.2 seconds"
         pen = ImageDraw.Draw(img)
         if page == WIFI:
             phase=min(51,int((time.monotonic()-self.last)/0.23))

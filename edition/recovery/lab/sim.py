@@ -209,6 +209,17 @@ raw=legacy('squeezelite-beta22.bin')
 mem=stage(raw,'player')
 install(mem,BOOT,test[4])
 install(mem,APP,p)
+def rescue_status():
+    # The log banner can precede reachability on a fresh TAP connection.
+    # Retry only the read-only readiness probe, never the upload or return.
+    deadline=time.monotonic()+25
+    while True:
+        try:
+            return json.loads(request('/status',timeout=4))
+        except (OSError,http.client.RemoteDisconnected):
+            if time.monotonic()>=deadline: raise
+            time.sleep(.4)
+
 def validate(m,base):
     check(m[:0x9000]==base[:0x9000] and m[BOOT:APP]==base[BOOT:APP],'out-of-bounds flash')
 def intact(m,base):
@@ -216,7 +227,7 @@ def intact(m,base):
     check(m[SEL:BOOT]==base[SEL:BOOT] and m[APP:]==base[APP:],'modified before validation')
 with boot('reject',mem,True) as until:
     until('RESCUE Press VOL')
-    check(b'Recovery' in request('/') and json.loads(request('/status'))['valid'],'bad status')
+    check(rescue_status()['valid'] and b'Recovery' in request('/'),'bad status')
     request('/install',p[:50],400)
     request('/install',p[:-1]+bytes([p[-1]^1]),400)
     intact(dump('wrong-file'),mem)
@@ -229,6 +240,7 @@ with boot('reject',mem,True) as until:
 install(mem,APP,FF*0x500000)
 with boot('interrupt',mem,True) as until:
     until('RESCUE Ready')
+    check(not rescue_status()['valid'],'empty player accepted')
     request('/return',b'',400)
     def send():
         try:request('/install',p)
@@ -243,7 +255,7 @@ with boot('interrupt',mem,True) as until:
 th.join(4)
 with boot('repair',cut,True) as until:
     until('RESCUE Ready')
-    check(not json.loads(request('/status'))['valid'],'torn image accepted')
+    check(not rescue_status()['valid'],'torn image accepted')
     print(request('/install',p,timeout=185))
     good=dump('completed')
     validate(good,mem)

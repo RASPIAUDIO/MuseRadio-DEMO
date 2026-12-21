@@ -1,6 +1,6 @@
 # Vibe-code your Muse Radio
 
-From `edition/`, use `python firmware.py menu` to iterate on the menu at desktop speed. For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For B38 see [the release notes](edition/recovery/B38.md). Build with `python recovery/prepare.py F:/mb38 38` from edition. Hold CHECK for five seconds for Settings.
+From `edition/`, use `python firmware.py menu` to iterate on the menu at desktop speed. For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For the [B39 release](edition/recovery/B39.md), build with `python recovery/prepare.py F:/mb39 39` from edition. Hold CHECK for 1.2 seconds for Settings.
 
 **One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Muse Radio unified firmware · B38
 
@@ -117,8 +117,8 @@ Board profile `esp32-s3-devkitc1-n8r8`, dual-core ESP32-S3 at 240 MHz, 8 MiB QIO
 | 1 · sw0 · ADC 1863 | Preset 1, initially RFI | Home |
 | 2 · sw1 · ADC 2355 | Preset 2, initially France Culture | Now Playing |
 | 3 · sw2 · ADC 486 | Preset 3, initially FIP | Back |
-| CHECK · sw3 · ADC 930 | Short press changes source. Hold 5 s for setup | Leave the selected player. An incoming stream can return to the previous local source |
-| Upper dial | Turn for volume, press for mute, hold about 1.2 s then release for diagnostics | Preserve volume access |
+| CHECK · sw3 · ADC 930 | Short press changes source. Hold 1.2 s for Settings. Use Actions for Sendspin or HA | Leave the selected player. An incoming stream can return to the previous local source |
+| Upper dial | Turn for volume, press for mute, hold for wake mic (3 s if configured) or diagnostics (1.2 s otherwise) | Preserve volume access |
 | Lower dial | Turn to browse up to 99 stations, press to tune | Turn to scroll, press to enter or select |
 
 The ladder uses `ADC_11db` attenuation and averages eight readings 60 µs apart. The references are raw counts. The emulator's analog drive values are in millivolts. To diagnose a new board revision, temporarily enable `ADC_BUTTON_DEBUG` and record idle and all four buttons before changing thresholds.

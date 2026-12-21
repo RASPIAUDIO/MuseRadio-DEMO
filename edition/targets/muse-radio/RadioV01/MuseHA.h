@@ -27,7 +27,7 @@ bool enabled();
 bool connected();
 bool active();
 bool capturing();
-bool stationHold(unsigned index, uint32_t duration);
+bool triggerShortcut(unsigned index);
 void voiceDown();
 void voiceUp();
 void cancel();

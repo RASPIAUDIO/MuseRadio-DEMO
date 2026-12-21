@@ -93,7 +93,7 @@ foreach ($name in $urls.Keys) {
 }
 ```
 
-On an older compatible test device, send `ota check` over serial or connect Wi-Fi and wait about 30 seconds after boot. Automatic checks repeat daily. On the playback screen hold the station dial for 1.5 seconds, release, then press again within 12 seconds to confirm. The volume dial defers the update. Keep power connected.
+On an older compatible test device, send `ota check` over serial or connect Wi-Fi and wait about 30 seconds after boot. Automatic checks repeat daily. On B38 and later, click the station dial on the blue offer, then click it again within 45 seconds on the orange confirmation. On B24–B37, hold the station dial for 1.5 seconds, release, then press again within 12 seconds to confirm. The volume dial defers the update. Keep power connected.
 
 | Status in `/api/system` | Meaning |
 |---|---|

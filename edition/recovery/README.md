@@ -10,7 +10,7 @@ This branch targets devices provisioned for Recovery B. The Muse Radio unified f
 
 [Home Assistant technical guide](HOME_ASSISTANT.md) · optional encrypted Assist and station shortcuts in this same player.
 
-[B38 update controls and voice tests](B38.md) · [B37 USB wake words](B37.md) · [B36 USB release, alarm and Wi-Fi setup](B36.md) · [B35 controls and emulator](B35.md) · [Illustrated voice setup](VOICE.md) · [B34 quiet speech tests](B34.md) · [B33 conversations and infrared controls](B33.md) · [B32 timers](B32.md)
+[B39 buttons and Wi-Fi](B39.md) · [B38 update controls and voice tests](B38.md) · [B37 USB wake words](B37.md) · [B36 USB release, alarm and Wi-Fi setup](B36.md) · [B35 controls and emulator](B35.md) · [Illustrated voice setup](VOICE.md) · [B34 quiet speech tests](B34.md) · [B33 conversations and infrared controls](B33.md) · [B32 timers](B32.md)
 
 ## 8 MiB flash map
 

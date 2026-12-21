@@ -51,6 +51,8 @@
 #include "SettingsMenu.h"
 #include "MuseAlarm.h"
 #include "MuseWifiView.h"
+#include "MuseJoin.h"
+#include "MuseGestures.h"
 #include "MuseTransition.h"
 #include "RadioStreamHealth.h"
 #include "UiTheme.h"
@@ -183,7 +185,7 @@ PNG png;
 #define sw3             3
 #define ADC_BUTTON_DEBUG 0
 #define ADC_BUTTON_THRESHOLD 250
-#define ADC_SETTINGS_HOLD_MS 5000
+#define ADC_SETTINGS_HOLD_MS MuseGestures::settingsMs
 #define CAPTIVE_IDLE_RETURN_MS 60000
 static const int ADC_BUTTON_REFERENCE[] = {1863, 2355, 486, 930};
 static const int ADC_BUTTON_COUNT = sizeof(ADC_BUTTON_REFERENCE) / sizeof(ADC_BUTTON_REFERENCE[0]);
@@ -909,6 +911,10 @@ bool parseDebugByte(String text, uint8_t *out)
 static std::atomic<bool> checkTapPending{false};
 #if ENABLE_MUSE_LMS
 static std::atomic<bool> duplexMenuPending{false};
+// The keypad stack lives in PSRAM. Only loop() may persist the mic change
+// because NVS can disable the flash cache. Sign encodes the requested state.
+static std::atomic<int> wakeButtonRequest{0};
+static std::atomic<MuseGestures::Hint> buttonHint{MuseGestures::Hint::None};
 static std::atomic<int> usbKnobTest{0}, serialPreset{0};
 #endif
 
@@ -1546,37 +1552,35 @@ static String captiveApName;
 static int captiveScanCount = 0;
 // Why the saved network was not joined at boot, for the portal: the last
 // reason the Wi-Fi stack or the router gave. Empty when nothing failed.
-static uint8_t wifiFailReason = 0;
-static char wifiFailSsid[33] = "";
+static MuseJoin::Report wifiJoinReport;
 static char wifiFailText[80] = "";
+static char manualWifiError[56] = "";
 
-static void wifiFailMessage()
-{
-  char ssid[20];
-  snprintf(ssid, sizeof ssid, "%s", wifiFailSsid);
-  if (strlen(wifiFailSsid) > 16) strcpy(ssid + 15, "..");
-  const char* what;
-  switch (wifiFailReason) {
-    case 0: snprintf(wifiFailText, sizeof wifiFailText, "No saved network in range"); return;
-    case WIFI_REASON_NO_AP_FOUND: what = "not found"; break;
-    case WIFI_REASON_AUTH_FAIL:
-    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
-    case WIFI_REASON_HANDSHAKE_TIMEOUT:
-    case WIFI_REASON_MIC_FAILURE: what = "wrong password?"; break;
-    case WIFI_REASON_BEACON_TIMEOUT: what = "signal too weak"; break;
-    case WIFI_REASON_AUTH_EXPIRE:
-    case WIFI_REASON_ASSOC_EXPIRE: what = "router did not answer"; break;
-    case WIFI_REASON_ASSOC_FAIL:
-    case WIFI_REASON_ASSOC_TOOMANY:
-    case WIFI_REASON_NOT_AUTHED:
-    case WIFI_REASON_NOT_ASSOCED: what = "router refused the radio"; break;
-    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
-    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD: what = "security not supported"; break;
-    default: what = "router error"; break;
+struct BootJoin {
+  bool ready() const {
+    return WiFi.status()==WL_CONNECTED && WiFi.localIP()!=IPAddress();
   }
-  snprintf(wifiFailText, sizeof wifiFailText, "%s%s%s: %s (%u)", ssid[0] ? "\"" : "Wi-Fi", ssid,
-           ssid[0] ? "\"" : "", what, (unsigned)wifiFailReason);
-}
+  bool scanAndJoin(uint32_t timeout) {
+    wifiMulti.run(timeout);
+    return ready();
+  }
+  void resetAttempt() {
+    if (ready()) return;
+    WiFi.disconnect(false,false);
+    // WiFiMulti can leave an asynchronous scan running after an empty scan.
+    const auto start=millis();
+    delay(500);
+    while (WiFi.scanComplete()==WIFI_SCAN_RUNNING && millis()-start<3500) delay(50);
+    if (WiFi.scanComplete()==WIFI_SCAN_RUNNING) esp_wifi_scan_stop();
+    WiFi.scanDelete();
+  }
+  bool direct(const WifiCred& net,uint32_t timeout) {
+    WiFi.begin(net.ssid,net.pwd);
+    const auto start=millis();
+    while (!ready() && millis()-start<timeout) delay(100);
+    return ready() && WiFi.SSID()==net.ssid;
+  }
+};
 static std::atomic<bool> portalJoined{false};
 static bool captiveRestartPending = false;
 static uint32_t captiveRestartAtMs = 0;
@@ -2437,7 +2441,7 @@ static void startWifiCaptivePortal()
   tft.init();
   ensureLocalRadioData();
   WiFi.persistent(false);
-  WiFi.disconnect(true, true);
+  WiFi.disconnect(true, false);
   WiFi.mode(WIFI_OFF);
   delay(250);
   WiFi.mode(WIFI_AP_STA);
@@ -2536,6 +2540,7 @@ static void startWifiCaptivePortal()
       const int key=buttons.poll(!gpio_get_level(CLICK2)?int(Dial):readAdcButtonIndex(nullptr,nullptr),now);
       bool dirty=false;
       if (usbJoining || wifiSetup.expired(now)) {
+        if (previous==Page::Joining) wifiJoinReport.finish();
         if (!usbJoining && previous==Page::Joining) WiFi.disconnect(false,false);
         wifiSetup.welcome();
         starting=false;
@@ -2558,6 +2563,7 @@ static void startWifiCaptivePortal()
           starting=true;
           joinAt=now;
         } else if (action==Action::Cancel) {
+          wifiJoinReport.finish();
           starting=false;
           WiFi.disconnect(false,false);
         }
@@ -2568,10 +2574,12 @@ static void startWifiCaptivePortal()
         }
         if (wifiSetup.page==Page::Joining) {
           if (starting && now-joinAt>=200 && WiFi.status()!=WL_CONNECTED) {
+            wifiJoinReport.start();
             WiFi.begin(wifiSetup.ssid,wifiSetup.password);
             starting=false;
           } else if (!starting && WiFi.status()==WL_CONNECTED &&
                      WiFi.localIP()!=IPAddress() && WiFi.SSID()==wifiSetup.ssid) {
+            wifiJoinReport.finish();
             if (saveWifiCredential(wifiSetup.ssid,wifiSetup.password)) {
               wifiSetup.saved();
               captiveRestartPending=true;
@@ -2581,9 +2589,10 @@ static void startWifiCaptivePortal()
               wifiSetup.failed("Not saved. Check network limit.");
             }
           } else if (now-joinAt>=18000) {
+            MuseJoin::format(manualWifiError,sizeof manualWifiError,wifiJoinReport.finish());
             WiFi.disconnect(false,false);
             starting=false;
-            wifiSetup.failed("Could not join. Check Wi-Fi and key.");
+            wifiSetup.failed(manualWifiError);
           }
         }
       }
@@ -2620,6 +2629,7 @@ static void startWifiCaptivePortal()
         WiFi.mode(WIFI_STA);
         captivePortalApReady=false;
         setLocalUiDisplayOverride(LOCAL_UI_CAPTIVE_PORTAL,false);
+        wifiFailText[0]=0;
         portalJoined=true;
         return;
       } else if (!joining && now-lastSavedScanMs>=30000) {
@@ -4185,7 +4195,7 @@ static void keyb(void* pdata)
   uint32_t candidateSince = 0;
   uint32_t adcPressedAtMs = 0;
 #if ENABLE_MUSE_LMS
-  bool haDeferred=false;
+  bool presetDeferred=false;
 #endif
   bool adcLongPressSent = false;
   uint32_t volumePressedAt = 0;
@@ -4197,6 +4207,10 @@ static void keyb(void* pdata)
       // The portal owns the physical controls. Do not also trigger PTT,
       // preset, mute or USB display actions while entering a password.
       adcHeldButton=candidate=-1;
+#if ENABLE_MUSE_LMS
+      presetDeferred=false;
+      buttonHint=MuseGestures::Hint::None;
+#endif
       CLICK2E=CLICK2B=CLICK1E=CLICK1B=false;
       delay(30);
       continue;
@@ -4211,15 +4225,15 @@ static void keyb(void* pdata)
     }
     if (candidate != adcHeldButton && now - candidateSince >= 25) {
 #if ENABLE_MUSE_LMS
-      if (haDeferred) {
+      if (presetDeferred) {
         if (candidate==-1) {
-          const auto held=now-adcPressedAtMs;
+          const auto held=candidateSince-adcPressedAtMs;
           if (alarmSounding) pushAdcButtonEvent(adcHeldButton);
-          else if (held>=2000 && audioModeCurrent()==AudioMode::Radio)
+          else if (held>=MuseGestures::favoriteMs && audioModeCurrent()==AudioMode::Radio)
             storeFavorite=adcHeldButton;
-          else if (!MuseHA::stationHold(adcHeldButton,held)) pushAdcButtonEvent(adcHeldButton);
+          else pushAdcButtonEvent(adcHeldButton);
         }
-        haDeferred=false;
+        presetDeferred=false;
       }
 #endif
       if (adcHeldButton == sw3 && candidate == -1 && !adcLongPressSent &&
@@ -4228,13 +4242,8 @@ static void keyb(void* pdata)
         if (alarmSounding || settingsMenuOpen.load()) checkTapPending.store(true);
         else if (MuseDuplex::control.mode!=MuseDuplex::Mode::Off) {
           MuseDuplex::control.stop();
-        } else if (now-adcPressedAtMs>=2000 && MuseDuplex::control.paired) {
-          if (!MuseHA::active()) duplexMenuPending=true;
         } else if (MuseHA::active()) {
           MuseHA::cancel();
-        } else if (now-adcPressedAtMs<2000 && !lmsBrowserIsOpen() &&
-                   MuseHA::stationHold(3,now-adcPressedAtMs)) {
-          // A one-second CHECK shortcut leaves both longer holds intact.
         } else
 #endif
         checkTapPending.store(true);
@@ -4245,9 +4254,9 @@ static void keyb(void* pdata)
       adcLongPressSent = waking;
       if (!waking && adcButton >= sw0 && adcButton <= sw2) {
 #if ENABLE_MUSE_LMS
-        haDeferred=!settingsMenuOpen.load() && (MuseHA::connected() || audioModeCurrent()==AudioMode::Radio) && MuseDuplex::control.mode==MuseDuplex::Mode::Off &&
+        presetDeferred=!settingsMenuOpen.load() && audioModeCurrent()==AudioMode::Radio && MuseDuplex::control.mode==MuseDuplex::Mode::Off &&
             !captivePortalApReady && !BSettings && !Bdonate && !lmsBrowserIsOpen() && !modSta;
-        if (!haDeferred)
+        if (!presetDeferred)
 #endif
           pushAdcButtonEvent(adcButton);
         printf("ADC preset event button=%d raw=%d diff=%d\n",
@@ -4257,6 +4266,10 @@ static void keyb(void* pdata)
                (millis() - adcPressedAtMs) >= ADC_SETTINGS_HOLD_MS) {
       adcLongPressSent = true;
 #if ENABLE_MUSE_LMS
+      if (alarmSounding) {
+        checkTapPending.store(true);
+        continue;
+      }
       MuseDuplex::control.stop();
       MuseHA::cancel();
 #endif
@@ -4266,7 +4279,7 @@ static void keyb(void* pdata)
     }
 
     //   printf("CLICK1 = %d   CLICK2 = %d\n", gpio_get_level(CLICK1), gpio_get_level(CLICK2));
-    // Resolve VOL holds on release so Info never masks the 3 s wake-mic action.
+    // A configured wake word reserves the single VOL hold for its local mic gate.
     const bool volumePressed = gpio_get_level(CLICK1) == 0;
     if (volumePressed && !CLICK1B && !CLICK1E) {
       CLICK1E = true;
@@ -4277,19 +4290,29 @@ static void keyb(void* pdata)
       CLICK1E = false;
       if (!BSettings && !settingsMenuOpen.load() && !Bdonate && !modSta && !captivePortalApReady &&
           !(usbDisplayPlaybackActive || usbDisplayActive()) &&
-          millis() - volumePressedAt >= 1200) {
+          millis() - volumePressedAt >= 600) {
 #if ENABLE_MUSE_LMS
-        if (millis()-volumePressedAt>=3000 && (MuseHA::wakeConfig()&15) &&
-            (MuseHA::wakeArmed() || (!audioInfoVisible && !lmsBrowserIsOpen())))
-          MuseHA::toggleWake();
-        else
+        const auto gesture=MuseGestures::volume(millis()-volumePressedAt,(MuseHA::wakeConfig()&15)!=0);
+        if (gesture==MuseGestures::Volume::Mic &&
+            (MuseHA::wakeArmed() || (!audioInfoVisible && !lmsBrowserIsOpen()))) {
+          const int word=int(MuseHA::wakeConfig()&15);
+          wakeButtonRequest.store(MuseHA::wakeArmed() ? -word : word);
+        }
+        if (gesture==MuseGestures::Volume::Info) audioInfoToggle.store(true);
+#else
+        if (millis()-volumePressedAt>=1200) audioInfoToggle.store(true);
 #endif
-          audioInfoToggle.store(true);
       } else {
         CLICK1B = true;
       }
     }
 
+#if ENABLE_MUSE_LMS
+    buttonHint=MuseGestures::hint(adcButton==sw3 && adcHeldButton==sw3 && !adcLongPressSent,now-adcPressedAtMs,
+        presetDeferred && adcButton==adcHeldButton ? adcHeldButton : -1,
+        CLICK1E && !volumeWaking && !settingsMenuOpen && !modSta && !BSettings,millis()-volumePressedAt,
+        (MuseHA::wakeConfig()&15)!=0,MuseHA::wakeArmed());
+#endif
     if ((gpio_get_level(CLICK2) == 0) && (CLICK2B == false)) CLICK2E = true;
     if ((gpio_get_level(CLICK2) == 1) && (CLICK2E == true)) {
       CLICK2B = true;
@@ -5248,29 +5271,16 @@ void setup() {
   } else {
     WiFi.mode(WIFI_STA);
     wifiMultiFromList(wifiMulti, wifiList, wifiCount);
-    //   wifiMulti.run();
   }
-  const uint32_t connectTimeoutMs = 20000;
-  // Keep the last reason a join failed (not our own disconnects).
-  const wifi_event_id_t failEvent = WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
-    const auto& d = info.wifi_sta_disconnected;
-    if (d.reason == WIFI_REASON_ASSOC_LEAVE) return;
-    wifiFailReason = d.reason;
-    const size_t n = d.ssid_len < sizeof wifiFailSsid ? d.ssid_len : sizeof wifiFailSsid - 1;
-    memcpy(wifiFailSsid, d.ssid, n);
-    wifiFailSsid[n] = 0;
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
+    wifiJoinReport.disconnected(info.wifi_sta_disconnected.reason);
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
-  bool wifiJoined = !wifiSetupPortalNeeded && wifiMulti.run(connectTimeoutMs) == WL_CONNECTED;
+  BootJoin bootJoin;
+  wifiJoinReport.start();
+  const bool wifiJoined = !wifiSetupPortalNeeded && MuseJoin::join(bootJoin,wifiList,wifiCount);
+  const int joinReason=wifiJoinReport.finish();
   if (!wifiSetupPortalNeeded && !wifiJoined) {
-    // The first join after power-on sometimes fails: try once more.
-    debugPrintf("WiFi: first try failed (status %d), trying again\n", (int)WiFi.status());
-    WiFi.disconnect();
-    delay(500);
-    wifiJoined = wifiMulti.run(15000) == WL_CONNECTED;
-  }
-  WiFi.removeEvent(failEvent);
-  if (!wifiSetupPortalNeeded && !wifiJoined) {
-    wifiFailMessage();
+    MuseJoin::format(wifiFailText,sizeof wifiFailText,joinReason);
     debugPrintf("WiFi failed: %s\n", wifiFailText);
   }
   if (wifiJoined) {
@@ -5406,7 +5416,7 @@ void setup() {
 }
 
 
-// ---- Settings menu: CHECK held for 5 s------------------------------------
+// ---- Settings menu: CHECK held for 1.2 s------------------------------------
 // A list over the body like the LMS browser. The lower knob moves and a click
 // selects; buttons 1/2/3 are Exit/Select/Back, a CHECK tap exits.
 static SettingsMenu settingsMenu;
@@ -5613,6 +5623,28 @@ static void settingsMenuKey(ListKey key)
   uiSettings = settingsMenu.values();   // values apply while they change
   applyScreenSettings(previousSleep);
   switch (result) {
+    case SettingsResult::Share:
+#if ENABLE_MUSE_LMS
+      if (MuseDuplex::control.paired.load() && !MuseHA::active()) {
+        closeSettingsMenu();
+        duplexMenuPending=true;
+        break;
+      }
+#endif
+      settingsMenu.setStatus("Unavailable");
+      savingShownUntil=millis()+1800;
+      break;
+    case SettingsResult::Shortcut1: case SettingsResult::Shortcut2:
+    case SettingsResult::Shortcut3: case SettingsResult::ShortcutCheck:
+#if ENABLE_MUSE_LMS
+      if (MuseHA::triggerShortcut(unsigned(result)-unsigned(SettingsResult::Shortcut1))) {
+        closeSettingsMenu();
+        break;
+      }
+#endif
+      settingsMenu.setStatus("HA offline");
+      savingShownUntil=millis()+1800;
+      break;
     case SettingsResult::Diagnostics:
       closeSettingsMenu();
       audioInfoToggle.store(true);
@@ -5999,10 +6031,17 @@ static bool duplexFooter(bool visible) {
   if (!visible || lmsBrowserIsOpen() || audioInfoVisible) {
     if (control.mode!=Mode::Off) control.stop();
     if (MuseHA::active()) MuseHA::cancel();
+    if (previous && visible && audioInfoVisible) {
+      tft.fillRect(0,218,320,BODY_BOTTOM-218,TFT_BLACK);
+      footerDirty=true;
+    }
     previous=0;
     return false;
   }
   if (alarmSounding || favoriteUntil || alarmClock.state==MuseAlarm::Snoozed) {
+    const int bannerId=alarmSounding ? 50 : favoriteUntil ? 51+favoriteSlot : 55;
+    // Do not repeatedly blank a static acknowledgement while it is visible.
+    if (bannerId==previous && millis()-lastDraw<500) return true;
     char text[44];
     if (alarmSounding) snprintf(text,sizeof text,"Alarm %s   1 Snooze   3 Stop",MuseAlarm::label(alarmClock.state));
     else if (favoriteUntil && favoriteSlot) snprintf(text,sizeof text,"Saved to preset %d",favoriteSlot);
@@ -6015,7 +6054,27 @@ static bool duplexFooter(bool visible) {
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(TFT_BLACK,0xFCE0);
     tft.drawString(text,160,229,2);
-    previous=0;
+    tft.setTextDatum(TL_DATUM);
+    previous=bannerId;
+    lastDraw=millis();
+    return true;
+  }
+  const auto hint=buttonHint.load();
+  if (hint!=MuseGestures::Hint::None && control.mode==Mode::Off && !MuseHA::active()
+#ifdef MUSE_RECOVERY_B
+      && !museUpdateOwnsDial()
+#endif
+      ) {
+    const int id=30+int(hint);
+    if (previous!=id || millis()-lastDraw>=350) {
+      tft.fillRect(0,218,320,22,0x0864);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(TFT_WHITE,0x0864);
+      tft.drawString(MuseGestures::text(hint),160,229,2);
+      tft.setTextDatum(TL_DATUM);
+      previous=id;
+      lastDraw=millis();
+    }
     return true;
   }
   char line[35]{};
@@ -6077,7 +6136,7 @@ static bool duplexFooter(bool visible) {
     const char* text=menu ? "Share: 1 USB PC   2 MIC   3 Cancel" :
         m==Mode::Usb ? (live ? "LIVE USB to MA   CHECK: stop" : "USB armed   CHECK: stop") :
         m==Mode::Mic ? (live ? "LIVE MIC to MA   CHECK: stop" : "MIC armed   CHECK: stop") :
-        "Hold VOL: info    Hold CHECK: setup";
+        "Hold CHECK for Settings";
     tft.drawString(text,160,229,2);
     tft.setTextDatum(TL_DATUM);
     lastDraw=millis();
@@ -6264,6 +6323,13 @@ void loop() {
 #endif
 
 #if ENABLE_MUSE_LMS
+  const int micRequest=wakeButtonRequest.exchange(0);
+  if (micRequest && int(MuseHA::wakeConfig()&15)==abs(micRequest) &&
+      MuseHA::wakeArmed()!=(micRequest>0) &&
+      (micRequest<0 || (!settingsMenuOpen && !captivePortalApReady && !BSettings &&
+                       !Bdonate && !modSta && !audioInfoVisible && !lmsBrowserIsOpen()))) {
+    MuseHA::toggleWake();
+  }
   if (duplexMenuPending.exchange(false) && !settingsMenuOpen.load() && !MuseHA::active() && !BSettings && !Bdonate && !captivePortalApReady &&
       !lmsBrowserIsOpen() && !audioInfoVisible && !modSta && !emptyPresetAt) {
     adcButtonEvents.fetch_and(~7UL);

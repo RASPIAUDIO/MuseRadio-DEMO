@@ -30,7 +30,7 @@ def exercise(panel):
                 panel.root.update()
                 time.sleep(.002)
             duration = time.perf_counter() - start
-            assert duration >= 4.95 and ui.get_page() == SETTINGS
+            assert 1.15 <= duration < 3.5 and ui.get_page() == SETTINGS
             print(f"CHECK to Settings {duration:.3f} s")
         c.event_generate("<ButtonRelease-1>", x=x, y=y)
         assert panel.check_at is None
@@ -52,7 +52,7 @@ def exercise(panel):
         assert ui.get_selection() == 1-i%2
     print(f"80 wheel events, mean {statistics.mean(times):.2f} ms, max {max(times):.2f} ms")
     for j,title in enumerate(["Connections","Settings > Screen","Settings > Sources",None,
-                              "Audio","Voice","Settings > System","About","Alarm clock"]):
+                              "Audio","Voice","Settings > System","About","Alarm clock","Actions"]):
         if j:
             turn()
         select()

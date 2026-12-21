@@ -282,8 +282,8 @@ void voiceUp() {
   phase=Stage::Pending;
   show("Sending to Assist...");
 }
-bool stationHold(unsigned index,uint32_t duration) {
-  if (index>=4 || duration<1000 || !online) return false;
+bool triggerShortcut(unsigned index) {
+  if (index>=4 || !online) return false;
   presses.fetch_or(1U<<index);
   return true;
 }

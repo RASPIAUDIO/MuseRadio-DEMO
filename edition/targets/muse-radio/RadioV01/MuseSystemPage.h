@@ -56,7 +56,7 @@ a{color:#8ad6ff}nav{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
 #consoleLog{white-space:pre-wrap;overflow-wrap:anywhere;max-height:13rem;overflow:auto}
 </style>
 <section id="screen"><h2>Display &amp; sources</h2>
-<p>Hold CHECK for 5 seconds to open Settings on the radio. Turn the station knob to move and press to select. Tap CHECK to exit.</p>
+<p>Hold CHECK for 1.2 seconds to open Settings on the radio. Turn the station knob to move and press to select. Tap CHECK to exit.</p>
 <form id="displayForm"><div id="displayOptions"></div>
 <button class="primary">Save display, sources and alarm</button> <output id="displayResult"></output></form>
 <small id="sleepLeft"></small>
@@ -72,7 +72,7 @@ a{color:#8ad6ff}nav{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
 <output id="lmsResult" aria-live="polite"></output></form></section>
 <div id="advanced" hidden>
 <section id="network"><h2>Network</h2><dl><dt>Wi-Fi address</dt><dd id="lmsIp"></dd><dt>Signal</dt><dd id="lmsSignal"></dd></dl>
-<p>Hold CHECK for 5 seconds and choose Connections → Wi-Fi portal to change networks, or open Wi-Fi in the USB configurator.</p></section>
+<p>Hold CHECK for 1.2 seconds and choose Connections → Wi-Fi portal to change networks, or open Wi-Fi in the USB configurator.</p></section>
 <section id="hardware"><h2>Hardware</h2><dl><dt>Board</dt><dd>Muse Radio · ESP32-S3</dd>
 <dt>Codec</dt><dd>ES8388 · I²S duplex</dd><dt>LMS output</dt><dd>32-bit PCM processing · 24-bit DAC input · up to 96 kHz (beta)</dd><dt>USB</dt><dd>Speaker, microphone &amp; serial</dd>
 <dt>CPU 0 / 1 (sampled)</dt><dd id="loads"></dd><dt>Free internal RAM</dt><dd id="ram"></dd><dt>Free PSRAM</dt><dd id="psram"></dd></dl>
@@ -93,7 +93,7 @@ R"HTML(<section><h2>Services</h2>
 )HTML"
 #if ENABLE_MUSE_LMS
 R"HTML(<h3>Sendspin Duplex</h3>
-<p>Pair with Music Assistant first. Hold CHECK on the radio for 2 seconds and release. Press <b>1</b> to share PC audio over USB or <b>2</b> to share the microphone. Press <b>3</b> to cancel.</p>
+<p>Pair with Music Assistant first. Hold CHECK for 1.2 seconds and choose <b>Actions → Sendspin share</b>. Press <b>1</b> to share PC audio over USB or <b>2</b> to share the microphone. Press <b>3</b> to cancel.</p>
 <p>In Music Assistant, select the Muse under Live sources and play it on another speaker. Keep this radio out of the destination group to avoid feedback. Tap CHECK to stop. Local volume and mute do not mute the shared input.</p>
 <output id="duplexState" aria-live="polite">Off</output>
 <button id="stopInput" type="button" disabled>Stop sharing</button>
@@ -107,7 +107,7 @@ R"HTML(<h3>Sendspin Duplex</h3>
 <output id="haResult" aria-live="polite"></output>
 </div>
 <p>Hold the station knob until MIC ON appears. Keep holding while you speak and release to send. Limit 15 seconds. Tap CHECK to cancel. Choose your Assist pipeline in Home Assistant.</p>
-<p>Hold 1, 2, 3 or CHECK for one second for a Home Assistant event. Release CHECK before 2 seconds. Set the Music Assistant player entity and station URIs in Home Assistant to play stations. Allow device actions for playback. Short taps keep their usual functions.</p>
+<p>Choose <b>Settings → Actions</b> and select HA shortcut 1, 2, 3 or CHECK to send the corresponding Home Assistant hold event. Set the Music Assistant player entity and station URIs in Home Assistant to play stations. Allow device actions for playback. Short taps keep their usual functions.</p>
 <form id="wakeForm">
 <h3>Hands-free voice · microWakeWord</h3>
 <output id="wakeState" aria-live="polite"></output>
@@ -146,7 +146,7 @@ R"HTML(<section id="irPanel"><h2>Infrared remote</h2>
 )HTML"
 #endif
 R"HTML(<section id="radioSettings"><h2>Radio Settings</h2>
-<p>Press 1, 2 or 3 on the radio to play a preset, even during USB playback. Hold 1, 2 or 3 for two seconds during internet radio playback to replace that favorite. Tap CHECK to switch back. Hold CHECK for 5 seconds to open setup.</p>
+<p>Press 1, 2 or 3 on the radio to play a preset, even during USB playback. Hold 1, 2 or 3 for two seconds during internet radio playback to replace that favorite. Tap CHECK to switch back. Hold CHECK for 1.2 seconds to open setup.</p>
 <p>Select a button below to edit its station.</p>
 <details id="directory"><summary>Find stations with Radio Browser</summary>
 <p>Search the public directory by country code, genre or language. Your browser needs internet access.</p>

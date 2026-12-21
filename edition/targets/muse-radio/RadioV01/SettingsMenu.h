@@ -2,7 +2,8 @@
 // The on-device settings menu, drawn as a ListView. Host-portable: the owner
 // stores the values and applies them (tools/lms-view-sim can drive it).
 //
-//   Settings portal >    Wi-Fi networks and radio presets (web portal)
+//   Connections     >    Wi-Fi portal and service status
+//   Actions         >    Sendspin sharing and Home Assistant shortcuts
 //   Screen          >    Colour, Brightness, Off on battery, Off on USB power,
 //                        Clock when off (dim clock instead of black), Time zone
 //   Sources         >    Start-up source (Radio, USB audio, Squeezelite or the last
@@ -22,6 +23,7 @@ enum class SettingsResult : uint8_t {
   Changed,     // a value was kept: store it
   Portal,      // open the settings portal
   Diagnostics, Update,
+  Share, Shortcut1, Shortcut2, Shortcut3, ShortcutCheck,
   Restart,     // confirmed
   ForgetWifi,  // confirmed
   Close,       // leave the menu

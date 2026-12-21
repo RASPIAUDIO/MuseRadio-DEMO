@@ -54,7 +54,7 @@ The bar shows elapsed time and the digits show time remaining. In these simulato
 
 Turquoise arrows mean the Muse is listening locally. A red microphone means Sendspin microphone sharing, a recent voice transmission to Assist or USB microphone capture. Playing music over USB alone does not turn it red.
 
-**From the radio**, hold **CHECK** for five seconds. Open **Voice → Wake word**, press the lower dial to edit, choose a phrase and press again to confirm. Exit with **CHECK**. Listening starts on the playback screen, including USB audio, and resumes after restart. A word saved by older firmware needs one confirmation on the radio. Changing sensitivity locally preserves your listening choice.
+**From the radio**, hold **CHECK** for 1.2 seconds (five seconds in B38). Open **Voice → Wake word**, press the lower dial to edit, choose a phrase and press again to confirm. Exit with **CHECK**. Listening starts on the playback screen, including USB audio, and resumes after restart. A word saved by older firmware needs one confirmation on the radio. Changing sensitivity locally preserves your listening choice.
 
 Connect a microphone to the Muse. The radio listens locally for **one selected phrase at a time**. Try starting preset 3 first. This works without Home Assistant, a token or a voice server.
 
@@ -86,7 +86,7 @@ From the playback screen, press and hold the **lower dial**. Wait for the red **
 
 ![Front panel showing the lower station dial to hold and the CHECK button to cancel](../docs/guide/voice-dial.svg)
 
-The 0.4-second delay keeps a short click available for selection. Tap **CHECK** while holding to discard your question. Holding for 15 seconds also discards it. The upper dial still controls volume, mute and audio information.
+The 0.4-second delay keeps a short click available for selection. Tap **CHECK** while holding to discard your question. Holding for 15 seconds also discards it. The upper dial controls volume and mute. Hold it for three seconds to toggle a configured wake microphone. Audio information is always available in **Settings → Audio → Diagnostics**.
 
 ## What you need
 

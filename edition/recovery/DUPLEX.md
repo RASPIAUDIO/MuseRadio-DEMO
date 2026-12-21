@@ -7,7 +7,7 @@ The player advertises a single live input as well as a loudspeaker. Choose the s
 ## Share an input
 
 1. Pair the radio with a Sendspin server supporting the source role. Check **System → Sendspin Duplex** for **Off · ready**. Starting or reconnecting leaves sharing off.
-2. On the regular playback screen, hold the physical **✓ CHECK** button for about two seconds and release before five seconds. Five seconds still opens setup.
+2. In B39, hold **✓ CHECK** for 1.2 seconds, then select **Actions → Sendspin share**. In B38, hold CHECK for two seconds and release before five.
 3. When the orange selector appears, press **1** to send audio from the PC's USB output, **2** for the microphone input, or **3** to cancel. Choose within 12 seconds. For USB, select the Muse as the computer's speaker and start playback.
 4. In Music Assistant select a **different speaker** as destination. Open [Live sources](https://www.music-assistant.io/player-support/sendspin/) and play the Muse input. A red **LIVE MIC** or **LIVE USB** banner indicates that PCM is being submitted for transmission. Orange means armed. Confirm that the destination actually plays audio.
 5. Tap **✓** to stop sharing locally or click **Stop sharing** in System. Try another remote start. Sharing requires fresh consent on the radio. Normal CHECK source switching resumes after sharing stops.

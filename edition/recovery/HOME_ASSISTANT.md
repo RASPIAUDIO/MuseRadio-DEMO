@@ -27,16 +27,17 @@ B30 introduced [local wake words](VOICE.md). To use Assist hands-free, pair firs
 | Gesture on the playback page | Effect |
 | --- | --- |
 | Tap 1, 2, 3 or CHECK | Existing presets and source switching |
-| Hold 1, 2 or 3 for at least 1 s, release | Shortcut event 1–3 and optional assigned station |
-| Hold CHECK 1 s, release before 2 s | Shortcut event 4 and optional assigned station |
-| Hold CHECK 2–5 s with a paired server | Existing B27 Share chooser |
+| Hold CHECK for 1.2 s | Open Settings (B39) |
+| Settings → Actions → HA shortcut 1, 2 or 3 | Shortcut event 1–3 and optional assigned station |
+| Settings → Actions → HA shortcut CHECK | Shortcut event 4 and optional assigned station |
+| Settings → Actions → Sendspin share | Choose an input on a paired radio |
 | Tap the station dial | Keep the current selection or navigation action |
 | Hold the station dial for 0.4 s | Wait for the red **MIC ON** banner. Keep the dial pressed while you speak and release to send the question to Assist. |
 | Tap the volume dial | Mute or unmute |
-| Hold the volume dial for 1.2 s, then release | Toggle audio information |
+| Hold the volume dial, then release | With a wake word, toggle the wake mic after 3 s. Otherwise toggle audio information after 1.2 s |
 | Tap CHECK during Assist | Cancel and return to normal playback |
 
-A shortcut is a Home Assistant **event** entity. For example, in the automation editor choose the **Shortcut 2** entity, trigger on its state change and select your scene as the action. Leave **Station 2** empty for that use. The HA holds operate while connected, outside the browser and input chooser. Ordinary button functions remain available offline.
+A shortcut is a Home Assistant **event** entity. For example, in the automation editor choose the **Shortcut 2** entity, trigger on its state change and select your scene as the action. Leave **Station 2** empty for that use. The B39 Actions menu preserves the four existing event IDs and the `hold` event type. It requires a connection. Ordinary button functions remain available offline.
 
 ## Signal paths and privacy
 
@@ -102,4 +103,4 @@ The isolated HA instance also reported unavailable camera and Bluetooth dependen
 
 ## Listening checklist
 
-Try a station, USB playback, LMS, AirPlay and Sendspin. For each, ask a short question and check the red indicator, audible answer, displayed text and correct return volume. Check CHECK cancellation, unplugged network, a second question, mute, the USB microphone and USB settings. Verify each hold once in HA and check the ordinary short taps again. Disable HA to return to the standalone configuration.
+Try a station, USB playback, LMS, AirPlay and Sendspin. For each, ask a short question and check the red indicator, audible answer, displayed text and correct return volume. Check CHECK cancellation, unplugged network, a second question, mute, the USB microphone and USB settings. Verify each shortcut once in HA and check the ordinary short taps again. Disable HA to return to the standalone configuration.

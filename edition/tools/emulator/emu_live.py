@@ -199,15 +199,16 @@ class Panel(Device):
             return
         if self.last_progress is None:
             self.bus.send(wire.analog_drive(now + 2 * MS, 1, 728))
-        if elapsed < 5350:
-            remaining = max(1, 5 - elapsed // 1000)
+        hold_ms = 1550 if os.getenv("MUSE_PANEL_B39") else 5350
+        if elapsed < hold_ms:
+            remaining = max(1, (hold_ms - elapsed + 999) // 1000)
             if self.last_progress != remaining:
                 print("HOLD", remaining, flush=True)
                 self.last_progress = remaining
         elif self.last_progress:
             self.bus.send(wire.analog_drive(now + 2 * MS, 1, 3200))
             self.last_progress = 0
-        elif elapsed >= 5900:
+        elif elapsed >= hold_ms + 550:
             with (a.out / "boot.log").open("rb") as stream:
                 stream.seek(self.log_start)
                 opened = b"Settings menu opened" in stream.read()
@@ -256,6 +257,18 @@ class Panel(Device):
                                      (48600,"adc 728"),(48800,"adc 3200"),(50600,"vu"),(51000,"quit")])
                 else:
                     sequence.append((22600,"quit"))
+                if os.environ.get("MUSE_PANEL_B39")=="1":
+                    # Test the shorter CHECK gesture and the new menu on real ADC input.
+                    sequence[3]=(14050,"adc 3200")
+                    sequence.insert(3,(13300,"check-hint"))
+                    sequence.pop()
+                    sequence.extend([(51200,"adc 728"),(52750,"adc 3200")])
+                    sequence.extend((53700+230*i,"turn 7 6") for i in range(9))
+                    sequence.extend([(56300,"adc 1830"),(56500,"adc 3200"),(57800,"actions"),
+                                     (58200,"adc 728"),(58400,"adc 3200"),(59800,"quit")])
+                if os.environ.get("MUSE_B39_BUTTONS")=="1":
+                    from button_smoke import steps
+                    sequence=steps()
                 if os.environ.get("MUSE_FIRST_BOOT")=="1":
                     from wifi_smoke import steps
                     sequence=steps()
