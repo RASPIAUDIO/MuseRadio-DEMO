@@ -1,0 +1,6 @@
+# Muse Radio with 8 MiB PSRAM. Keep the 64 KiB internal reserve for DMA
+# and explicitly internal allocations. Large ordinary allocations prefer PSRAM.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=512
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM=y
+CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y

@@ -13,6 +13,7 @@ void mn_airplay2_artwork(const uint8_t *data, size_t size);
 #include <unistd.h>
 
 #include "esp_log.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -563,7 +564,8 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
 #endif
 
     if (request_uses_rtsp(req)) {
-      static uint8_t body[1024];
+      // /info response text and plist are task-only scratch, never PCM or DMA.
+      static EXT_RAM_BSS_ATTR uint8_t body[1024];
       size_t body_len =
           bplist_build_info_response(body, sizeof(body), device_id, device_name,
                                      pk, 32, features, protocol_version);
@@ -579,7 +581,7 @@ static void handle_get(int socket, rtsp_conn_t *conn, const rtsp_request_t *req,
       return;
     }
 
-    static char body[4096];
+    static EXT_RAM_BSS_ATTR char body[4096];
     plist_t p;
 
     plist_init(&p, body, sizeof(body));

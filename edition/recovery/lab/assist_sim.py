@@ -6,17 +6,20 @@ from pathlib import Path
 from aioesphomeapi import APIClient
 from aioesphomeapi.model import VoiceAssistantEventType as V, Event, TextState
 
-def provision(image):
+def provision(image, *, jarvis=False):
     global key
     key=os.urandom(32)
     wake='wake,data,u32,65537\n' if os.getenv('MUSE_TEST_VERIFY') else ''
+    if jarvis:
+        # Lab NVS only. Simulate a locally confirmed Hey Jarvis (WakePolicy.h).
+        wake=f'wake,data,u32,{(1<<18) | 3}\n'
     Path('ha.csv').write_text('key,type,encoding,value\nmuse-ha,namespace,,\napi,data,hex2bin,'+key.hex()+'\n'+wake)
     subprocess.run([sys.executable,'-m','esp_idf_nvs_partition_gen','generate','ha.csv','ha.bin','0x5000'],check=True)
     data=Path('ha.bin').read_bytes()
     assert len(data)==0x5000
     image[0x9000:0xe000]=data
 
-async def run(wire,button,clock,waitfor,press,api,pc=None):
+async def run(wire,button,clock,waitfor,press,api,pc=None,select_action=None):
     await waitfor(lambda:clock()>9000,60)
     for i in range(10):
         try:
@@ -46,7 +49,7 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
         names={e.name:e.key for e in entities}
         print('entities',list(names))
         buttons = {'Radio stop', 'Radio resume'}
-        if status['firmware']=='2.0-squeezelite-b41':
+        if status['firmware'] in ('2.0-squeezelite-b41','2.0-squeezelite-b42'):
             assert len(names)==12 and buttons.issubset(names)
         else:
             assert len(names)==10
@@ -70,7 +73,10 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
         print('text entity state updates',len(inputs),flush=True)
         # The ADC simulator powers up midrange, which looks like key 1.
         await press(3200,250)
-        await press(1450,1250)
+        if int(status['firmware'].rsplit('-b',1)[1])>=39:
+            await select_action(1)
+        else:
+            await press(1450,1250)
         print('buttons',len(inputs),'calls',len(calls),flush=True)
         await waitfor(lambda:calls and any(isinstance(v,Event) and v.event_type=='hold' for v in inputs))
         assert calls[0].service=='media_player.play_media'

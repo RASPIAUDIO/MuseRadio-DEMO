@@ -1,5 +1,7 @@
 // Muse S3 binding for the S31 Squeezelite core. Licensed under GPL-3.0-or-later.
 #include "esp_pthread.h"
+#include "esp_attr.h"
+#include <string.h>
 #include "esp_mac.h"
 #include "esp_wifi.h"
 #include "esp_timer.h"
@@ -30,7 +32,8 @@ static atomic_bool connected, paused, cancelled;
 // A packet while idle must never change the active radio or USB volume.
 static uint8_t mixer_level = 100;
 _Static_assert(BYTES_PER_FRAME == 8, "Muse LMS expects Q31 stereo");
-static ISAMPLE_T block[256 * 2];
+// Software staging only. The I2S driver owns its separate internal DMA buffers.
+static EXT_RAM_BSS_ATTR ISAMPLE_T block[256 * 2];
 static unsigned pending;
 static char player_name[64] = "Muse Radio";
 static char server[64];
@@ -47,7 +50,15 @@ int pthread_create_name(pthread_t *thread, pthread_attr_t *attr,
     esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
     cfg.thread_name = name;
     cfg.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    // Priming the 896 KiB output ring can keep decode runnable for a
+    // second. Leave core 0 available for 10 ms mic frames and local wake.
+    // Keep playback and SlimProto mobile. Optional artwork can wait.
+    if (!strcmp(name, "decode")) cfg.pin_to_core = 1;
     cfg.prio = 4;
+    // Socket bursts fill a separate 384 KiB ring. They can yield to wake
+    // (3) without lowering the priority of PCM output or the protocol.
+    if (!strcmp(name, "stream")) cfg.prio = 2;
+    if (!strcmp(name, "lms-art")) cfg.prio = 1;
     if (esp_pthread_set_cfg(&cfg) != ESP_OK) return ENOMEM;
     return pthread_create(thread, attr, run, arg);
 }

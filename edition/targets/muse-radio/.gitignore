@@ -6,3 +6,4 @@ managed_components/
 sdkconfig.*
 !sdkconfig.defaults
 !sdkconfig.network-preview.defaults
+!sdkconfig.squeezelite.defaults

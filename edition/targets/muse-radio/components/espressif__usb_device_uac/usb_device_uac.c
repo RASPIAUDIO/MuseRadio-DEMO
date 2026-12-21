@@ -5,6 +5,7 @@
  */
 
 #include <string.h>
+#include <stdatomic.h>
 #include <inttypes.h>
 #include <ctype.h>
 #include "freertos/FreeRTOS.h"
@@ -78,7 +79,7 @@ typedef struct {
     size_t mic_bytes_per_frame;
     uint32_t spk_frame_accum;
     uint32_t mic_frame_accum;
-    bool spk_active;
+    atomic_bool spk_active;
     bool mic_active;
 } uac_device_t;
 
@@ -95,6 +96,9 @@ static uint32_t status_sent, status_read, status_done;
 void tud_audio_int_done_cb(uint8_t port) { (void)port; __atomic_fetch_add(&status_done, 1, __ATOMIC_RELAXED); }
 uint32_t muse_usb_status(unsigned field) {
     return __atomic_load_n(field==0 ? &status_sent : field==1 ? &status_done : &status_read, __ATOMIC_RELAXED);
+}
+bool muse_usb_speaker_open(void) {
+    return s_uac_device && atomic_load(&s_uac_device->spk_active);
 }
 int muse_usb_host_level(void) {
     if (!s_uac_device) return -1;
@@ -259,6 +263,7 @@ void tud_mount_cb(void)
 // Invoked when device is unmounted
 void tud_umount_cb(void)
 {
+    if (s_uac_device) s_uac_device->spk_active = false;
     ESP_LOGI(TAG, "USB unmounted");
 }
 
@@ -703,6 +708,7 @@ esp_err_t uac_device_init(uac_device_config_t *config)
     }
     s_uac_device = calloc(1, sizeof(uac_device_t));
     ESP_RETURN_ON_FALSE(s_uac_device != NULL, ESP_ERR_NO_MEM, TAG, "Failed to allocate memory for uac device");
+    atomic_init(&s_uac_device->spk_active, false);
     s_uac_device->user_cfg.output_cb = config->output_cb;
     s_uac_device->user_cfg.input_cb = config->input_cb;
     s_uac_device->user_cfg.cb_ctx = config->cb_ctx;

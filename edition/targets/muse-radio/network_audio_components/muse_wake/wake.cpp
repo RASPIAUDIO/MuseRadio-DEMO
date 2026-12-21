@@ -160,7 +160,9 @@ bool start(Callback callback) {
   queue=xQueueCreateWithCaps(20,sizeof(Frame),caps);
   if (!queue) return false;
   static TaskHandle_t task=nullptr;
-  if (xTaskCreatePinnedToCoreWithCaps(worker,"local-wake",16384,nullptr,2,&task,0,caps)==pdPASS) return true;
+  // Run above LMS read-ahead (2) but below PCM output and mic capture.
+  // Keep the 20-frame bound so backlog cannot outlive the AEC history.
+  if (xTaskCreatePinnedToCoreWithCaps(worker,"local-wake",16384,nullptr,3,&task,0,caps)==pdPASS) return true;
   vQueueDeleteWithCaps(queue); queue=nullptr; return false;
 }
 unsigned probability() { return score; }

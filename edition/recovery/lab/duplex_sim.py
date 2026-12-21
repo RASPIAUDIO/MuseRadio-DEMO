@@ -122,7 +122,7 @@ import wire
 def make_image():
     image=bytearray(FF*SIZE)
     player=(build/'firmware.bin').read_bytes()
-    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in range(28,42)) and b'Live sources' in player
+    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in range(28,43)) and b'Live sources' in player
     assert player[12:14]==b'\x09\0' and sha256(player[:-32]).digest()==player[-32:]
     assert sha256((build/'partitions.bin').read_bytes()).hexdigest()=='72939a5b7e10eaffda4d6696090afdd161999256f465556107cdbc30e400d1ff'
     assert b'Lab FM' in seed.read_bytes() and seed.stat().st_size==917504
@@ -178,6 +178,21 @@ async def press(mv,ms):
     now=clock()
     adc(mv,now+50);adc(3200,now+50+ms)
     await waitfor(lambda:clock()>now+ms+650)
+
+async def select_action(index):
+    # B39+ uses Settings -> Actions for Sendspin (0) and HA (1..4).
+    async def turn(ticks):
+        at=clock()+100
+        for tick in range(ticks):
+            for i,pin in enumerate((7,6,7,6)):
+                wire.send(button,wire.gpio_drive((at+230*tick+3*(i+1))*1000000,pin,int(i>=2)))
+        await waitfor(lambda:clock()>at+230*ticks+430)
+    await press(728,1550)
+    assert (await asyncio.to_thread(api))['display']['menu']
+    await turn(9)
+    await press(1830,220)
+    if index: await turn(index)
+    await press(1830,220)
 
 async def run():
     from aiosendspin.server.roles.source.v1 import SourceV1Role
@@ -263,15 +278,7 @@ async def run():
         print('before buttons',(await asyncio.to_thread(api))['duplex'])
         # B39 moved Share out of the hold gesture and into Settings.
         if int(status['firmware'].rsplit('-b',1)[1])>=39:
-            await press(728,1550)
-            assert (await asyncio.to_thread(api))['display']['menu']
-            at=clock()+100
-            for tick in range(9):
-                for i,pin in enumerate((7,6,7,6)):
-                    wire.send(button,wire.gpio_drive((at+230*tick+3*(i+1))*1000000,pin,int(i>=2)))
-            await waitfor(lambda:clock()>at+2500)
-            await press(1830,220)  # Actions
-            await press(1830,220)  # Sendspin share
+            await select_action(0)
         else:
             await press(728,2600)
         state=(await asyncio.to_thread(api))['duplex']
@@ -461,7 +468,7 @@ if __name__=='__main__':
             sys.exit()
         if voice:
             pc=lambda:child([sys.executable,__file__,'--pc',lab],'pc.log')
-            asyncio.run(assist_sim.run(wire,button,clock,waitfor,press,api,pc if kind=='assist-usb' else None))
+            asyncio.run(assist_sim.run(wire,button,clock,waitfor,press,api,pc if kind=='assist-usb' else None,select_action))
         else:asyncio.run(run())
     if kind=="wake-pause" or (voice and os.getenv("MUSE_TEST_WAKE")):sys.exit()
     # Read the emulated DAC after esp-emu has flushed the wave files.

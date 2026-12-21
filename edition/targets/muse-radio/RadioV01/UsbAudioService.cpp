@@ -498,7 +498,14 @@ void pcmOutputTask(void*)
       continue;
     }
     if (writeLen == 0) {
+#if ENABLE_MUSE_LMS
+      // The speaker queue drains well before the 1.5 s source timeout.
+      // An empty queue is expected after SET_INTERFACE(0). A stalled
+      // open endpoint must still count, even when the host is muted.
+      if (muse_usb_speaker_open()) addUnderrun();
+#else
       addUnderrun();
+#endif
       s_prebufferReady = false;
       continue;
     }

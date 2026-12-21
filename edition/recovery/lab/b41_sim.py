@@ -1,11 +1,12 @@
-"""B41 integrated bench. Run under unshare -Urn, in an empty directory.
-Usage: b41_sim.py LAB WEB BUILD SEED [seconds]
+"""B41/B42 integrated bench. Run under unshare -Urn, in an empty directory.
+Usage: b41_sim.py LAB WEB BUILD SEED [seconds] [--jarvis | --jarvis-phrase FILE]
+The optional phrase is synthetic mono PCM at 16 kHz, signed 16-bit little-endian.
 Needs esp-emu, aioesphomeapi, esp-idf-nvs-partition-gen, ffmpeg and aiosendspin.
 No access to a physical radio or a real HA instance. Generates synthetic audio.
 """
 from pathlib import Path
 import asyncio, json, socket, struct, subprocess, sys, time, threading
-import http.client
+import http.client, os, plistlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import assist_sim
 from layout import APP, FS, T, SEL, SIZE, FF, BL, install, digest, sha256
@@ -16,7 +17,12 @@ from aiosendspin.noise.trust_store import InMemoryServerPairingStore
 from aiosendspin.server.server import SendspinServer
 
 LAB, WEB, BUILD, SEED=(Path(s).resolve() for s in sys.argv[1:5])
-duration=int(sys.argv[5]) if len(sys.argv)>5 else 90
+duration=int(sys.argv[5]) if len(sys.argv)>5 and not sys.argv[5].startswith('--') else 90
+phrase=None
+if '--jarvis-phrase' in sys.argv[5:]:
+    phrase=Path(sys.argv[sys.argv.index('--jarvis-phrase')+1]).resolve(strict=True)
+    assert 0<phrase.stat().st_size<=320000 and phrase.stat().st_size%2==0
+jarvis=phrase is not None or '--jarvis' in sys.argv[5:]
 host,radio='10.89.0.1','10.89.0.2'
 starts=ends=sent=covers=queries=0
 peers=[]
@@ -27,14 +33,15 @@ def image():
     player=(BUILD/'firmware.bin').read_bytes()
     seed=SEED.read_bytes()
     assert len(seed)==917504 and all(s in seed for s in (b'Lab FM',b'10.89.0.1:9000/lab.mp3',b'myssid'))
-    assert b'2.0-squeezelite-b41\0' in player and sha256(player[:-32]).digest()==player[-32:]
+    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in (41,42))
+    assert sha256(player[:-32]).digest()==player[-32:]
     assert digest((WEB/'bootloader.bin').read_bytes())==BL
     assert digest((BUILD/'partitions.bin').read_bytes())=='72939a5b7e10eaffda4d6696090afdd161999256f465556107cdbc30e400d1ff'
     raw=bytearray(FF*SIZE)
     for at,data in ((0,(WEB/'bootloader.bin').read_bytes()),(T,(BUILD/'partitions.bin').read_bytes()),
                     (SEL,(WEB/'boot_app0.bin').read_bytes()),(FS,seed),(APP,player)):
         install(raw,at,data)
-    assist_sim.provision(raw)
+    assist_sim.provision(raw,jarvis=jarvis)
     Path('emu.bin').write_bytes(raw)
 
 def api(path='/api/system',data=None):
@@ -48,6 +55,20 @@ def api(path='/api/system',data=None):
         return json.loads(out) if path.startswith('/api') else out
     finally:
         c.close()
+
+def receiver_info(protocol):
+    # Both /info response buffers are in PSRAM on the B42 player.
+    with socket.create_connection((radio,7000),timeout=10) as sock:
+        sock.sendall(f'GET /info {protocol}\r\nHost: {radio}\r\nCSeq: 1\r\n\r\n'.encode())
+        with sock.makefile('rb') as f:
+            status=f.readline()
+            assert status.startswith(protocol.encode()+b' 200 '),status
+            headers=http.client.parse_headers(f)
+            size=int(headers['Content-Length'])
+            assert 0<size<=4096
+            body=f.read(size)
+            assert len(body)==size and body.startswith(b'bplist')==(protocol=='RTSP/1.0')
+            return plistlib.loads(body)
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
@@ -132,6 +153,17 @@ async def run():
     Path('status.json').write_text(json.dumps(initial))
     assert all(w in advanced for w in [b'ram_block',b'ram_min',b'Radio stop / resume'])
     ha=await assist_sim.attach()
+    voice_events=[]
+    if jarvis:
+        # The Muse only enables the Assist detector after the peer subscribes.
+        async def begin(*args):
+            voice_events.append('start')
+            return 0
+        async def stop(*args):
+            voice_events.append('stop')
+        async def mic(*args):
+            voice_events.append('audio')
+        ha.subscribe_voice_assistant(handle_start=begin,handle_stop=stop,handle_audio=mic)
     server=SendspinServer(asyncio.get_running_loop(),Identity.generate(),'B41 Lab',
         pairing_store=InMemoryServerPairingStore(),allow_noncompliant_clients=False)
     try:
@@ -146,7 +178,14 @@ async def run():
             for_playback=True,pairing_attempt=PairingAttempt(PairMethod.PAIRING_PSK,pairing_psk=t.pairing_psk,client_id=t.client_id)),25)
         print('PASS connected Sendspin, LMS and ESPHome')
         await asyncio.sleep(4)
-        print('Paired radio', (await asyncio.to_thread(api))['lms'])
+        paired=await asyncio.to_thread(api)
+        assert paired['ha']['connected'] and paired['lms']['connected'] and paired['airplay2_enabled']
+        assert server.get_client(t.client_id).is_connected and paired['audio']['source']=='radio'
+        print('Paired radio',paired['lms'])
+        if jarvis:
+            assert paired['ha']['word']==3 and paired['ha']['armed'] and paired['ha']['detecting']
+            print('PASS Hey Jarvis armed in synthetic lab')
+        lms_peer=peers[-1]
         for k in range(3):
             old=starts
             ha.button_command(names['Radio stop'])
@@ -161,9 +200,19 @@ async def run():
             ha.button_command(names['Radio resume'])
             assert s['audio']['volume']==level and s['audio']['preset']==initial['audio']['preset']
             print('PASS actual radio TCP close and reconnect',k+1,starts,ends,sent)
+        if phrase:
+            assert not voice_events
+            # wake_codec starts feeding the synthetic phrase on the next I2S read.
+            Path('speak').touch()
         send(b'aude\x01\x01')
         send(b'strms1m????'+bytes([16,0,0,48,0,10,0])+struct.pack('>IHI',0,9000,0)
              +b'GET /lms.mp3 HTTP/1.0\r\nHost: lab\r\n\r\n')
+        if phrase:
+            s=await wait(lambda s:s['audio']['source']=='squeezelite'
+                         and s['audio']['input_rate']==44100 and 'audio' in voice_events)
+            assert voice_events.count('start')==1 and s['ha']['wakeDrops']==paired['ha']['wakeDrops']==0
+            print('PASS synthetic Hey Jarvis concurrent with LMS start')
+            return
         s=await wait(lambda s:s['audio']['source']=='squeezelite' and s['audio'].get('title')=='Blue Moon')
         assert not s['audio']['cover_sent']
         print('PASS title before JPEG retry',s['lms']['ram'])
@@ -183,7 +232,12 @@ async def run():
         while True:
             s=await asyncio.to_thread(api)
             m=s['lms']
-            assert s['ha']['connected'] and s['airplay2_enabled'] and m['connected']
+            assert s['ha']['connected'], ('ESPHome disconnected',m['uptime'])
+            assert s['airplay2_enabled'], ('AirPlay disabled',m['uptime'])
+            assert m['connected'] and ready.is_set() and peers[-1] is lms_peer, ('LMS reconnect',m['uptime'])
+            # Real LMS polls status. A silent fake peer hits SlimProto's 35 s
+            # inactivity timeout and can reconnect between two RAM samples.
+            send(b'strmt'+bytes(23))
             assert server.get_client(t.client_id).is_connected
             assert s['audio']['source']=='radio' and starts==old and starts>ends
             row=[m[k] for k in ('uptime','ram','ram_block','ram_min','ram_outside_pct','psram')]
@@ -196,7 +250,22 @@ async def run():
         assert all(s['audio'][k]==0 for k in ('short_writes','buffer_events','radio_missing_buffers'))
         assert s['audio']['output_rate']==44100 and s['audio']['volume']==level
         print('End of soak',s['audio'],s['lms'])
+        if jarvis:
+            assert s['ha']['armed'] and s['ha']['detecting']
+            assert not voice_events, 'Unexpected voice traffic'
+            if initial['firmware']=='2.0-squeezelite-b42':
+                assert s['ha']['wakeDrops']==paired['ha']['wakeDrops']==0, 'Lost wake frames during LMS handoff'
+            print('PASS no voice traffic, wake queue drops',s['ha']['wakeDrops'])
+        print('PASS same LMS connection through soak')
         print('PASS soak, free range',min(v[1] for v in values),max(v[1] for v in values))
+        xml=await asyncio.to_thread(receiver_info,'HTTP/1.1')
+        binary=await asyncio.to_thread(receiver_info,'RTSP/1.0')
+        assert all(xml[key] and xml[key]==binary[key] for key in ('name','deviceid','model'))
+        print('PASS AirPlay HTTP and RTSP receiver info')
+        print('Memory in bytes: paired, steady floor, low watermark, smallest largest block, PSRAM floor',
+              paired['lms']['ram'],*(min(v[j] for v in values) for j in (1,3,2,5)))
+        if initial['firmware']=='2.0-squeezelite-b42':
+            assert paired['lms']['ram']>=65000 and min(v[1] for v in values)>=65000
     finally:
         await ha.disconnect()
         await server.close()
@@ -219,7 +288,21 @@ if __name__=='__main__':
     with open('board.log','xb') as log:
         proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL)
         try:
-            asyncio.run(run())
+            if phrase:
+                tools=LAB/'esp-emu-src/tools'
+                codec=[sys.executable,Path(__file__).with_name('wake_codec.py'),tools,
+                       '5604','i2s','--dout','17','--din','4','--wav','played.wav','--wav-by-rate']
+                time.sleep(.6)  # let the emulator start its co-simulation listener
+                with open('sound.log','xb') as sound:
+                    cp=subprocess.Popen(codec,env={**os.environ,'MUSE_TEST_WAKE':str(phrase)},
+                        stdout=sound,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL)
+                    try:
+                        asyncio.run(run())
+                    finally:
+                        cp.terminate()
+                        cp.wait(timeout=10)
+            else:
+                asyncio.run(run())
         finally:
             proc.terminate()
             proc.wait(timeout=10)
