@@ -95,7 +95,12 @@ bool init() {
 }
 Echo echo;
 struct Frame { unsigned key,seq,end,gen; int16_t pcm[160]; };
-std::atomic<unsigned> config{0},overflow{0};
+// 10 ms per frame. A handoff can occupy both cores for more than 200 ms.
+// Leave two capture frames for the TX delay plus a full echo search window.
+constexpr unsigned queueFrames=36;
+static_assert((queueFrames+2)*Echo::block+Echo::searchReserve<=Echo::size,
+              "Extend the reference history before increasing the wake queue");
+std::atomic<unsigned> config{0},overflow{0},peak{0};
 unsigned seq=0;
 QueueHandle_t queue=nullptr;
 Callback dispatch=nullptr;
@@ -149,7 +154,11 @@ void worker(void*) {
         if (a || b) dispatch(key>>4,(a<0 || b<0)?0:b?Stop:Main);
       }
     });
-    if (uxQueueMessagesWaiting(queue)>3 && (frame.seq&15)==0) vTaskDelay(1);
+    // Yield to lower priorities only while there is ample headroom.
+    if ((frame.seq&15)==0) {
+      const auto pending=uxQueueMessagesWaiting(queue);
+      if (pending>3 && pending<queueFrames/2) vTaskDelay(1);
+    }
   }
 }
 }
@@ -157,11 +166,10 @@ bool start(Callback callback) {
   if (queue) return true;
   dispatch=callback;
   constexpr unsigned caps=MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT;
-  queue=xQueueCreateWithCaps(20,sizeof(Frame),caps);
+  queue=xQueueCreateWithCaps(queueFrames,sizeof(Frame),caps);
   if (!queue) return false;
   static TaskHandle_t task=nullptr;
   // Run above LMS read-ahead (2) but below PCM output and mic capture.
-  // Keep the 20-frame bound so backlog cannot outlive the AEC history.
   if (xTaskCreatePinnedToCoreWithCaps(worker,"local-wake",16384,nullptr,3,&task,0,caps)==pdPASS) return true;
   vQueueDeleteWithCaps(queue); queue=nullptr; return false;
 }
@@ -177,6 +185,9 @@ void feed(const int16_t* mono) {
   Frame frame{cfg,++seq,echo.head.load(),echo.discontinuity.load(),{}};
   memcpy(frame.pcm,mono,sizeof(frame.pcm));
   if (!xQueueSend(queue,&frame,0)) ++overflow;
+  // One producer. This is sampled occupancy, not a count of lost frames.
+  const unsigned pending=uxQueueMessagesWaiting(queue);
+  if (pending>peak.load()) peak.store(pending);
 }
 void reference(unsigned src,unsigned hz,const int32_t* pcm,size_t n) { echo.write(src,hz,pcm,n); }
 unsigned echoLag() { return echo.alignment; }
@@ -185,4 +196,6 @@ unsigned cancelled() { return echo.processed; }
 unsigned resyncs() { return echo.slips; }
 unsigned suppression() { return echo.removed; }
 unsigned drops() { return overflow.load(); }
+unsigned queuePeak() { return peak.load(); }
+unsigned queued() { return queue ? uxQueueMessagesWaiting(queue) : 0; }
 }

@@ -10,12 +10,12 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Muse Radio unified firmware or open its USB settings"></a>
   <br>
-  <strong>B42</strong> · <a href="#install-b42">Installation</a> · <a href="edition/recovery/B42.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
+  <strong>B43</strong> · <a href="#install-b43">Installation</a> · <a href="edition/recovery/B43.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
 </p>
 
-*The two playback screens above are emulator captures with fictional stations and artwork. [B42](edition/recovery/B42.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
+*The two playback screens above are emulator captures with fictional stations and artwork. [B43](edition/recovery/B43.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
 
-> **New in B42** · More free memory for playback, fewer missed wake-word frames when starting LMS, and clearer USB diagnostics. The Muse no longer counts a normal PC stream closure as an underrun. [See the tests and known limits](edition/recovery/B42.md).
+> **New in B43** · AirPlay 2 now avoids an intermittent ten-second connection timeout. A larger microphone queue helps Hey Jarvis keep listening as you switch between Internet radio, USB, AirPlay 2, Sendspin and LMS. [See the tests and known limits](edition/recovery/B43.md).
 >
 > **Since B40** · [Choose your own startup picture](#customize-the-startup-screen) in **System → Startup image** over USB or Wi-Fi. Crop it in your browser and preview the result before saving.
 
@@ -31,7 +31,7 @@
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b42) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b43) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
@@ -45,7 +45,7 @@
 
 **Since B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
 
-> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B42. Confirm a wake word saved before B37 once on the radio.
+> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B43. Confirm a wake word saved before B37 once on the radio.
 
 ## What you can play
 
@@ -102,11 +102,11 @@ Use your own logo or photo for the first two seconds after power-on.
 
 [See the result on the simulated display and read the B40 notes](edition/recovery/B40.md)
 
-## Install B42
+## Install B43
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **Muse Radio unified firmware · B42**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **Muse Radio unified firmware · B43**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Muse Radio unified firmware** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
@@ -495,7 +495,7 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**B42 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-42). On an older layout, [install B42 over USB](#install-b42). Leave **Erase all** off to preserve compatible settings.
+**B43 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-43). On an older layout, [install B43 over USB](#install-b43). Leave **Erase all** off to preserve compatible settings.
 
 **Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
@@ -555,7 +555,7 @@ LMS can transcode a file based on the container, server rules or other players i
 
 The [Squeezelite-ESP32 community](https://github.com/sle118/squeezelite-esp32) built a player for existing Squeezebox libraries, plugins and multiroom systems. We brought the [shared player core](edition/targets/squeezelite-s31/components/squeezelite/) to the Muse Radio S3 and kept the Muse’s own front panel, direct radio player, display, USB audio and ES8388 hardware.
 
-Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) for the [original LMS browser](https://github.com/maito78/MuseRadio-DEMO/commit/9a1af6b9ed847c6e911a90ed63d77d04bdb42219), UI, player and emulator contributions. [Technical history and community credits](edition/MUSE-SQUEEZELITE.md)
+Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) for the [original LMS browser](https://github.com/maito78/MuseRadio-DEMO/commit/9a1af6b9ed847c6e911a90ed63d77d04bdb43219), UI, player and emulator contributions. [Technical history and community credits](edition/MUSE-SQUEEZELITE.md)
 
 ## Build and project history
 
@@ -567,16 +567,17 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/mb42 42
+python recovery/prepare.py F:/mb43 43
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B42 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-42) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B43 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-43) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B43 · AirPlay 2 startup and Hey Jarvis during source changes](edition/recovery/B43.md)
 - [B42 · Internal memory, Hey Jarvis during LMS startup and USB playback diagnostics](edition/recovery/B42.md)
 - [B41 · Radio stop and resume, Home Assistant controls and LMS diagnostics](edition/recovery/B41.md)
 - [B40 · Custom startup image over USB and Wi-Fi](edition/recovery/B40.md)

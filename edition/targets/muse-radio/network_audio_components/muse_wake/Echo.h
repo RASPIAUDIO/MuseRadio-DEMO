@@ -12,7 +12,10 @@ namespace MuseWake {
 // Mono 16 kHz acoustic reference, after the player EQ and before the analog
 // gain. Single producer. The detector never waits for the playback task.
 struct Echo {
-  static constexpr unsigned size=4096,taps=112, block=160;
+  static constexpr unsigned size=8192,taps=112, block=160;
+  // Retain a full search window even when a source switch delays the worker.
+  static constexpr unsigned searchReserve=2048;
+  static_assert(!(size & (size-1)), "Echo ring size must be a power of two");
   struct alignas(16) Buffers {
     int16_t history[size];
     float weight[taps], x[taps+block];
@@ -77,7 +80,7 @@ struct Echo {
   // scheduling jitter in I2S reads and writes. Correlate first differences
   // to avoid locking to bass notes. The search runs outside audio callbacks.
   void align(const int16_t* mic,unsigned end) {
-    if (end<1800 || head.load()-end>1700) return;
+    if (end<1800 || head.load()-end>size-searchReserve) return;
     float best=0;
     int peakAt=0;
     float energy=1;

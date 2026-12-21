@@ -1,4 +1,4 @@
-"""B41/B42 integrated bench. Run under unshare -Urn, in an empty directory.
+"""B41–B43 integrated bench. Run under unshare -Urn, in an empty directory.
 Usage: b41_sim.py LAB WEB BUILD SEED [seconds] [--jarvis | --jarvis-phrase FILE]
 The optional phrase is synthetic mono PCM at 16 kHz, signed 16-bit little-endian.
 Needs esp-emu, aioesphomeapi, esp-idf-nvs-partition-gen, ffmpeg and aiosendspin.
@@ -33,7 +33,7 @@ def image():
     player=(BUILD/'firmware.bin').read_bytes()
     seed=SEED.read_bytes()
     assert len(seed)==917504 and all(s in seed for s in (b'Lab FM',b'10.89.0.1:9000/lab.mp3',b'myssid'))
-    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in (41,42))
+    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in (41,42,43))
     assert sha256(player[:-32]).digest()==player[-32:]
     assert digest((WEB/'bootloader.bin').read_bytes())==BL
     assert digest((BUILD/'partitions.bin').read_bytes())=='72939a5b7e10eaffda4d6696090afdd161999256f465556107cdbc30e400d1ff'
@@ -200,6 +200,9 @@ async def run():
             ha.button_command(names['Radio resume'])
             assert s['audio']['volume']==level and s['audio']['preset']==initial['audio']['preset']
             print('PASS actual radio TCP close and reconnect',k+1,starts,ends,sent)
+        if initial['firmware']=='2.0-squeezelite-b43' and jarvis:
+            assert 0 < s['ha']['wakeQueuePeak'] <= 36
+            assert 0 <= s['ha']['wakeQueued'] <= 36
         if phrase:
             assert not voice_events
             # wake_codec starts feeding the synthetic phrase on the next I2S read.
@@ -253,7 +256,7 @@ async def run():
         if jarvis:
             assert s['ha']['armed'] and s['ha']['detecting']
             assert not voice_events, 'Unexpected voice traffic'
-            if initial['firmware']=='2.0-squeezelite-b42':
+            if initial['firmware'] in ('2.0-squeezelite-b42','2.0-squeezelite-b43'):
                 assert s['ha']['wakeDrops']==paired['ha']['wakeDrops']==0, 'Lost wake frames during LMS handoff'
             print('PASS no voice traffic, wake queue drops',s['ha']['wakeDrops'])
         print('PASS same LMS connection through soak')
@@ -264,7 +267,7 @@ async def run():
         print('PASS AirPlay HTTP and RTSP receiver info')
         print('Memory in bytes: paired, steady floor, low watermark, smallest largest block, PSRAM floor',
               paired['lms']['ram'],*(min(v[j] for v in values) for j in (1,3,2,5)))
-        if initial['firmware']=='2.0-squeezelite-b42':
+        if initial['firmware'] in ('2.0-squeezelite-b42','2.0-squeezelite-b43'):
             assert paired['lms']['ram']>=65000 and min(v[1] for v in values)>=65000
     finally:
         await ha.disconnect()

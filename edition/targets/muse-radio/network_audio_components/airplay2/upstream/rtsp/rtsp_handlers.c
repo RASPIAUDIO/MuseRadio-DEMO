@@ -677,6 +677,7 @@ static void handle_post(int socket, rtsp_conn_t *conn,
     }
 
     size_t response_len = 0;
+    bool verifying_client = false;
     esp_err_t err = ESP_FAIL;
 
     if (body && body_len > 0) {
@@ -693,6 +694,7 @@ static void handle_post(int socket, rtsp_conn_t *conn,
                                   2048, &response_len);
           break;
         case 3:
+          verifying_client = true;
           err = hap_pair_setup_m3(conn->hap_session, body, body_len, response,
                                   2048, &response_len);
           break;
@@ -723,6 +725,13 @@ static void handle_post(int socket, rtsp_conn_t *conn,
     }
 
     free(response);
+    // M3 can successfully produce an M4 error TLV. A transient sender may
+    // proceed directly to encrypted SETUP anyway. Deliver the error, then
+    // close this failed exchange instead of parsing opaque data as RTSP.
+    if (verifying_client && conn->hap_session->pair_setup_transient &&
+        !conn->encrypted_mode) {
+      shutdown(socket, SHUT_RDWR);
+    }
 
   } else if (strstr(req->path, "/pair-verify")) {
     conn->protocol_version = 2;

@@ -4,26 +4,30 @@
 #include "Echo.h"
 #include "../../targets/muse-radio/RadioV01/MuseHASpeech.h"
 // Deterministic reference with short reflections, plus idle-clock bypass.
-void simulate(bool white) {
+void simulate(bool white, unsigned backlog=0) {
  MuseWake::Echo e;
  assert(e.init());e.enabled=true;
  std::mt19937 rng(44);
  int16_t hist[4096]={};
  double orig=0,res=0;
  int n=0;
+ int16_t frames[39][160];
+ assert(backlog<39);
  for(unsigned b=0;b<610;b++){
     int32_t pcm[960];
-    int16_t mic[160];
+    auto input=frames[b%39];
     for(int i=0;i<160;i++,n++){
        int z=int(rng()%16000)-8000;
        if (!white) z=(z+3*hist[(n-1)&4095])/4;
        hist[n&4095]=z;
        for(int a=0;a<6;a++) pcm[6*i+a]=z*65536;
-       mic[i]=hist[(n-545)&4095]/8+hist[(n-576)&4095]/32;
+       input[i]=hist[(n-545)&4095]/8+hist[(n-576)&4095]/32;
     }
     e.write(5,48000,pcm,480);
     assert(e.head==160*(b+1));
-    e.process(mic,e.head,e.discontinuity,[&](int16_t *d,unsigned len){
+    if (b<backlog) continue;
+    auto mic=frames[(b-backlog)%39];
+    e.process(mic,e.head-backlog*160,e.discontinuity,[&](int16_t *d,unsigned len){
         if(b>450)for(unsigned j=0;j<len;j++){
             orig+=double(mic[j])*mic[j];res+=double(d[j])*d[j];
         }
@@ -131,4 +135,4 @@ void simulateRate(unsigned rate, bool sharedUsb=false) {
  free(e.buf);
 }
 
-int main() { simulateRate(44100); simulateRate(48000); simulateRate(48000,true); simulate(false); simulate(true); simulateBursts(); }
+int main() { simulateRate(44100); simulateRate(48000); simulateRate(48000,true); simulate(false); simulate(true); simulate(false,38); simulate(true,38); simulateBursts(); }

@@ -11,6 +11,8 @@ void set(unsigned word,unsigned mask,unsigned epoch,unsigned level=0);
 unsigned probability();
 void feed(const int16_t* mono);
 unsigned drops();
+unsigned queuePeak();
+unsigned queued();
 void reference(unsigned source,unsigned hz,const int32_t* pcm,size_t frames);
 unsigned echoLag();
 unsigned coherence();

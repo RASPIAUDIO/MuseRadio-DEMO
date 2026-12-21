@@ -77,17 +77,6 @@ static int mpi_to_bytes_padded(const mbedtls_mpi *mpi, uint8_t *buf,
   return mbedtls_mpi_write_binary(mpi, buf + (len - mpi_size), mpi_size);
 }
 
-// Helper: trim leading zeros from buffer
-static void trim_leading_zeros(const uint8_t *in, size_t in_len,
-                               const uint8_t **out, size_t *out_len) {
-  while (in_len > 1 && *in == 0) {
-    in++;
-    in_len--;
-  }
-  *out = in;
-  *out_len = in_len;
-}
-
 // Compute M1 = H(H(N)^H(g) || H(I) || s || A || B || K)
 static void compute_m1(uint8_t *out, const uint8_t *h_Ng_xor,
                        const uint8_t *h_I, const uint8_t *salt, size_t salt_len,
@@ -372,22 +361,19 @@ esp_err_t srp_verify_client(srp_session_t *session,
     uint8_t h_I[64];
     crypto_hash_sha512(h_I, (const uint8_t *)"Pair-Setup", 10);
 
-    // Get minimal representations
-    const uint8_t *salt_ptr;
-    size_t salt_len;
-    trim_leading_zeros(session->salt, SRP_SALT_BYTES, &salt_ptr, &salt_len);
-
+    // The salt is an opaque byte string. Include every byte sent in M2,
+    // just as in the password hash above. Only A and B are integers.
     uint8_t A_bytes[SRP_PRIME_BYTES];
     uint8_t B_bytes[SRP_PRIME_BYTES];
     size_t A_len = mpi_to_bytes_min(&A, A_bytes, sizeof(A_bytes));
     size_t B_len = mpi_to_bytes_min(&B, B_bytes, sizeof(B_bytes));
 
-    compute_m1(expected_m1, h_Ng_xor, h_I, salt_ptr, salt_len, A_bytes, A_len,
-               B_bytes, B_len, session->session_key, 64);
+    compute_m1(expected_m1, h_Ng_xor, h_I, session->salt, SRP_SALT_BYTES,
+               A_bytes, A_len, B_bytes, B_len, session->session_key, 64);
   }
 
   // Verify client proof
-  if (memcmp(client_proof, expected_m1, SRP_PROOF_BYTES) != 0) {
+  if (sodium_memcmp(client_proof, expected_m1, SRP_PROOF_BYTES) != 0) {
     ESP_LOGE(TAG, "Client proof verification failed");
     goto cleanup;
   }

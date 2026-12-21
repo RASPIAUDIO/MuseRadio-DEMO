@@ -299,6 +299,8 @@ void status() {
     cJSON_AddNumberToObject(ha,"announceErrors",MuseHA::announcementErrors());
     cJSON_AddNumberToObject(ha,"messages",MuseHA::displayCount());
     cJSON_AddNumberToObject(ha,"wakeDrops",MuseWake::drops());
+    cJSON_AddNumberToObject(ha,"wakeQueuePeak",MuseWake::queuePeak());
+    cJSON_AddNumberToObject(ha,"wakeQueued",MuseWake::queued());
     cJSON_AddNumberToObject(ha,"aecLag",MuseWake::echoLag());
     cJSON_AddNumberToObject(ha,"aecMatch",MuseWake::coherence());
     cJSON_AddNumberToObject(ha,"aecBlocks",MuseWake::cancelled());
