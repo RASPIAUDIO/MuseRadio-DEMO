@@ -3519,7 +3519,11 @@ static const NetworkAudioHooks networkAudioHooks{
 static void servicePlaybackDisplay(bool canDraw)
 {
   static bool repaint = true;
-  if (audioInfoToggle.exchange(false) && canDraw) {
+  const bool infoToggle = audioInfoToggle.exchange(false);
+  // Another screen took the body (stations, browser, settings, clock): the
+  // diagnostics close. Left open unseen, they would swallow every press.
+  if (!canDraw) audioInfoVisible = false;
+  else if (infoToggle) {
     audioInfoVisible = !audioInfoVisible;
     displayON();
     repaint = true;
