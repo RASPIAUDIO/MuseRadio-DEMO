@@ -17,7 +17,11 @@ import urllib.request
 def sample(status, station):
     a, net = status["audio"], status["lms"]
     return dict(up=net["uptime"], rssi=net["rssi"], ram=net["ram"], psram=net["psram"],
-                ha=status["ha"]["connected"], ota=status["update"], http=status["update_http"],
+                ram_min=net.get("ram_min"), ram_block=net.get("ram_block"),
+                outside_pct=net.get("ram_outside_pct"), metadata_deferred=net.get("metadata_deferred"),
+                artwork_deferred=net.get("artwork_deferred"), lms=net.get("connected"),
+                sendspin=status.get("sendspin",{}).get("connected"),
+                stopped=a.get("stopped",False), ha=status["ha"]["connected"], ota=status["update"], http=status["update_http"],
                 source=a["source"], tuned=a["source"] == "radio" and a.get("station") == station,
                 rate=a["output_rate"], buffer=a.get("radio_buffer_bytes"),
                 missing=a.get("radio_missing_buffers"), short=a["short_writes"],
@@ -27,6 +31,8 @@ def sample(status, station):
 def issues(row, prev, elapsed):
     if not row["tuned"]:
         yield "source_changed"
+    elif row.get("stopped"):
+        yield "station_stopped"
     elif not row["rate"] or not row["buffer"]:
         yield "empty_audio"
     if prev:

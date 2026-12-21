@@ -3,6 +3,7 @@
 #include "MuseSystemWeb.h"
 #if ENABLE_MUSE_LMS
 #include "muse_lms.h"
+#include "lms_budget.h"
 #include "MuseDuplex.h"
 #include "MuseHA.h"
 #include "MuseWake.h"
@@ -256,7 +257,15 @@ void playerStatus(cJSON* obj) {
   cJSON_AddNumberToObject(obj, "http_port", muse_lms_http());
   cJSON_AddStringToObject(obj, "ip", WiFi.localIP().toString().c_str());
   cJSON_AddNumberToObject(obj, "rssi", WiFi.RSSI());
-  cJSON_AddNumberToObject(obj, "ram", heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  constexpr unsigned caps=MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  multi_heap_info_t info{};
+  heap_caps_get_info(&info,caps);
+  cJSON_AddNumberToObject(obj, "ram", info.total_free_bytes);
+  cJSON_AddNumberToObject(obj, "ram_min", info.minimum_free_bytes);
+  cJSON_AddNumberToObject(obj, "ram_block", info.largest_free_block);
+  cJSON_AddNumberToObject(obj, "ram_outside_pct", muse_outside_largest(info.total_free_bytes,info.largest_free_block));
+  cJSON_AddNumberToObject(obj, "metadata_deferred", muse_lms_deferred(false));
+  cJSON_AddNumberToObject(obj, "artwork_deferred", muse_lms_deferred(true));
   cJSON_AddNumberToObject(obj, "psram", heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
   cJSON_AddNumberToObject(obj, "cpu0", muse_cpu_percent(0));
   cJSON_AddNumberToObject(obj, "cpu1", muse_cpu_percent(1));
@@ -459,8 +468,8 @@ void museSystemWebRegister() {
     {
       Preferences store;
       MuseRemote::Map current{};
-      if (store.begin("muse-ir",true) && store.getBytesLength("map1")==sizeof(current) &&
-          store.getBytes("map1",&current,sizeof(current))==sizeof(current)) {
+      const size_t bytes=store.begin("muse-ir",true) ? store.getBytesLength("map1") : 0;
+      if (MuseRemote::compatibleMapSize(bytes) && store.getBytes("map1",&current,bytes)==bytes) {
         std::lock_guard<std::mutex> lock(MuseRemote::guard);
         MuseRemote::bindings=current;
       }

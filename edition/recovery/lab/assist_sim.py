@@ -45,7 +45,12 @@ async def run(wire,button,clock,waitfor,press,api,pc=None):
         entities,_=await cli.list_entities_services()
         names={e.name:e.key for e in entities}
         print('entities',list(names))
-        assert len(names)==10 and 'Display message' in names
+        buttons = {'Radio stop', 'Radio resume'}
+        if status['firmware']=='2.0-squeezelite-b41':
+            assert len(names)==12 and buttons.issubset(names)
+        else:
+            assert len(names)==10
+        assert 'Display message' in names
         inputs=[]; calls=[]; starts=[]; audio=[]; cancels=[]
         cli.subscribe_home_assistant_states_and_services(inputs.append,calls.append,lambda *a:None)
         async def begin(*args):

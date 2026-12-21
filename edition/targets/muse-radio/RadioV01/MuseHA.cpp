@@ -3,6 +3,12 @@
 #include "MuseWake.h"
 #include "sendspin_sink.h"
 #include "MuseHAProto.h"
+#include "MuseRadioButtons.h"
+#if __has_include("MuseVersion.h")
+#include "MuseVersion.h"
+#define MUSE_HA_TEXT_(x) #x
+#define MUSE_HA_TEXT(x) MUSE_HA_TEXT_(x)
+#endif
 #include "MuseHASpeech.h"
 #include "MuseDuplex.h"
 #include <Arduino.h>
@@ -524,7 +530,7 @@ struct Session {
       p.number(9,240);
       if (!link.send(97,p)) return false;
     }
-    return link.send(19);
+    return listRadioButtons(link) && link.send(19);
   }
   bool configure(Fields f) {
     uint32_t i=6;
@@ -647,7 +653,12 @@ struct Session {
       case 9:
         p.text(2,host); p.text(3,mac); p.text(4,"2.0.31");
         p.text(6,"Muse Radio Squeezelite"); p.text(8,"raspiaudio.muse-squeezelite");
-        p.text(9,"B31"); p.number(10,80); p.text(12,"RaspiAudio"); p.text(13,"Muse Radio");
+#ifdef MUSE_BUILD
+        p.text(9,"B" MUSE_HA_TEXT(MUSE_BUILD));
+#else
+        p.text(9,"B31");
+#endif
+        p.number(10,80); p.text(12,"RaspiAudio"); p.text(13,"Muse Radio");
         p.number(17,7|8|16|128); // Voice, speaker, encrypted audio, timers, announcements, wake audio
         p.number(19,1);
         return link.send(10,p);
@@ -657,6 +668,7 @@ struct Session {
         for (unsigned i=0;i<6;i++) if (!textState(i)) return false;
         return true;
       case 34: services=true; return true;
+      case 62: radioButton(f); return true;
       case 99: return configure(f);
       case 89: {
         bool on=false,api=false,verify=false;

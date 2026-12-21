@@ -6,6 +6,9 @@
 #include "cJSON.h"
 
 namespace radioMedia {
+static bool radioMediaReady() {
+  return audioModeRadioReady() && !MuseRadioTransport::state.stopped;
+}
 static std::mutex guard;
 static uint32_t stationEpoch, artEpoch;
 static bool fip;
@@ -19,7 +22,7 @@ static uint32_t airEpoch;
 static std::atomic<uint32_t> airAt{},airPos{},airDuration{};
 
 static size_t get(const String& url, uint8_t* dst, size_t limit) {
-  if (!dst || !url.length() || !audioModeRadioReady()) return 0;
+  if (!dst || !url.length() || !radioMediaReady()) return 0;
   esp_http_client_config_t config{};
   config.url=url.c_str();
   config.timeout_ms=3000;
@@ -33,7 +36,7 @@ static size_t get(const String& url, uint8_t* dst, size_t limit) {
   if (esp_http_client_open(h,0)==ESP_OK) {
     auto len=esp_http_client_fetch_headers(h);
     if (esp_http_client_get_status_code(h)==200 && len>=0 && size_t(len)<=limit) {
-      while(n<limit && audioModeRadioReady()) {
+      while(n<limit && radioMediaReady()) {
         int got=esp_http_client_read(h,(char*)dst+n,limit-n);
         if (got<=0) break;
         n+=got;
@@ -74,7 +77,7 @@ static void loadFip(uint32_t epoch) {
   if (!url.startsWith("https://www.radiofrance.fr/s3/") || !server(url).length()) url="";
   // Retain the canonical URL. Some Radio France images have no 120 px derivative.
   std::lock_guard<std::mutex> lock(guard);
-  if (stationEpoch!=epoch || !audioModeRadioReady()) return;
+  if (stationEpoch!=epoch || !radioMediaReady()) return;
   static uint32_t prior;
   static String priorTrack;
   String id=title+"\n"+artist+"\n"+url;
@@ -102,7 +105,7 @@ static void worker(void*) {
       epoch=stationEpoch;
       if (airBytes) {
         bytes=airBytes; airBytes=nullptr; size=airSize; token=airEpoch;
-      } else if (fip && audioModeRadioReady() && (int32_t)(millis()-nextPoll)>=0) {
+      } else if (fip && radioMediaReady() && (int32_t)(millis()-nextPoll)>=0) {
         poll=true;
         nextPoll=millis()+20000;
       }
@@ -115,7 +118,7 @@ static void worker(void*) {
       free(pixels);
       continue;
     }
-    if (!audioModeRadioReady()) continue;
+    if (!radioMediaReady()) continue;
     bool needsClock=poll;
     if (!poll) {
       std::lock_guard<std::mutex> lock(guard);
@@ -156,7 +159,7 @@ static void worker(void*) {
     }
     free(bytes);
     std::lock_guard<std::mutex> lock(guard);
-    if (epoch==stationEpoch && token==artEpoch && audioModeRadioReady()) {
+    if (epoch==stationEpoch && token==artEpoch && radioMediaReady()) {
       if (pixels) setNetworkArtwork(AudioMode::Radio,pixels);
       if (pixels || ++attempts>=3) lastDone=token;
       else retryAt=millis()+5000*attempts;

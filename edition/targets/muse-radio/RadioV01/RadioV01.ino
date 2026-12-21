@@ -22,6 +22,8 @@
 //#include <IRremoteESP8266.h>
 #include <IRrecv.h>
 #include "MuseRemote.h"
+#include "MuseRadioTransport.h"
+MuseRadioTransport::State MuseRadioTransport::state;
 #if ENABLE_MUSE_LMS
 #include "MuseDuplex.h"
 #include "MuseHA.h"
@@ -3411,8 +3413,14 @@ void museNowPlaying(cJSON* obj, AudioMode mode) {
   const PlaybackLabels labels = playbackSources[static_cast<size_t>(mode)];
   portEXIT_CRITICAL(&playbackLabelsLock);
   if (mode==AudioMode::Radio) {
+    cJSON_AddBoolToObject(obj,"stopped",MuseRadioTransport::state.stopped.load());
     cJSON_AddNumberToObject(obj,"preset",station+1);
     cJSON_AddStringToObject(obj,"station",Rname(station));
+    if (MuseRadioTransport::state.stopped) {
+      cJSON_AddBoolToObject(obj,"cover",false);
+      cJSON_AddBoolToObject(obj,"cover_sent",false);
+      return;
+    }
   } else if (labels.station[0]) cJSON_AddStringToObject(obj,"station",labels.station);
   if (labels.title[0]) cJSON_AddStringToObject(obj,"title",labels.title);
   if (labels.subtitle[0]) cJSON_AddStringToObject(obj,"artist",labels.subtitle);
@@ -3722,6 +3730,17 @@ static void servicePlaybackDisplay(bool canDraw)
     data.subtitle=trackLine;
   }
   #endif
+#if ENABLE_MUSE_LMS
+  if (source==AudioMode::Radio && !lmsIdle && MuseRadioTransport::state.stopped) {
+    data.title=Rname(station);
+    data.subtitle="Radio stopped";
+    data.showPlay=true;
+    data.hideTime=true;
+    data.hasCover=false;
+    data.codec=nullptr;
+    networkArt=false;
+  }
+#endif
   // A new source: its icon and name for a second, then the artwork.
   static AudioMode iconSource = AudioMode::Count;
   static uint32_t iconSince = 0;
@@ -4490,6 +4509,7 @@ static void selectUsbOrRadio(bool radio)
   const auto leaving=audioModeCurrent();
   if ((radio && leaving==AudioMode::UsbAudio) || (!radio && leaving==AudioMode::Radio)) museLeaveSource(leaving);
   if (!audioModeSelectRadioOverUsb(radio)) return;
+  if (radio) MuseRadioTransport::state.tune();
   displayON();
   if (audioModeAllows(AudioMode::UsbAudio)) audio.stopSong();
   connected = false;
@@ -4531,6 +4551,7 @@ static void selectSavedStation(int presetIndex)
   lmsPageSelected = false;
 #endif
   station = presetIndex;
+  MuseRadioTransport::state.tune();
   selectUsbOrRadio(true);
   S = presetIndex * 2;
   VS = S;
@@ -4629,6 +4650,12 @@ static void playRadio(void* data)
       continue;
     }
 #if ENABLE_MUSE_LMS
+    if (MuseRadioTransport::state.stopped) {
+      health = {};
+      if (connected) { audio.stopSong(); connected=false; }
+      vTaskDelay(pdMS_TO_TICKS(40));
+      continue;
+    }
     // Close a live stream from its owner task. Unmute reconnects at the live edge.
     if (stopLiveRadio) {
       if ((!muteON && !muteB) || station!=previousStation) stopLiveRadio=false;
@@ -4650,7 +4677,7 @@ static void playRadio(void* data)
     {
       printf("station no %d %s\n", station, Rname(station));
       delay(500);
-      if (!audioModeRadioReady()) continue; // CHECK may have restored USB.
+      if (!audioModeRadioReady() || MuseRadioTransport::state.stopped) continue; // CHECK may have restored USB.
       audio.stopSong();
       connected = false;
       //delay(100);
@@ -4669,7 +4696,7 @@ static void playRadio(void* data)
       setPlaybackLabels(AudioMode::Radio, "", "", false);
 #endif
       const int requestedStation = station;
-      if (!audioModeRadioReady()) continue;
+      if (!audioModeRadioReady() || MuseRadioTransport::state.stopped) continue;
 #if ENABLE_MUSE_LMS
       // Other source owners can invalidate this attempt while DNS or TCP blocks.
       connected = true;
@@ -4684,6 +4711,11 @@ static void playRadio(void* data)
         continue;
       }
 #if ENABLE_MUSE_LMS
+      if (MuseRadioTransport::state.stopped) {
+        audio.stopSong();
+        connected=false;
+        continue;
+      }
       if (!opened) {
         connected = false;
         const auto wait = health.retry(millis());
@@ -4696,13 +4728,13 @@ static void playRadio(void* data)
       if (connected == false) delay(50);
       toDisplay = 2;
     }
-    if (audioModeRadioReady()) audio.loop();
+    if (audioModeRadioReady() && !MuseRadioTransport::state.stopped) audio.loop();
 #if ENABLE_MUSE_LMS
     // A redirect, HTTP error or EOF can stop the decoder after a successful
     // connect. A stalled socket can also stay open without producing PCM.
     const uint32_t now = millis();
     if (connected && station == previousStation && audioModeRadioReady() &&
-        !stopLiveRadio && health.due(now)) {
+        !stopLiveRadio && !MuseRadioTransport::state.stopped && health.due(now)) {
       const bool running = audio.isRunning();
       if (!running || health.stalled(now, museRadioLastWriteMs())) {
         connected = false;
@@ -5099,6 +5131,7 @@ void loadLastOTA(void)
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void setup() {
+  debugLogInit();
   extern void startOnlineServices();
 
 #if ENABLE_MUSE_NETWORK_AUDIO
@@ -5999,6 +6032,13 @@ static MuseRemote::Key readRemote()
       else return key;
       return Key::None;
     }
+#if ENABLE_MUSE_LMS
+    if (MuseRemote::radioToggle(event) && audioModeCurrent()==AudioMode::Radio &&
+        !modSta && !audioInfoVisible && !lmsPageVisible() && !alarmSounding) {
+      MuseRadioTransport::state.request(MuseRadioTransport::Request::Toggle);
+      return Key::None;
+    }
+#endif
     if (key == Key::Mute) muteB = true;
     else if (key == Key::Back && modSta) {
       modSta = false;
@@ -6250,7 +6290,7 @@ static void serviceAlarmClock() {
   const bool wasRinging=alarmClock.ringing();
   alarmClock.tick(schedule,localNow,now,available,fresh,cmd);
   static int previousStation=-1;
-  static bool fromUsb=false;
+  static bool fromUsb=false, wasStopped=false;
   const bool ringing=alarmClock.ringing();
   if (old!=alarmClock.state) {
     printf("Alarm: %s\n",MuseAlarm::label(alarmClock.state));
@@ -6277,6 +6317,7 @@ static void serviceAlarmClock() {
     if (alarmClock.state==MuseAlarm::Connecting) {
       previousStation=station;
       fromUsb=audioModeCurrent()==AudioMode::UsbAudio;
+      wasStopped=MuseRadioTransport::state.stopped;
       stopLiveRadio=false;
       selectSavedStation(pick);
     }
@@ -6290,6 +6331,7 @@ static void serviceAlarmClock() {
     S=VS=station*2;
     staEncoder.setCount(S);
     previousStation=-1;
+    MuseRadioTransport::state.stopped=wasStopped;
     if (fromUsb) selectUsbOrRadio(false);
     if (muteON) stopLiveRadio=true;
     toDisplay=2;
@@ -6329,7 +6371,13 @@ void loop() {
   }
   serviceNetworkConsole();
 #if ENABLE_MUSE_LMS
-  networkAudioRadioLink(connected && !stopLiveRadio && !BSettings && audioModeRadioReady());
+  if (MuseRadioTransport::state.service(started && audioModeCurrent()==AudioMode::Radio &&
+      !lmsPageSelected && !alarmSounding && !captivePortalApReady && !BSettings && !Bdonate)) {
+    displayON();
+    toDisplay=2;
+    printf("[radio] %s\n",MuseRadioTransport::state.stopped ? "stop" : "resume");
+  }
+  networkAudioRadioLink(connected && !MuseRadioTransport::state.stopped && !stopLiveRadio && !BSettings && audioModeRadioReady());
 #endif
   museSystemWebService();
   if (!captivePortalApReady && captiveRestartPending &&
@@ -6772,6 +6820,7 @@ void loop() {
           S = selectedStation * 2;
         }
         station = selectedStation;
+        MuseRadioTransport::state.tune();
         printf("station = %d\n", station);
         staEncoder.setCount(S);
         if (!saveStoredInt("/station", station)) {

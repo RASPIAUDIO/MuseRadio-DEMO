@@ -122,7 +122,7 @@ import wire
 def make_image():
     image=bytearray(FF*SIZE)
     player=(build/'firmware.bin').read_bytes()
-    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in range(28,37)) and b'Live sources' in player
+    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in range(28,42)) and b'Live sources' in player
     assert player[12:14]==b'\x09\0' and sha256(player[:-32]).digest()==player[-32:]
     assert sha256((build/'partitions.bin').read_bytes()).hexdigest()=='72939a5b7e10eaffda4d6696090afdd161999256f465556107cdbc30e400d1ff'
     assert b'Lab FM' in seed.read_bytes() and seed.stat().st_size==917504
@@ -261,7 +261,19 @@ async def run():
         src.request_stop()
         print('PASS no transmission before physical consent')
         print('before buttons',(await asyncio.to_thread(api))['duplex'])
-        await press(728,2600)
+        # B39 moved Share out of the hold gesture and into Settings.
+        if int(status['firmware'].rsplit('-b',1)[1])>=39:
+            await press(728,1550)
+            assert (await asyncio.to_thread(api))['display']['menu']
+            at=clock()+100
+            for tick in range(9):
+                for i,pin in enumerate((7,6,7,6)):
+                    wire.send(button,wire.gpio_drive((at+230*tick+3*(i+1))*1000000,pin,int(i>=2)))
+            await waitfor(lambda:clock()>at+2500)
+            await press(1830,220)  # Actions
+            await press(1830,220)  # Sendspin share
+        else:
+            await press(728,2600)
         state=(await asyncio.to_thread(api))['duplex']
         print('CHECK hold',state)
         assert state['source']=='select'
@@ -363,7 +375,9 @@ if __name__=='__main__':
         claims=[wire.ld(5,wire.field(1,wire.varint(1)))]
         if kind=='wake-pause':claims.append(wire.gpio_claim(1<<48))
         if voice:claims.append(wire.gpio_claim((1<<45)|(1<<48)))
+        claims.append(wire.gpio_claim((1<<6)|(1<<7)))
         wire.send(button,wire.register('panel',*claims))
+        for pin in (6,7): wire.send(button,wire.gpio_drive(0,pin,1))
         if kind=='wake-pause':wire.send(button,wire.gpio_drive(0,48,1))
         if voice:
             wire.send(button,wire.gpio_drive(0,45,1))

@@ -5,7 +5,7 @@
 // in the low word. Keep the legacy address-independent mapping.
 namespace MuseRemote {
 enum class Key : uint16_t {
-  None = 0, Back = 0x906F, Mute = 0x807F, Ok = 0x609F,
+  None = 0, RadioToggle = 1, Back = 0x906F, Mute = 0x807F, Ok = 0x609F,
   Up = 0xA05F, Down = 0x20DF, Left = 0x40BF, Right = 0x50AF,
   Home = 0xC03F, Favorite = 0xD02F, Louder = 0x02FD, Quieter = 0x12ED
 };
@@ -49,8 +49,16 @@ uint32_t nec(const Symbol *s, unsigned count) {
 
 // Full NEC frames distinguish two handsets with the same command byte.
 constexpr Key roles[]={Key::Louder, Key::Quieter, Key::Mute, Key::Left, Key::Right,
-                       Key::Up, Key::Down, Key::Ok, Key::Back, Key::Home, Key::Favorite};
+                       Key::Up, Key::Down, Key::Ok, Key::Back, Key::Home, Key::Favorite,
+                       Key::RadioToggle};
 constexpr unsigned slots=sizeof(roles)/sizeof(roles[0]);
+// Appending the role preserves every index in the 11-slot B40 map.
+inline bool compatibleMapSize(unsigned bytes) {
+  return bytes==11*sizeof(uint32_t) || bytes==slots*sizeof(uint32_t);
+}
+inline bool radioToggle(const Event& e) {
+  return e.key==Key::RadioToggle || (e.key==Key::Ok && e.duration>=900);
+}
 struct Map {
   uint32_t codes[slots]{};
   Key lookup(uint32_t code) const {
@@ -122,7 +130,7 @@ class Decoder {
     Key key = custom_?mapped:static_cast<Key>(raw & 0xFFFF);
     if (!direction(key) && key != Key::Ok && key != Key::Back &&
         key != Key::Home && key != Key::Favorite && key != Key::Mute &&
-        key != Key::Louder && key != Key::Quieter) return {};
+        key != Key::Louder && key != Key::Quieter && !(custom_ && key==Key::RadioToggle)) return {};
     code_ = raw;
     held_ = key;
     last_ = down_ = sent_ = now;

@@ -77,7 +77,11 @@ R"HTML(<section id="player"><h2>Squeezelite / LMS</h2>
 <p>Hold CHECK for 1.2 seconds and choose Connections → Wi-Fi portal to change networks, or open Wi-Fi in the USB configurator.</p></section>
 <section id="hardware"><h2>Hardware</h2><dl><dt>Board</dt><dd>Muse Radio · ESP32-S3</dd>
 <dt>Codec</dt><dd>ES8388 · I²S duplex</dd><dt>LMS output</dt><dd>32-bit PCM processing · 24-bit DAC input · up to 96 kHz (beta)</dd><dt>USB</dt><dd>Speaker, microphone &amp; serial</dd>
-<dt>CPU 0 / 1 (sampled)</dt><dd id="loads"></dd><dt>Free internal RAM</dt><dd id="ram"></dd><dt>Free PSRAM</dt><dd id="psram"></dd></dl>
+<dt>CPU 0 / 1 (sampled)</dt><dd id="loads"></dd><dt>Free internal RAM</dt><dd id="ram"></dd><dt>Internal low water mark</dt><dd id="ram_min"></dd>
+<dt>Largest internal block</dt><dd id="ram_block"></dd>
+<dt title="Includes separate memory regions. A high value alone does not prove a leak.">Free RAM outside largest block</dt><dd id="outside"></dd>
+<dt>Free PSRAM</dt><dd id="psram"></dd>
+<dt>Deferred LMS text / covers</dt><dd id="deferred"></dd></dl>
 <p>Pin assignments are fixed for the Muse Radio.</p></section>
 <section id="nvs"><h2>NVS</h2><p>Saved player configuration · read only</p><pre id="lmsNvs"></pre></section>
 <section id="console"><h2>Console</h2><p>Playback events during this visit</p><pre id="consoleLog"></pre>
@@ -332,7 +336,9 @@ R"HTML( const l=d.lms;
  if(location.pathname==='/advanced'){
    value('lmsIp',l.ip);value('lmsSignal',l.rssi+' dBm');
    value('loads',[l.cpu0,l.cpu1].map(n=>n>=0?n+'%':'—').join(' / '));
-   for(const k of ['ram','psram']) value(k,Math.floor(l[k]/1024)+' KiB');
+   for(const k of ['ram','ram_min','ram_block','psram']) value(k,Number.isFinite(l[k])?(l[k]/1024).toFixed(1)+' KiB':'—');
+   value('outside',Number.isFinite(l.ram_outside_pct)?l.ram_outside_pct+'%':'—');
+   value('deferred',[l.metadata_deferred,l.artwork_deferred].map(v=>v??'—').join(' / '));
    value('lmsNvs',JSON.stringify({enabled:l.enabled,name:l.name,server:l.server},null,2));
    const summary=[by('lmsStatus').textContent,a.source,a.codec||'—',hz(a.output_rate),l.underruns+' LMS underruns'].join(' · ');
    if(summary!==lastEvent){lastEvent=summary;const box=by('consoleLog');box.textContent=[l.uptime+'s  '+summary,...box.textContent.split('\n')].slice(0,40).join('\n');}
@@ -358,7 +364,7 @@ if(location.pathname==='/advanced'){
   document.querySelector('header').insertAdjacentHTML('beforeend','<nav><a href="/system">← Muse Radio</a><a href="#player">Player</a><a href="#audio">Audio</a><a href="#network">Network</a><a href="#hardware">Hardware</a><a href="#nvs">NVS</a><a href="#console">Console</a></nav>');
   by('clearLog').onclick=()=>value('consoleLog','');
 }
-const irLabels=['Volume up','Volume down','Mute','Left','Right','Up','Down','OK','Back','Home / switch source','Favorite / next preset'];
+const irLabels=['Volume up','Volume down','Mute','Left','Right','Up','Down','OK','Back','Home / switch source','Favorite / next preset','Radio stop / resume'];
 const irRole=by('irRole');
 irLabels.forEach((v,i)=>irRole.add(new Option(v,i)));
 let irData;

@@ -4,7 +4,7 @@
 #if ENABLE_MUSE_LMS
 #include "muse_lms.h"
 #include "MuseHTTPClient.h"
-#include "cJSON.h"
+#include <ArduinoJson.hpp>
 #include "lwip/sockets.h"
 #endif
 

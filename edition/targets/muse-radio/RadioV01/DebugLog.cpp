@@ -19,13 +19,16 @@ void museUsbConsole(bool enable) { consoleStarted.store(enable ? millis() : 0); 
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
 #include "usb_device_uac.h"
+#include "esp_heap_caps.h"
 #endif
 
 namespace {
 
 #if ENABLE_USB_DEBUG_CDC
 constexpr size_t LOG_RING_SIZE = 8192;
-uint8_t s_ring[LOG_RING_SIZE];
+// This is queued text, never a USB DMA buffer. The CDC write still uses
+// the internal stack chunk. Keep UART logging even if PSRAM is exhausted.
+uint8_t* s_ring=nullptr;
 size_t s_head = 0;
 size_t s_tail = 0;
 portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -51,7 +54,7 @@ void pushByteLocked(uint8_t value)
 
 void pushLog(const char* data, size_t len)
 {
-  if (!data || len == 0) return;
+  if (!s_ring || !data || len == 0) return;
   portENTER_CRITICAL(&s_mux);
   for (size_t i = 0; i < len; i++) {
     pushByteLocked((uint8_t)data[i]);
@@ -61,7 +64,7 @@ void pushLog(const char* data, size_t len)
 
 size_t popChunk(uint8_t* out, size_t maxLen)
 {
-  if (!out || maxLen == 0) return 0;
+  if (!s_ring || !out || maxLen == 0) return 0;
   portENTER_CRITICAL(&s_mux);
   size_t count = 0;
   while (s_tail != s_head && count < maxLen) {
@@ -74,7 +77,7 @@ size_t popChunk(uint8_t* out, size_t maxLen)
 
 void restoreChunk(const uint8_t* data, size_t len)
 {
-  if (!data || len == 0) return;
+  if (!s_ring || !data || len == 0) return;
   portENTER_CRITICAL(&s_mux);
   for (size_t i = len; i > 0; i--) {
     s_tail = (s_tail + LOG_RING_SIZE - 1) % LOG_RING_SIZE;
@@ -85,6 +88,13 @@ void restoreChunk(const uint8_t* data, size_t len)
 #endif
 
 } // namespace
+
+void debugLogInit()
+{
+#if ENABLE_USB_DEBUG_CDC
+  if (!s_ring) s_ring=static_cast<uint8_t*>(heap_caps_malloc(LOG_RING_SIZE,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+#endif
+}
 
 int debugPrintf(const char* fmt, ...)
 {

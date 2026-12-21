@@ -9,6 +9,9 @@
 #include <cstring>
 #include <new>
 #include "esp_heap_caps.h"
+#if ENABLE_MUSE_LMS && defined(ESP_PLATFORM)
+#include "lms_budget.h"
+#endif
 
 namespace {
 constexpr int X = PlaybackLayout::left;
@@ -90,6 +93,18 @@ void drawDiagnostics(TFT_eSPI& screen, const PlaybackDisplayData& data) {
     snprintf(line, sizeof(line), "%s %lu", data.bufferLabel, (unsigned long)data.bufferEvents);
     screen.drawString(line, X, DIAG_Y + 71, 2);
   }
+#if ENABLE_MUSE_LMS && defined(ESP_PLATFORM)
+  multi_heap_info_t heap{};
+  heap_caps_get_info(&heap,MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  snprintf(line,sizeof(line),"RAM %u KiB free / %u KiB min", unsigned(heap.total_free_bytes/1024),
+           unsigned(heap.minimum_free_bytes/1024));
+  screen.drawString(line,X,DIAG_Y+87,2);
+  snprintf(line,sizeof(line),"Largest %u KiB / %u%% outside",unsigned(heap.largest_free_block/1024),
+           muse_outside_largest(heap.total_free_bytes,heap.largest_free_block));
+  screen.drawString(line,X,DIAG_Y+103,2);
+  snprintf(line,sizeof(line),"PSRAM %u KiB free",unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)/1024));
+  screen.drawString(line,X,DIAG_Y+119,2);
+#endif
   screen.setTextPadding(0);
 }
 

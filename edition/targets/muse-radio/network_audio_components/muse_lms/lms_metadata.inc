@@ -1,3 +1,13 @@
+#include "lms_budget.h"
+
+// Keep document nodes out of the default (internal) heap. Do not change
+// cJSON hooks globally. Only this polling task uses this allocator.
+struct LmsStatusAllocator : ArduinoJson::Allocator {
+  void* allocate(size_t n) override { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
+  void* reallocate(void* p, size_t n) override { return heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
+  void deallocate(void* p) override { free(p); }
+};
+
 // Runs on a separate low priority task. Only query the connected LMS host.
 // No credentials, third-party URLs or redirects are used for artwork.
 static size_t readLmsResponse(const String& url, const char* request, uint8_t* output, size_t limit) {
@@ -32,8 +42,7 @@ void muse_lms_stop_request(uint32_t ip, uint16_t port, const char* mac) {
 void muse_lms_refresh(uint32_t token, uint32_t ip, uint16_t port, const char* mac) {
   static uint32_t previousToken;
   static String previousTrack;
-  static uint32_t retry;
-  static unsigned attempts;
+  static LmsCoverRetry retry;
   char addr[INET_ADDRSTRLEN], query[164];
   if (!inet_ntop(AF_INET, &ip, addr, sizeof(addr))) return;
   const String root = String("http://") + addr + ":" + String(port);
@@ -44,27 +53,23 @@ void muse_lms_refresh(uint32_t token, uint32_t ip, uint16_t port, const char* ma
   if (!json) return;
   size_t n = readLmsResponse(root+"/jsonrpc.js", query, json, limit);
   json[n] = 0;
-  auto* reply = n ? cJSON_Parse(reinterpret_cast<char*>(json)) : nullptr;
+  LmsStatusAllocator storage;
+  ArduinoJson::JsonDocument reply(&storage);
+  const bool valid=n && !ArduinoJson::deserializeJson(reply, static_cast<const uint8_t*>(json), n);
   free(json);
-  if (!reply) return;
-  auto* result = cJSON_GetObjectItemCaseSensitive(reply, "result");
-  auto* item = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result, "playlist_loop"), 0);
-  auto field = [item](const char* key) {
-    auto* value = cJSON_GetObjectItemCaseSensitive(item, key);
-    return cJSON_IsString(value) ? value->valuestring : "";
-  };
+  if (!valid) return;
+  auto result=reply["result"].as<ArduinoJson::JsonObjectConst>();
+  auto item=result["playlist_loop"][0].as<ArduinoJson::JsonObjectConst>();
+  auto field = [item](const char* key) { return item[key] | ""; };
   String title(field("title")), artist(field("artist")), album(field("album"));
   String stationName(field("remote_title")), artwork(field("artwork_url")), coverId(field("coverid"));
-  auto* duration=cJSON_GetObjectItemCaseSensitive(result,"duration");
-  auto* remote=cJSON_GetObjectItemCaseSensitive(result,"remote");
-  auto* current=cJSON_GetObjectItemCaseSensitive(result,"current_title");
-  if (!title.length() && cJSON_IsString(current)) title=current->valuestring;
-  const bool live=(cJSON_IsTrue(remote) || (cJSON_IsNumber(remote) && remote->valueint))
-            && (!cJSON_IsNumber(duration) || duration->valuedouble<=0);
+  const char* current=result["current_title"] | "";
+  if (!title.length()) title=current;
+  const double seconds=result["duration"].as<double>();
+  const bool live=(result["remote"].as<bool>() || result["remote"].as<int>()!=0) && seconds<=0;
   if (!live) stationName="";
-  if (live && !stationName.length() && cJSON_IsString(current) &&
-      title!=current->valuestring && !strstr(current->valuestring,"://"))
-    stationName=current->valuestring;
+  if (live && !stationName.length() && *current &&
+      title!=current && !strstr(current,"://")) stationName=current;
   // Some streams send their file name or address as the title
   // ("franceculture-hifi.aac"): one word with a short extension, or a URL.
   // Show the station's name instead.
@@ -72,17 +77,16 @@ void muse_lms_refresh(uint32_t token, uint32_t ip, uint16_t port, const char* ma
     const int ext=int(title.length())-title.lastIndexOf('.');
     if (title.indexOf("://")>=0 || (title.lastIndexOf('.')>0 && ext>=3 && ext<=5)) title="";
   }
-  const double seconds = cJSON_IsNumber(duration) ? duration->valuedouble : 0;
-  auto* position=cJSON_GetObjectItemCaseSensitive(result,"time");
-  if (cJSON_IsNumber(position) && !live) {
+  auto position=result["time"];
+  if (position.is<double>() && !live) {
     // Only a real gap (a seek): small differences are network and buffer delay.
-    const int32_t offset=int32_t(position->valuedouble*1000)-int32_t(muse_lms_elapsed());
+    const int32_t offset=int32_t(position.as<double>()*1000)-int32_t(muse_lms_elapsed());
     lmsOffsetMs=offset>2000 ? offset : 0;
     // Once the silent hold is over, the new stream plays: the offset is final.
     const uint32_t hold=lmsHoldUntil.load();
     if (offset>2000 && (!hold || (int32_t)(millis()-hold)>=0)) lmsResumePending=false;
   }
-  cJSON_Delete(reply);
+  reply.clear();
   if (!title.length() && stationName.length()) title=stationName;
   if (!title.length() || !lms.owns(token)) return;
   const String track = title + "\n" + artist + "\n" + album + "\n" + stationName +
@@ -90,16 +94,24 @@ void muse_lms_refresh(uint32_t token, uint32_t ip, uint16_t port, const char* ma
   lmsLive=live;
   lmsDurationMs=!live && seconds>0 ? uint32_t(seconds*1000) : 0;   // reply already freed
   if (token == previousToken && previousTrack == track) {
-    if (!retry || (int32_t)(millis()-retry)<0) return;
+    if (!retry.ready(millis())) return;
   } else {
-    attempts=0;
+    previousToken=token;
+    previousTrack=track;
+    retry={};
     lms.metadata(token,title.c_str(),artist.length()?artist.c_str():album.c_str(),stationName.c_str());
     lms.artwork(token,nullptr);
   }
-  retry=++attempts<3 ? millis()+4500 : 0;
+  // Retry the same cover later without clearing a visible title or
+  // counting low memory as a server failure. Always re-check the token.
+  if (!muse_lms_memory_ready(true)) {
+    muse_lms_defer_art();
+    retry.defer(millis());
+    return;
+  }
   constexpr size_t maxArt = 128 * 1024;
   auto* jpeg = static_cast<uint8_t*>(heap_caps_malloc(maxArt, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (!jpeg) return;
+  if (!jpeg) { muse_lms_defer_art(); retry.defer(millis()); return; }
   size_t size = readLmsResponse(root+"/music/current/cover_150x150.jpg?player="+mac, nullptr, jpeg, maxArt);
   void* pixels = size && lms.owns(token) ? events.decodeArtwork(jpeg, size) : nullptr;
   // Only accept relative, image-specific LMS paths. Never fetch an arbitrary
@@ -120,10 +132,10 @@ void muse_lms_refresh(uint32_t token, uint32_t ip, uint16_t port, const char* ma
     }
   }
   free(jpeg);
-  if (pixels) {
-    if (lms.artwork(token, pixels)) retry=0;
-    free(pixels);
-  }
-  previousToken = token;
-  previousTrack = track;
+  if (pixels && lms.owns(token) && lms.artwork(token,pixels)) retry={};
+  else if (!muse_lms_memory_ready(true)) {
+    muse_lms_defer_art();
+    retry.defer(millis());
+  } else retry.failed(millis());
+  free(pixels);
 }

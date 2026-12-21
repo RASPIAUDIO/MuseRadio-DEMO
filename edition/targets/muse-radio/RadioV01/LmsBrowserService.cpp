@@ -7,6 +7,8 @@
 #include <atomic>
 #include <mutex>
 #include "esp_heap_caps.h"
+#include <new>
+#include "freertos/idf_additions.h"
 #include "esp_mac.h"
 #include "lwip/sockets.h"
 #include "muse_lms.h"
@@ -45,8 +47,8 @@ std::atomic<uint8_t> pendingResult{(uint8_t)BrowserResult::None};
 std::atomic<bool> repaint{true};
 
 std::mutex viewMutex;
-ListView published;      // written by the task
-ListView shown;          // on screen (loop only)
+struct Views { ListView published, shown; };
+Views* views=nullptr;    // lifetime of the browser task, no allocation per scroll
 bool shownValid = false;
 uint32_t closeAtMs = 0;     // loop only: close after "Playing"
 
@@ -55,7 +57,7 @@ void publish()
   ListView view;
   browser.snapshot(view);
   std::lock_guard<std::mutex> lock(viewMutex);
-  if (activeGeneration == generation.load()) published = view;
+  if (activeGeneration == generation.load()) views->published = view;
 }
 
 void progress(void*) { publish(); }
@@ -187,12 +189,18 @@ void run(void*)
 bool ensureTask()
 {
   if (task) return true;
+  if (!views) {
+    auto* storage=heap_caps_malloc(sizeof(Views), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!storage) return false;
+    views=new (storage) Views{};
+  }
   uint8_t mac[6];
   if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK)
     snprintf(playerId, sizeof playerId, MACSTR, MAC2STR(mac));
   queue = xQueueCreate(16, sizeof(Message));
   // HTTP and JSON parsing need a larger stack than the peripheral tasks.
-  if (!queue || xTaskCreatePinnedToCore(run, "lms_browser", 8192, nullptr, 1, &task, 0) != pdPASS) {
+  if (!queue || xTaskCreatePinnedToCoreWithCaps(run, "lms_browser", 8192, nullptr, 1, &task, 0,
+                                                 MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
     printf("LMS browser: task start failed\n");
     if (queue) vQueueDelete(queue);
     queue = nullptr;
@@ -248,7 +256,7 @@ void lmsBrowserClose()
     std::lock_guard<std::mutex> lock(viewMutex);
     ++generation;
     pendingResult = (uint8_t)BrowserResult::None;
-    published = ListView{};
+    views->published = ListView{};
   }
   xQueueReset(queue);
   if (pendingVolume.load() >= 0) send(C_VOLUME);   // the reset dropped it
@@ -326,8 +334,9 @@ bool lmsBrowserService(TFT_eSPI& tft)
   ListView view;
   {
     std::lock_guard<std::mutex> lock(viewMutex);
-    view = published;
+    view = views->published;
   }
+  auto& shown=views->shown;
   const bool full = repaint.exchange(false) || !shownValid;
   static uint32_t restingSince = 0;
   if (full || view.serial != shown.serial) restingSince = now;

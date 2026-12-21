@@ -1,0 +1,228 @@
+"""B41 integrated bench. Run under unshare -Urn, in an empty directory.
+Usage: b41_sim.py LAB WEB BUILD SEED [seconds]
+Needs esp-emu, aioesphomeapi, esp-idf-nvs-partition-gen, ffmpeg and aiosendspin.
+No access to a physical radio or a real HA instance. Generates synthetic audio.
+"""
+from pathlib import Path
+import asyncio, json, socket, struct, subprocess, sys, time, threading
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import assist_sim
+from layout import APP, FS, T, SEL, SIZE, FF, BL, install, digest, sha256
+from aiosendspin.noise.keys import Identity
+from aiosendspin.noise.pairing import PairMethod, PairingAttempt
+from aiosendspin.noise.pairing_token import decode_psk_token
+from aiosendspin.noise.trust_store import InMemoryServerPairingStore
+from aiosendspin.server.server import SendspinServer
+
+LAB, WEB, BUILD, SEED=(Path(s).resolve() for s in sys.argv[1:5])
+duration=int(sys.argv[5]) if len(sys.argv)>5 else 90
+host,radio='10.89.0.1','10.89.0.2'
+starts=ends=sent=covers=queries=0
+peers=[]
+ready=threading.Event()
+
+def image():
+    assert __debug__ and not list(Path.cwd().iterdir())
+    player=(BUILD/'firmware.bin').read_bytes()
+    seed=SEED.read_bytes()
+    assert len(seed)==917504 and all(s in seed for s in (b'Lab FM',b'10.89.0.1:9000/lab.mp3',b'myssid'))
+    assert b'2.0-squeezelite-b41\0' in player and sha256(player[:-32]).digest()==player[-32:]
+    assert digest((WEB/'bootloader.bin').read_bytes())==BL
+    assert digest((BUILD/'partitions.bin').read_bytes())=='72939a5b7e10eaffda4d6696090afdd161999256f465556107cdbc30e400d1ff'
+    raw=bytearray(FF*SIZE)
+    for at,data in ((0,(WEB/'bootloader.bin').read_bytes()),(T,(BUILD/'partitions.bin').read_bytes()),
+                    (SEL,(WEB/'boot_app0.bin').read_bytes()),(FS,seed),(APP,player)):
+        install(raw,at,data)
+    assist_sim.provision(raw)
+    Path('emu.bin').write_bytes(raw)
+
+def api(path='/api/system',data=None):
+    c=http.client.HTTPConnection(radio,80,timeout=10)
+    try:
+        c.request('GET' if data is None else 'POST',path,data,{'X-Muse-Settings':'1',
+                  'Content-Type':'application/x-www-form-urlencoded'})
+        res=c.getresponse()
+        out=res.read()
+        assert res.status==200,(path,res.status)
+        return json.loads(out) if path.startswith('/api') else out
+    finally:
+        c.close()
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*a): pass
+    def reply(self,mime,payload):
+        self.send_response(200)
+        self.send_header('Content-Type',mime)
+        self.send_header('Content-Length',str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+    def do_GET(self):
+        global covers,starts,ends,sent
+        if self.path.startswith('/music/'):
+            covers+=1
+            # Fail both current and fallback on the first attempt.
+            if covers<=2: self.send_error(404)
+            else: self.reply('image/jpeg',jpeg)
+        elif self.path.startswith('/lab.mp3') or self.path.startswith('/lms.mp3'):
+            live=self.path.startswith('/lab')
+            self.send_response(200)
+            self.send_header('Content-Type','audio/mpeg')
+            if not live: self.send_header('Content-Length',str(len(mp3)*15))
+            self.end_headers()
+            if live: starts+=1
+            try:
+                for _ in range(10000 if live else 15):
+                    for i in range(0,len(mp3),2048):
+                        self.wfile.write(mp3[i:i+2048])
+                        if live: sent+=1
+                        time.sleep(.025)
+            except OSError: pass
+            finally:
+                if live: ends+=1
+        else: self.send_error(404)
+    def do_POST(self):
+        global queries
+        data=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if data['params'][1][0]=='status': queries+=1
+        result={'current_title':'Lab FM','remote':1,'duration':0,'playlist_loop':[
+            {'title':'Blue Moon','remote_title':'Lab FM','artist':'Lab Trio','coverid':'badc0ffe'}]}
+        self.reply('application/json',json.dumps({'result':result,'id':1}).encode())
+
+def discover():
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as udp:
+        udp.bind(('',3483))
+        while True:
+            data,addr=udp.recvfrom(1024)
+            if data.startswith(b'eJSON'): udp.sendto(b'EJSON\x049000CLIP\x049090',addr)
+
+def slim():
+    with socket.create_server((host,3483)) as tcp:
+        while True:
+            c,_=tcp.accept()
+            with c:
+                if c.recv(4)!=b'HELO': continue
+                peers.append(c)
+                ready.set()
+                try:
+                    while c.recv(4096): pass
+                except OSError: pass
+                ready.clear()
+
+def send(packet):
+    peers[-1].sendall(struct.pack('>H',len(packet))+packet)
+
+async def wait(test,limit=45):
+    end=time.monotonic()+limit
+    s={}
+    while time.monotonic()<end:
+        try:
+            s=await asyncio.to_thread(api)
+            if test(s): return s
+        except OSError: pass
+        await asyncio.sleep(.6)
+    raise AssertionError((s.get('audio'),s.get('lms'),starts,ends,sent,covers,queries))
+
+async def run():
+    initial=await wait(lambda s:s['ha']['enabled'] and starts and ready.is_set(),90)
+    level=initial['audio']['volume']
+    print('Boot',initial['firmware'],initial['audio'],initial['lms'])
+    advanced=await asyncio.to_thread(api,'/advanced')
+    Path('advanced.html').write_bytes(advanced)
+    Path('status.json').write_text(json.dumps(initial))
+    assert all(w in advanced for w in [b'ram_block',b'ram_min',b'Radio stop / resume'])
+    ha=await assist_sim.attach()
+    server=SendspinServer(asyncio.get_running_loop(),Identity.generate(),'B41 Lab',
+        pairing_store=InMemoryServerPairingStore(),allow_noncompliant_clients=False)
+    try:
+        await server.start_server(host=host,discover_clients=False)
+        entities,_=await ha.list_entities_services()
+        names={e.name:e.key for e in entities}
+        assert len(names)==12 and 'Radio stop' in names and 'Radio resume' in names,names
+        print('PASS 12 entities',list(names))
+        info=await asyncio.to_thread(api,'/api/sendspin/token','')
+        t=decode_psk_token(info['token'])
+        await asyncio.wait_for(server.connect_to_client_and_wait('ws://10.89.0.2:8928/sendspin',
+            for_playback=True,pairing_attempt=PairingAttempt(PairMethod.PAIRING_PSK,pairing_psk=t.pairing_psk,client_id=t.client_id)),25)
+        print('PASS connected Sendspin, LMS and ESPHome')
+        await asyncio.sleep(4)
+        print('Paired radio', (await asyncio.to_thread(api))['lms'])
+        for k in range(3):
+            old=starts
+            ha.button_command(names['Radio stop'])
+            s=await wait(lambda s:s['audio'].get('stopped') and ends==starts)
+            assert s['audio']['volume']==level and not s['audio']['cover']
+            ha.button_command(names['Radio stop'])
+            await asyncio.sleep(2)
+            assert ends==starts==old
+            before=sent
+            ha.button_command(names['Radio resume'])
+            s=await wait(lambda s:not s['audio'].get('stopped') and sent>before+20)
+            ha.button_command(names['Radio resume'])
+            assert s['audio']['volume']==level and s['audio']['preset']==initial['audio']['preset']
+            print('PASS actual radio TCP close and reconnect',k+1,starts,ends,sent)
+        send(b'aude\x01\x01')
+        send(b'strms1m????'+bytes([16,0,0,48,0,10,0])+struct.pack('>IHI',0,9000,0)
+             +b'GET /lms.mp3 HTTP/1.0\r\nHost: lab\r\n\r\n')
+        s=await wait(lambda s:s['audio']['source']=='squeezelite' and s['audio'].get('title')=='Blue Moon')
+        assert not s['audio']['cover_sent']
+        print('PASS title before JPEG retry',s['lms']['ram'])
+        s=await wait(lambda s:s['audio']['source']=='squeezelite' and s['audio'].get('cover_sent'),75)
+        print('LMS audio',s['audio'],s['lms'])
+        assert s['audio']['title']=='Blue Moon' and s['audio']['artist']=='Lab Trio' and covers>=3 and queries>=2
+        ha.button_command(names['Radio stop'])
+        await asyncio.sleep(1)
+        assert (await asyncio.to_thread(api))['audio']['source']=='squeezelite'
+        send(b'strmq'+bytes(23))
+        await wait(lambda s:s['audio']['source']=='radio' and not s['audio']['stopped'] and starts>ends)
+        print('PASS LMS text, artwork sent to TFT, foreign stop ignored and back to radio')
+        values=[]
+        start=time.monotonic()
+        old=starts
+        previous=sent
+        while True:
+            s=await asyncio.to_thread(api)
+            m=s['lms']
+            assert s['ha']['connected'] and s['airplay2_enabled'] and m['connected']
+            assert server.get_client(t.client_id).is_connected
+            assert s['audio']['source']=='radio' and starts==old and starts>ends
+            row=[m[k] for k in ('uptime','ram','ram_block','ram_min','ram_outside_pct','psram')]
+            assert 0<row[2]<=row[1] and 0<=row[4]<=100 and row[3]<=row[1]
+            values.append(row)
+            print('SAMPLE',*row,sent)
+            if time.monotonic()-start>=duration: break
+            await asyncio.sleep(3)
+        assert sent>previous and len(values)>1 and values[-1][0]>values[0][0]
+        assert all(s['audio'][k]==0 for k in ('short_writes','buffer_events','radio_missing_buffers'))
+        assert s['audio']['output_rate']==44100 and s['audio']['volume']==level
+        print('End of soak',s['audio'],s['lms'])
+        print('PASS soak, free range',min(v[1] for v in values),max(v[1] for v in values))
+    finally:
+        await ha.disconnect()
+        await server.close()
+
+if __name__=='__main__':
+    assert [name for _, name in socket.if_nameindex()]==['lo']
+    image()
+    for arg in ('link set lo up','tuntap add dev muse-lab mode tap','addr add 10.89.0.1/24 dev muse-lab','link set muse-lab up'):
+        subprocess.run(['ip',*arg.split()],check=True)
+    ff=['ffmpeg','-loglevel','error','-f','lavfi','-i']
+    mp3=subprocess.check_output(ff+['sine=frequency=440:duration=5','-ac','2','-b:a','128k','-write_xing','0','-id3v2_version','0','-f','mp3','-'])
+    jpeg=subprocess.check_output(ff+['testsrc2=size=150x150','-frames:v','1','-c:v','mjpeg','-f','image2pipe','-'])
+    station=ThreadingHTTPServer((host,9000),Handler)
+    for job in [station.serve_forever,discover,slim]:threading.Thread(target=job,daemon=True).start()
+    cmd=[LAB/'esp-emu-1.4.0-x86_64-unknown-linux-gnu/esp-emu','--chip','esp32s3',
+         '--firmware','emu.bin','--psram-size','8M','--i2c-dev','0:0x10','--net',
+         'tap,ifname=muse-lab,net=10.89.0.0/24','--wifi-auth','wpa2-psk',
+         '--wifi-fw-ap-password','museradio','--cosim-tcp','127.0.0.1:5604',
+         '--batch-size','30000','--timeout',str(360+duration)+'s']
+    with open('board.log','xb') as log:
+        proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL)
+        try:
+            asyncio.run(run())
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+    log=Path('board.log').read_bytes()
+    assert log.count(b'Boot reset_reason=')==1 and b'Guru Meditation' not in log
+    print('PASS single boot')

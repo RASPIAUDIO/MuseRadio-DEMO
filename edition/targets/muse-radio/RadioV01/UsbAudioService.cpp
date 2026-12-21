@@ -756,19 +756,19 @@ void monitorTask(void*)
       lastUnderruns = underruns;
     }
 #if ENABLE_MUSE_LMS
+    // Alarm and idle voice playback are mutually exclusive in this task.
+    static int32_t idle[512];
     if (MuseMix::tone.load() && s_audio && millis()-MuseMix::lastProgram.load()>55) {
-      static int32_t bellPcm[512];
       const auto rate=s_audio->museClock();
       if (rate && MuseMix::tone.load()) {
-        MuseMix::bell(rate,bellPcm,256);
-        s_audio->museIdleWrite(bellPcm,rate);
+        MuseMix::bell(rate,idle,256);
+        s_audio->museIdleWrite(idle,rate);
       }
       vTaskDelay(1);
       continue;
     }
     if (MuseHA::needsClock() && s_audio) {
       // No ongoing program audio. Use the existing clock and DMA, never retune it.
-      static int32_t idle[512];
       auto rate=s_audio->museClock();
       if (rate && MuseHA::render(rate,idle,256,true)) s_audio->museIdleWrite(idle,rate);
       vTaskDelay(1);

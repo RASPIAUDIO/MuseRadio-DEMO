@@ -26,6 +26,9 @@
 #include "slimproto.h"
 #ifdef MUSE_LMS
 #include "muse_lms.h"
+#if defined(ESP_PLATFORM)
+#include "esp_heap_caps.h"
+#endif
 #endif
 #if CONFIG_MNCAST_SENDSPIN
 #include "audio_source.h"
@@ -666,7 +669,20 @@ static void process(u8_t *pack, int len) {
 static bool running;
 
 static void slimproto_run() {
+#if defined(MUSE_LMS) && defined(ESP_PLATFORM)
+	// S3 layout B does not map EXT_BSS into PSRAM. One protocol thread
+	// owns both buffers across reconnects, including partial receives.
+	static u8_t *buffer;
+	if (!buffer) buffer = heap_caps_malloc(MAXBUF + MAX_HEADER, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+	if (!buffer) {
+		LOG_ERROR("no PSRAM for SlimProto buffers");
+		sleep(1);
+		return;
+	}
+	char *header = (char *)(buffer + MAXBUF);
+#else
 	static u8_t EXT_BSS buffer[MAXBUF];
+#endif
 	int  expect = 0;
 	int  got    = 0;
 	u32_t now;
@@ -764,7 +780,9 @@ static void slimproto_run() {
 			bool _start_output = false;
 			decode_state _decode_state;
 			disconnect_code disconnect_code;
+#if !defined(MUSE_LMS) || !defined(ESP_PLATFORM)
 			static char EXT_BSS header[MAX_HEADER];
+#endif
 			size_t header_len = 0;
 #if IR
 			bool _sendIR   = false;

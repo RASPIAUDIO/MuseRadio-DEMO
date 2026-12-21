@@ -9,6 +9,7 @@
 #include "freertos/task.h"
 #include <stdatomic.h>
 #include "muse_lms.h"
+#include "lms_budget.h"
 #include "mixer.h"
 #include "squeezelite.h"
 
@@ -217,14 +218,27 @@ static void remember_server(in_addr_t ip, u16_t http, u16_t cli) {
     lms_ip = ip;
     lms_port = http;
 }
+static _Atomic uint32_t status_deferrals, art_deferrals;
+bool muse_lms_memory_ready(bool artwork) {
+    const unsigned caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    return muse_lms_budget(artwork, heap_caps_get_free_size(caps),
+        heap_caps_get_largest_free_block(caps), heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+        heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+}
+void muse_lms_defer_art(void) { ++art_deferrals; }
+uint32_t muse_lms_deferred(bool artwork) {
+    return artwork ? atomic_load(&art_deferrals) : atomic_load(&status_deferrals);
+}
 // Optional metadata must never delay SlimProto, the decoder or I2S.
 static void *refresh(void *unused) {
     for (;;) {
         uint32_t token = lease;
-        if (token && connected && lms_ip && lms_port && muse_lms_owns(token) &&
-            heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 256 * 1024 &&
-            heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) > 24 * 1024) {
-            muse_lms_refresh(token, lms_ip, lms_port, player_id);
+        if (token && connected && lms_ip && lms_port && muse_lms_owns(token)) {
+            if (muse_lms_memory_ready(false)) {
+                muse_lms_refresh(token, lms_ip, lms_port, player_id);
+            } else {
+                ++status_deferrals;
+            }
             vTaskDelay(pdMS_TO_TICKS(2500));
         } else vTaskDelay(pdMS_TO_TICKS(300));
     }

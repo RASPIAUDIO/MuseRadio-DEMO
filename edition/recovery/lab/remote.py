@@ -70,6 +70,27 @@ def test():
         wire.send(c,wire.register('handset',wire.gpio_claim(1<<47)))
         wire.send(c,wire.gpio_drive(0,47,1))
         time.sleep(5.0)
+        if 'stopped' in audio():
+            send(c,0x609f,12)
+            expect(source='radio',volume=64,stopped=True)
+            send(c,0x02fd)
+            expect(volume=65,stopped=True)
+            send(c,0x12ed)
+            expect(volume=64,stopped=True)
+            send(c,0x609f,12)
+            expect(volume=64,stopped=False)
+            assert system('action=learn')['ok']
+            send(c,0x1ee1)
+            expect(volume=64,stopped=False)
+            code=system()['ir']['pending']
+            assert code==0x00ff1ee1
+            assert system(f'action=save&slot=11&code={code}')['ok']
+            send(c,0x1ee1,6)
+            expect(volume=64,stopped=True)
+            send(c,0x1ee1)
+            expect(volume=64,stopped=False)
+            assert system('action=reset')['ok']
+            print('PASS stock hold, level independence and learned radio toggle',flush=True)
         if 'ir' in system():
             assert system('action=learn')['ok']
             send(c,0x02fd,4)
