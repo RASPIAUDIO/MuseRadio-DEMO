@@ -166,7 +166,9 @@ R"HTML(<section id="radioSettings"><h2>Radio Settings</h2>
 <button id="reloadPresets" type="button" hidden>Retry</button></section>
 <section><h2>Sendspin status</h2><dl><dt>Connection</dt><dd id="connection">Connecting…</dd><dt>Server</dt><dd id="server">—</dd><dt>Pairings</dt><dd id="pairs">—</dd><dt>Stream</dt><dd id="stream">—</dd><dt>Track</dt><dd id="track">—</dd></dl></section>
 <section><h2>Audio diagnostics</h2><dl><dt>Source</dt><dd id="source">—</dd><dt>Codec</dt><dd id="codec">—</dd><dt>Input / I²S</dt><dd id="rates">—</dd><dt>Sync</dt><dd id="sync">—</dd><dt>I²S short writes</dt><dd id="shortWrites">—</dd><dt>Buffer events</dt><dd id="buffer">—</dd></dl></section>
-<section><h2>Sound</h2><form id="sound"><label><input id="eq" type="checkbox"> Enable 10-band equalizer</label>
+<section><h2>Sound</h2><form id="sound"><div class="actions" id="deskProfiles" role="group" aria-label="Desktop EQ profiles" aria-describedby="profileHelp"></div>
+<p id="profileHelp">Desktop profiles turn EQ on and loudness off. Adjust the bands, then save to hear the result.</p>
+<label><input id="eq" type="checkbox"> Enable 10-band equalizer</label>
 <label><input id="loudness" type="checkbox"> Loudness compensation</label><div id="equalizer" role="group" aria-label="10-band equalizer" aria-describedby="eqHint">
 <div class="eqTop"><strong id="eqState">Bypass</strong>
 <div class="eqStep"><button type="button" id="eqLess" aria-label="Reduce selected band by one decibel">−</button>
@@ -427,9 +429,21 @@ action('sendspin',async()=>{await request('/api/sendspin',{enabled:+by('ssEnable
 action('token',async()=>{const result=await request('/api/sendspin/token',{});by('pairing').hidden=false;value('pairing',result.token);});
 action('forget',async()=>{if(!confirm('Forget all Sendspin pairings when the radio restarts?'))return;await request('/api/sendspin/forget',{});by('pairing').hidden=true;value('pairing','');note('serviceResult','Pairings will be removed on restart.');});
 action('restart',async()=>{await request('/api/restart',{});by('pairing').hidden=true;value('pairing','');note('serviceResult','Restarting…');});
-action('flat',()=>{bands.forEach(b=>b.value=0);drawEQ();},'soundResult');
+const deskProfiles={"Balanced":[0,0,0,-1,1,0,-3,0,3,0],"Warm":[0,0,0,1,1,0,-3,-1,1,0],"Speech":[0,0,-2,-3,0,1,1,1,1,0]};
+for(const [title,gains] of Object.entries(deskProfiles)){
+ const btn=document.createElement('button');
+ btn.type='button';btn.textContent=title;
+ btn.onclick=()=>{
+  if(!loaded){note('soundResult','Wait for the radio settings to load.',true);return;}
+  by('eq').checked=true;by('loudness').checked=false;
+  bands.forEach((b,i)=>b.value=gains[i]);drawEQ();
+  note('soundResult','Profile loaded. Save sound settings to apply your changes.');
+ };
+ by('deskProfiles').append(btn);
+}
+action('flat',()=>{bands.forEach(b=>b.value=0);drawEQ();note('soundResult','Bands reset. Save sound settings to apply your changes.');},'soundResult');
 action('sound',async()=>{const d={enabled:+by('eq').checked,loudness:+by('loudness').checked};bands.forEach((b,i)=>d[`b${i}`]=b.value);await request('/api/sound',d);note('soundResult','Sound settings applied.');},'soundResult');
-for(const [id,alarm] of [['nap','snooze'],['alarmOff','stop']]) action(id,async()=>{
+for(const [id,alarm] of [['nap','snooze'],['alarmOff','stop']]) if(by(id)) action(id,async()=>{
   await request('/api/display',{alarm});await refresh();
 },'displayResult');
 const presets=by('presets');
