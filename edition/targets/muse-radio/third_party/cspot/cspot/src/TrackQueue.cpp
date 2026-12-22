@@ -571,8 +571,7 @@ void TrackQueue::runTask() {
   while (isRunning) {
     processSemaphore->twait(100);
 
-    // Make sure we have the newest access key
-    accessKey = accessKeyFetcher->getAccessKey();
+    if (!isRunning) break;
 
     int loadedIndex = currentTracksIndex;
 
@@ -652,7 +651,18 @@ void TrackQueue::processTrack(std::shared_ptr<QueuedTrack> track) {
       track->stepLoadAudioFile(tracksMutex, processSemaphore);
       break;
     case QueuedTrack::State::CDN_REQUIRED:
-      track->stepLoadCDNUrl(accessKey);
+      // Fetch only on demand. A saved session with an idle queue must
+      // never keep opening TLS connections while another source plays.
+      if (std::chrono::steady_clock::now() < retryAccessAfter) break;
+      {
+        const auto key = accessKeyFetcher->getAccessKey();
+        if (key.empty() || accessKeyFetcher->isExpired()) {
+          retryAccessAfter = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+          break;
+        }
+        if (!isRunning || track->state != QueuedTrack::State::CDN_REQUIRED) break;
+        track->stepLoadCDNUrl(key);
+      }
 
       if (track->state == QueuedTrack::State::READY) {
         if (preloadedTracks.size() < MAX_TRACKS_PRELOAD) {

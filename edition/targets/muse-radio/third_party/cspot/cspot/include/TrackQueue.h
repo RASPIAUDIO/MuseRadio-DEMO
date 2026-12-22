@@ -1,5 +1,7 @@
 #pragma once
 
+#include <chrono>
+
 #include <stddef.h>  // for size_t
 #include <atomic>
 #include <deque>
@@ -123,7 +125,7 @@ class TrackQueue : public bell::Task {
   Track pbTrack;
   Episode pbEpisode;
 
-  std::string accessKey;
+  std::chrono::steady_clock::time_point retryAccessAfter{};
 
   int16_t currentTracksIndex = -1;
 
