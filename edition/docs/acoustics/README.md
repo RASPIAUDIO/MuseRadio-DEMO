@@ -2,6 +2,16 @@
 
 [Compare the curves offline](compare.html) · [Measured data](response.csv) · [EQ settings](presets.json) · [Test conditions](conditions.csv)
 
+## B45 speaker default
+
+Open **System → Sound** in the local web interface or the USB configurator. Select a profile and click **Save sound settings**. To bypass both filters, clear **Enable 10-band equalizer** and **Loudness compensation** and save.
+
+<img src="profiles.png" width="300" alt="B45 Sound controls with the Balanced profile selected and the Save sound settings button">
+
+B45 offsets the Balanced filter loss by reducing codec attenuation by 4 dB on the built-in speakers at volume 1–94. The correction falls to zero at 100. At 36/100 the predicted midrange difference from bypass is **+0.23 dB** (−3.77 + 4). This is an estimate based on B44 data. The measured files below retain their original levels. See [routing, migration and verification](../../recovery/B45.md).
+
+## Measurement reference
+
 **One Muse Radio, one desk, 30 cm, firmware B44.** These profiles are starting points for nearby listening. The curves include the desk and the room. Production variation, other placements and listener preference still need testing.
 
 ![Measured bypass and Balanced responses, matched for average midrange level](balanced.png)
@@ -26,9 +36,7 @@ Open **System → Sound** in the local web interface. Note your current values f
 | Warm | 0 | 0 | 0 | +1 | +1 | 0 | −3 | −1 | +1 | 0 |
 | Speech | 0 | 0 | −2 | −3 | 0 | +1 | +1 | +1 | +1 | 0 |
 
-**Interface preview.** The local prototype adds three shortcuts. Each one fills the ten bands, enables EQ and switches loudness off. You can still edit the values before saving. We tested the page in Chrome with simulated settings. The acoustic tests used the existing B44 sound API on the physical radio.
-
-<img src="profiles.png" width="370" alt="Sound section with Balanced, Warm and Speech buttons and the Balanced preset ready to save">
+The controls shown above are from B45 in Chrome with simulated settings. The acoustic tests used the B44 sound API on a physical radio.
 
 ## Reading the results
 
@@ -62,4 +70,4 @@ Download [compare.html](compare.html) and open it locally. Try switching **Match
 
 In [Room EQ Wizard](https://www.roomeqwizard.com/help/help_en-GB/html/dataimport.html) choose **File → Import Frequency Response** and load [Bypass](rew-bypass.txt), [Balanced](rew-balanced.txt), [Warm](rew-warm.txt) and [Speech](rew-speech.txt). Use a relative vertical scale around −15 to +6 dB with no extra smoothing. Each file contains frequency and magnitude only.
 
-Before treating a profile as a factory default, repeat with several production units and microphone positions. Include a second desk, more distance and off-axis measurements. Compare the profiles at matched listening levels with music and speech.
+To check how well the default transfers to other listeners, repeat with several production units and microphone positions. Include a second desk, more distance and off-axis measurements. Compare the profiles at matched listening levels with music and speech.

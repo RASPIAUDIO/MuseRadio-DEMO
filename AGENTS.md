@@ -1,8 +1,8 @@
 # Vibe-code your Muse Radio
 
-From `edition/`, use `python firmware.py menu` to iterate on the menu at desktop speed. For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For the [B44 release](edition/recovery/B44.md), build with `python recovery/prepare.py F:/mb44 44` from edition. Hold CHECK for 1.2 seconds for Settings.
+From `edition/`, use `python firmware.py menu` to iterate on the menu at desktop speed. For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For the [B45 release](edition/recovery/B45.md), build with `python recovery/prepare.py F:/muse45 45` from edition. Hold CHECK for 1.2 seconds for Settings.
 
-**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Muse Radio unified firmware · B44
+**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Muse Radio unified firmware · B45
 
 [Copy the prompt](#give-this-to-your-agent) · [Hardware](#hardware-map) · [Audio codec](#es8388-field-guide) · [USB commands](#talk-to-the-radio) · [Build](#build-the-right-firmware) · [Fast tests](#test-in-seconds) · [Emulation](#run-the-firmware-without-a-radio) · [Installation](#put-it-on-a-radio)
 
@@ -142,7 +142,7 @@ USB CDC ↔ Improv / settings / debug           (independent control path)
 - **Direct playback.** MP3 and AAC station URLs run without LMS. AirPlay 1/2 also work without LMS. Sendspin uses a compatible server such as Music Assistant. Spotify Connect is experimental with an unresolved audio-key issue. Spotify via AirPlay tests AirPlay only. The ESP32-S3 has no Bluetooth Classic audio.
 - **Library playback.** LMS can send PCM, WAV, AIFF, FLAC, Ogg FLAC, MP3, AAC, ALAC, Ogg Vorbis and Ogg Opus. Compare the negotiated decoder with the source file. In the published real-server run, M4A/AAC arrived as FLAC. Preserve incomplete input frames across reads, endian conversion and the final drain. Keep cspot/Tremor and FLAC’s private Ogg symbols separated as in muse_lms/CMakeLists.txt.
 - **Audio budget.** LMS targets up to 24-bit / 96 kHz. Stereo uses two 32-bit slots, 8 bytes per frame, 768,000 bytes/s at 96 kHz. The DAC reads the top 24 bits. Playback owns the shared clock. Convert microphone samples to the USB rate in MicRateAdapter.h. The USB profile uses 16-bit PCM at 44.1 kHz, two playback and two capture channels. Keep USB feedback, mic and CDC alive. HID media keys and USB display are disabled here.
-- **DSP.** EQ centers in Hz are 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000 and 16000. Check 44.1/48/88.2/96 kHz, left/right independence, flat bypass and low-volume loudness. Preserve headroom on boosts. Keep network calls, flash writes, drawing, image decoding and large allocations out of audio callbacks.
+- **DSP.** B45 uses [Balanced](edition/recovery/B45.md) by default. Keep the explicit bypass marker, speaker routing, mute and output cap covered by [the level test](edition/recovery/lab/balanced_test.cpp). EQ centers in Hz are 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000 and 16000. Check 44.1/48/88.2/96 kHz, left/right independence, flat bypass and low-volume loudness. Preserve headroom on boosts. Keep network calls, flash writes, drawing, image decoding and large allocations out of audio callbacks.
 - **Screen.** Keep scrolling titles, a 120 × 120 JPEG/PNG cover, elapsed time or LIVE, spectrum and icon fallback. Standard USB audio lacks cover and song metadata. FIP metadata and images can arrive independently. Drop stale artwork after a source change. Repaint dirty rectangles including old text bounds. Avoid a full QR redraw on every poll.
 
 ### Add a feature without blocking playback

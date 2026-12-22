@@ -16,7 +16,7 @@ footer{padding:16px 3px} #info{border-top:1px solid #e1e9f1;padding-top:12px;fon
 </style>
 <main><header><b class="brand"><span class="mark"><i></i><i></i><i></i><i></i></span>RASPIAUDIO</b><span class="meta">MUSE RADIO &nbsp; / &nbsp; B44 &nbsp; / &nbsp; 22 DEC 2026</span></header>
 <h1>Desktop listening profiles</h1>
-<p>One Muse Radio on a desk, measured on axis at 30 cm with a calibrated UMIK-1.</p>
+<p>One Muse Radio on a desk, measured on axis at 30 cm with a calibrated UMIK-1. These B44 measurements predate the B45 speaker level correction.</p>
 <section class="panel" id="chart">
 <div class="row"><nav aria-label="Profile"><button>Balanced</button><button>Warm</button><button>Speech</button></nav>
 <label><input id="match" type="checkbox" checked> Match midrange levels</label></div>
@@ -25,9 +25,10 @@ footer{padding:16px 3px} #info{border-top:1px solid #e1e9f1;padding-top:12px;fon
 <svg id="plot" role="img" tabindex="0" aria-label="Measured frequency response in relative dB. Use the left and right arrow keys to inspect frequencies."></svg>
 <div class="row" id="readout"><small>Frequency in Hz · Relative dB · ⅓-octave smoothing</small><small id="gain"></small></div>
 <p id="info"></p>
+<p id="estimate"><b>Balanced on B45</b> · At volume 36/100 the built-in speakers receive 4 dB of level compensation. Adding that to the measured −3.77 dB gives an estimated +0.23 dB relative to EQ off. The chart and exports keep the original B44 data.</p>
 </section>
 <section class="panel"><div class="row"><h2 id="subtitle"></h2><small>10 bands · Gain in dB · Loudness off</small></div>
-<div id="sliders"></div><p>Open <b>System → Sound</b> on the Muse. Enable the equalizer, enter the gains from left to right and save. To undo, disable EQ and restore your previous settings.</p>
+<div id="sliders"></div><p>Open <b>System → Sound</b> on the Muse. On B45 choose the profile above and click <b>Save sound settings</b>. On B44 enable EQ, enter the ten gains and save with loudness off. To undo, restore your previous settings and save.</p>
 </section>
 <footer>These are measurements from one fixed position, including desk and room reflections. The main chart starts near 180 Hz. Deep bass is excluded because repeatability fell at low frequencies. No absolute SPL calibration. This offline viewer does not change your radio.</footer>
 </main>
@@ -48,7 +49,8 @@ function update(){
  $('caption').textContent=notes[profile][1];$('chosen').textContent=profile;
  $('subtitle').textContent=profile+' EQ settings';
  $('sliders').innerHTML=data.bands[profile].map((v,i)=>'<div class="band"><b>'+(v>0?'+':'')+String(v).replace('-','−')+'</b><div class="track"><i class="dot" style="top:'+(19-v*6)+'px"></i></div><span>'+['31','62','125','250','500','1k','2k','4k','8k','16k'][i]+'</span></div>').join('');
- $('info').textContent='At the same volume setting, '+profile+' measures '+Math.abs(data.levels[profile]).toFixed(1)+' dB lower on average from 250 Hz to 4 kHz. '+($('match').checked?'The chart offsets that difference so you can compare tone.':'Both curves use the same reference. The firmware reserves headroom for EQ boosts.');
+ $('estimate').hidden = profile !== 'Balanced';
+ $('info').textContent='At the same B44 volume setting, '+profile+' measures '+Math.abs(data.levels[profile]).toFixed(1)+' dB lower on average from 250 Hz to 4 kHz. '+($('match').checked?'The chart offsets that difference so you can compare tone.':'Both curves use the same reference. The firmware reserves headroom for EQ boosts.');
  draw();
 }
 function draw(){
