@@ -340,6 +340,8 @@ The browser also includes playlists, favorites and podcasts when the server prov
 
 **Ten-band EQ** — Select **Settings → Audio** on the radio or **System → Sound** in a browser. Check **Enable 10-band equalizer**. Drag the points from 31 Hz through 16 kHz, use **− / +** for 1 dB steps or type a value from −12 to +12 dB. Choose **Save sound settings**. To return to flat, choose **Reset bands** and save.
 
+**Desktop listening profiles** - Try [Balanced, Warm or Speech](edition/docs/acoustics/README.md) using the ten gains in the guide. It includes measured before/after curves, REW text files and an offline comparison tool. The measurements cover one Muse Radio on a desk at 30 cm.
+
 **Loudness compensation** is a separate control. Positive EQ gains reserve headroom to reduce clipping. The display curve shows your settings. The DSP supports 44.1, 48, 88.2 and 96 kHz.
 
 <details>

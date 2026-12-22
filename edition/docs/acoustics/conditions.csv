@@ -1,0 +1,12 @@
+mode,pass,stimulus_peak_dbfs,seconds,phase_seed,accepted_cycles,mic_peak_dbfs,capture_overflows
+Bypass,1,-15,7,12,19,-31.1729,0
+Bypass,2,-15,9,13,17,-29.9056,0
+Bypass,3,-14,9,11,16,-28.3528,0
+Balanced,1,-14,9,12,18,-33.1122,0
+Balanced,2,-14,9,13,20,-29.1228,0
+Warm,1,-14,9,12,16,-30.9305,0
+Warm,2,-14,9,13,14,-31.1247,0
+Speech,1,-14,9,12,17,-31.0506,0
+Speech,2,-14,9,13,17,-30.6543,0
+LF check,1,-15,8,12,9,-31.9641,0
+LF check,2,-15,8,13,10,-32.0264,0
