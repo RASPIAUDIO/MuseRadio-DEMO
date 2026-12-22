@@ -15,6 +15,8 @@
 
 *The two playback screens above are emulator captures with fictional stations and artwork. [B45](edition/recovery/B45.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
 
+> **B47 local preview** · The built-in speaker now runs the equalizer once per frame. Headphones keep separate left and right channels. [How we tested the change](edition/recovery/B47.md)
+
 > **B46 preview** · Choose **Settings → Audio → Sound profile** with the lower dial. Listen as you turn, then recall your own **Custom** curve. [See the controls](edition/recovery/B46.md)
 
 > **New in B45** · Balanced is the default for the built-in speakers. Try **Warm** for a softer sound or **Speech** for talk radio. [Choose a profile](edition/docs/acoustics/README.md) · [Read the release notes](edition/recovery/B45.md)
