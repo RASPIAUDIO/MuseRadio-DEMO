@@ -29,6 +29,7 @@ struct PlaybackDisplayData {
   uint32_t durationMs = 0;   // 0: show the elapsed time alone
   bool showPlay = false;
   int volumePercent = -1;
+  const char* stationBadge = nullptr;  // Static label for direct radio without remote artwork.
 };
 
 // "Internet Radio", "Squeezelite", ...: the name shown for a source.

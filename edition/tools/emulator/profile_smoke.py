@@ -1,4 +1,4 @@
-"""B46 through B48. Drive the station encoder while the unmodified player serves /api/system."""
+"""B46 through B49. Drive the station encoder while the unmodified player serves /api/system."""
 import json
 import os
 
@@ -65,5 +65,5 @@ def verify(out, boot, room=False):
         menu = [(out / (s + ".png")).read_bytes() for s in ("acoustic", "acoustic-back", "audio-again")]
         if len(set(menu)) != 3 or b"[room]" in boot:
             raise SystemExit("Check calibration screen entry, back and audio settings")
-        print("PASS B48 calibration menu, Back and no unsolicited measurement")
+        print("PASS calibration menu, Back and no unsolicited measurement")
     print("PASS B46 encoder, live profiles, Flat to Custom, recall, unchanged volume and exit")

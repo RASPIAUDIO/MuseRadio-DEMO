@@ -4,6 +4,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "cJSON.h"
+#include "RadioFrance.h"
 
 namespace radioMedia {
 static bool radioMediaReady() {
@@ -11,10 +12,10 @@ static bool radioMediaReady() {
 }
 static std::mutex guard;
 static uint32_t stationEpoch, artEpoch;
-static bool fip;
-static String origin, imageUrl;
-static uint32_t nextPoll;
-static bool fipHasTitle;
+static const char* pullId;
+static std::atomic<const char*> stationBadge{nullptr};
+static String origin, imageUrl, programmeImage, currentTitle, currentArtist;
+static uint32_t nextPoll,validUntil;
 static TaskHandle_t task;
 static uint8_t* airBytes;
 static size_t airSize;
@@ -56,40 +57,51 @@ static String server(String url) {
      url.indexOf('\r')>=0 || url.indexOf('\n')>=0) return "";
   return url.substring(0,end);
 }
-static void loadFip(uint32_t epoch) {
+// Use PSRAM for the JSON tree as well as the response. A two-level France
+// Musique programme contains many more strings than a single FIP track.
+struct MediaAllocator : ArduinoJson::Allocator {
+  void* allocate(size_t n) override { return heap_caps_malloc(n,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT); }
+  void* reallocate(void* p, size_t n) override { return heap_caps_realloc(p,n,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT); }
+  void deallocate(void* p) override { free(p); }
+};
+
+static void clearMetadata() { // guard held
+  currentTitle="";
+  currentArtist="";
+  imageUrl="";
+  programmeImage="";
+  ++artEpoch;
+  setNetworkArtwork(AudioMode::Radio,nullptr);
+  setPlaybackLabels(AudioMode::Radio,"","",false);
+}
+static void loadMetadata(uint32_t epoch,const char* station) {
   constexpr size_t limit=32*1024;
-  auto* json=(uint8_t*)heap_caps_malloc(limit+1,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
-  if(!json) return;
-  auto n=get("https://api.radiofrance.fr/livemeta/pull/7",json,limit);
-  json[n]=0;
-  auto* doc=n?cJSON_Parse((const char*)json):nullptr;
+  auto* json=(uint8_t*)heap_caps_malloc(limit,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+  if (!json) return;
+  auto n=get(String("https://api.radiofrance.fr/livemeta/pull/")+station,json,limit);
+  MediaAllocator memory;
+  ArduinoJson::JsonDocument doc(&memory);
+  bool ok=n && !ArduinoJson::deserializeJson(doc,reinterpret_cast<const char*>(json),n);
   free(json);
-  if(!doc) return;
-  auto field=cJSON_GetObjectItemCaseSensitive;
-  auto* level=cJSON_GetArrayItem(field(doc,"levels"),0);
-  auto* pos=field(level,"position");
-  auto* key=cJSON_IsNumber(pos)?cJSON_GetArrayItem(field(level,"items"),pos->valueint):nullptr;
-  auto* track=cJSON_IsString(key)?field(field(doc,"steps"),key->valuestring):nullptr;
-  auto text=[&](const char* k){auto* v=field(track,k);return cJSON_IsString(v)?v->valuestring:"";};
-  String title(text("title")),artist(text("authors")),url(text("visual"));
-  cJSON_Delete(doc);
-  if (!title.length()) return;
-  if (!url.startsWith("https://www.radiofrance.fr/s3/") || !server(url).length()) url="";
-  // Retain the canonical URL. Some Radio France images have no 120 px derivative.
+  if (!ok) return; // Brief network failure: keep the current entry until its deadline.
+  auto selected=RadioFrance::select(doc.as<ArduinoJson::JsonObjectConst>(),station,time(nullptr));
   std::lock_guard<std::mutex> lock(guard);
-  if (stationEpoch!=epoch || !radioMediaReady()) return;
-  static uint32_t prior;
-  static String priorTrack;
-  String id=title+"\n"+artist+"\n"+url;
-  if (prior!=epoch || id!=priorTrack) {
-    fipHasTitle=true;
-    prior=epoch;
-    priorTrack=id;
-    setPlaybackLabels(AudioMode::Radio,title.c_str(),artist.c_str(),false);
-    setNetworkArtwork(AudioMode::Radio,nullptr);
-    imageUrl=url;
-    ++artEpoch;
+  if (epoch!=stationEpoch || !radioMediaReady()) return;
+  if (!*selected.title) {
+    if (currentTitle.length()) clearMetadata();
+    return;
   }
+  validUntil=millis()+selected.ttl*1000;
+  if (selected.ttl<=20) nextPoll=validUntil+300;
+  if (currentTitle==selected.title && currentArtist==selected.artist &&
+      imageUrl==selected.image && programmeImage==selected.programme) return;
+  currentTitle=selected.title;
+  currentArtist=selected.artist;
+  imageUrl=selected.image;
+  programmeImage=selected.programme;
+  ++artEpoch;
+  setNetworkArtwork(AudioMode::Radio,nullptr);
+  setPlaybackLabels(AudioMode::Radio,currentTitle.c_str(),currentArtist.c_str(),false);
 }
 static void worker(void*) {
   uint32_t lastDone=0, lastAttempt=0, retryAt=0;
@@ -97,7 +109,7 @@ static void worker(void*) {
   for(;;) {
     ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(700));
     uint32_t epoch,token=0;
-    bool poll=false;
+    const char* station=nullptr;
     uint8_t* bytes=nullptr;
     size_t size=0;
     {
@@ -105,9 +117,13 @@ static void worker(void*) {
       epoch=stationEpoch;
       if (airBytes) {
         bytes=airBytes; airBytes=nullptr; size=airSize; token=airEpoch;
-      } else if (fip && radioMediaReady() && (int32_t)(millis()-nextPoll)>=0) {
-        poll=true;
-        nextPoll=millis()+20000;
+      } else if (pullId && radioMediaReady()) {
+        auto now=millis();
+        if (currentTitle.length() && (int32_t)(now-validUntil)>=0) clearMetadata();
+        if ((int32_t)(now-nextPoll)>=0) {
+          station=pullId;
+          nextPoll=now+20000;
+        }
       }
     }
     if (bytes) {
@@ -119,8 +135,8 @@ static void worker(void*) {
       continue;
     }
     if (!radioMediaReady()) continue;
-    bool needsClock=poll;
-    if (!poll) {
+    bool needsClock=station!=nullptr;
+    if (!station) {
       std::lock_guard<std::mutex> lock(guard);
       needsClock=lastDone!=artEpoch && imageUrl.startsWith("https://");
     }
@@ -128,38 +144,52 @@ static void worker(void*) {
         static bool started;
         if (!started) { started=true; configTime(0,0,"pool.ntp.org"); }
         std::lock_guard<std::mutex> lock(guard);
-        if (poll && epoch==stationEpoch) nextPoll=millis()+2500;
+        if (station && epoch==stationEpoch) nextPoll=millis()+2500;
         continue;
     }
-    if (poll) loadFip(epoch);
-    String url;
+    if (station) loadMetadata(epoch,station);
+    String url,backup;
     {
       std::lock_guard<std::mutex> lock(guard);
-      if (epoch!=stationEpoch || lastDone==artEpoch || !imageUrl.length()) continue;
+      if (epoch!=stationEpoch || lastDone==artEpoch || (!imageUrl.length() && !programmeImage.length())) continue;
       url=imageUrl;
+      backup=programmeImage;
       token=artEpoch;
     }
     if (token!=lastAttempt) { lastAttempt=token; attempts=0; }
     if (attempts && (int32_t)(millis()-retryAt)<0) continue;
     constexpr size_t limit=128*1024;
     bytes=(uint8_t*)heap_caps_malloc(limit,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
-    String small=url;
-    if (url.startsWith("https://www.radiofrance.fr/s3/"))
-      small.replace("/400x400_","/120x120_");
-    size=get(small,bytes,limit);
-    void* pixels=size?decodeNetworkArtwork(bytes,size):nullptr;
-    if (!pixels && small!=url) {
-      // A stale task cannot display a previous station's thumbnail.
-      bool current;
-      { std::lock_guard<std::mutex> lock(guard); current=epoch==stationEpoch && token==artEpoch; }
-      if (current) {
-        size=get(url,bytes,limit);
-        if (size) pixels=decodeNetworkArtwork(bytes,size);
+    auto current=[&](){ // guard held
+      return epoch==stationEpoch && token==artEpoch && radioMediaReady() &&
+          (!currentTitle.length() || (int32_t)(millis()-validUntil)<0);
+    };
+    auto fetch=[&](const String& address)->void* {
+      {
+        std::lock_guard<std::mutex> lock(guard);
+        if (!bytes || airBytes || !current()) return nullptr;
       }
-    }
+      size=get(address,bytes,limit);
+      return size ? decodeNetworkArtwork(bytes,size) : nullptr;
+    };
+    auto picture=[&](const String& src)->void* {
+      if (!src.length()) return nullptr;
+      if (RadioFrance::uuid(src.c_str()))
+        return fetch(String("https://www.radiofrance.fr/pikapi/images/")+src+"/120x120?webp=false");
+      if (src.startsWith("https://www.radiofrance.fr/s3/") && src.indexOf("/400x400_")>=0) {
+        String small=src;
+        small.replace("/400x400_","/120x120_");
+        if (auto* p=fetch(small)) return p;
+        small.replace("/120x120_","/200x200_");
+        if (auto* p=fetch(small)) return p;
+      }
+      return fetch(src);
+    };
+    void* pixels=picture(url);
+    if (!pixels) pixels=picture(backup);
     free(bytes);
     std::lock_guard<std::mutex> lock(guard);
-    if (epoch==stationEpoch && token==artEpoch && radioMediaReady()) {
+    if (current() && !airBytes) {
       if (pixels) setNetworkArtwork(AudioMode::Radio,pixels);
       if (pixels || ++attempts>=3) lastDone=token;
       else retryAt=millis()+5000*attempts;
@@ -175,23 +205,19 @@ static void stationStart(const char* link) {
   std::lock_guard<std::mutex> lock(guard);
   String url(link);
   origin=server(url);
-  fip=(origin=="https://icecast.radiofrance.fr" || origin=="http://icecast.radiofrance.fr" ||
-       origin=="https://direct.fipradio.fr" || origin=="http://direct.fipradio.fr") &&
-       (url.indexOf("/fip-hifi.")>=0 || url.indexOf("/fip-midfi.")>=0 || url.endsWith("/fip.mp3"));
+  const auto rf=RadioFrance::identify(url.c_str());
+  pullId=rf.id;
+  stationBadge.store(rf.badge);
   ++stationEpoch;
-  ++artEpoch;
-  fipHasTitle=false;
   nextPoll=millis()+1200;
-  imageUrl="";
-  setNetworkArtwork(AudioMode::Radio,nullptr);
-  setPlaybackLabels(AudioMode::Radio,"","",false);
-  if (fip) wake();
+  clearMetadata();
+  if (pullId) wake();
 }
 static void icyImage(String url) {
   if (!url.length() || url.length()>768) return;
   url.trim();
   std::lock_guard<std::mutex> lock(guard);
-  if (fip || !origin.length() || server(url)!=origin || url==imageUrl) return;
+  if (pullId || !origin.length() || server(url)!=origin || url==imageUrl) return;
   imageUrl=url;
   ++artEpoch;
   wake();
@@ -199,7 +225,7 @@ static void icyImage(String url) {
 static void icyText(String text) {
   text.trim();
   std::lock_guard<std::mutex> lock(guard);
-  if (fip && fipHasTitle) return;
+  if (pullId && currentTitle.length()) return;
   String artist;
   int sep=text.indexOf(" - ");
   if (sep>0 && sep+3<(int)text.length()) { artist=text.substring(0,sep); text.remove(0,sep+3); }

@@ -50,6 +50,7 @@ MuseRadioTransport::State MuseRadioTransport::state;
 #include "DebugLog.h"
 #include "AudioModeController.h"
 #include "PlaybackDisplay.h"
+#include "RadioStationUpdates.h"
 #include "SettingsMenu.h"
 #include "MuseAlarm.h"
 #include "MuseWifiView.h"
@@ -1650,37 +1651,37 @@ static String captiveWifiQrPayload()
 
 static const char DEFAULT_RADIO_PRESETS[] =
   "RFI|http://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3\n"
-  "France Culture|http://icecast.radiofrance.fr/franceculture-hifi.aac?id=openapi\n"
-  "FIP|http://direct.fipradio.fr/live/fip-hifi.aac\n"
-  "RTL|http://streaming.radio.rtl.fr/rtl-1-44-128?listen=webCwsBCggNCQgLDQUGBAcGBg\n"
+  "France Culture|http://icecast.radiofrance.fr/franceculture-hifi.aac\n"
+  "FIP|http://icecast.radiofrance.fr/fip-hifi.aac\n"
+  "RTL|https://icecast.rtl.fr/rtl-1-44-128\n"
   "RMC|https://audio.bfmtv.com/rmcradio_128.mp3\n"
-  "France Info|http://direct.franceinfo.fr/live/franceinfo-hifi.aac\n"
+  "France Info|http://icecast.radiofrance.fr/franceinfo-hifi.aac\n"
   "Radio Classique|http://radioclassique.ice.infomaniak.ch/radioclassique-high.mp3\n"
-  "France Musique|http://direct.franceinter.fr/live/francemusique-hifi.aac\n"
+  "France Musique|http://icecast.radiofrance.fr/francemusique-hifi.aac\n"
   "Radio Crooner|http://croonerradio.ice.infomaniak.ch/croonerradio-hifi.mp3\n"
-  "Europe 1|http://ais-live.cloud-services.paris:8000/europe1.mp3\n"
+  "Europe 1|https://europe1.lmn.fm/europe1.mp3\n"
   "Sud Radio|http://start-sud.ice.infomaniak.ch/start-sud-high.mp3\n"
-  "France Inter|http://direct.franceinter.fr/live/franceinter-hifi.aac\n"
+  "France Inter|http://icecast.radiofrance.fr/franceinter-hifi.aac\n"
   "Frequence Jazz|http://broadcast.infomaniak.ch/frequencejazz-high.mp3\n"
-  "Le Mouv|http://direct.mouv.fr/live/mouv-midfi.mp3\n"
+  "Le Mouv|http://icecast.radiofrance.fr/mouv-midfi.mp3\n"
   "Suisse Premiere|http://stream.srg-ssr.ch/m/la-1ere/mp3_128\n"
-  "RTBF|http://broadcast.infomaniak.ch/belrtl-mp3-128.mp3\n"
+  "RTBF|https://radio.rtbf.be/lapremiere/mp3-160/rv\n"
   "BFM Business|https://audio.bfmtv.com/bfmbusiness_128.mp3\n"
-  "Rires et Chansons|http://cdn.nrjaudio.fm/audio1/fr/30401/aac_64.mp3?origine=fluxradios\n";
+  "Rires et Chansons|https://streaming.nrjaudio.fm/ou8o8xgk7oiu\n";
 
 static const char DEFAULT_RADIO_CATALOG[] =
-  "France Inter|General|FR|http://direct.franceinter.fr/live/franceinter-hifi.aac\n"
-  "France Info|News|FR|http://direct.franceinfo.fr/live/franceinfo-hifi.aac\n"
-  "France Culture|Culture|FR|http://icecast.radiofrance.fr/franceculture-hifi.aac?id=openapi\n"
-  "France Musique|Classical|FR|http://direct.franceinter.fr/live/francemusique-hifi.aac\n"
-  "FIP|Music|FR|http://direct.fipradio.fr/live/fip-hifi.aac\n"
-  "FIP Jazz|Jazz|FR|http://direct.fipradio.fr/live/fip-webradio2.mp3\n"
-  "FIP Groove|Funk|FR|http://direct.fipradio.fr/live/fip-webradio3.mp3\n"
-  "FIP Rock|Rock|FR|http://direct.fipradio.fr/live/fip-webradio1.mp3\n"
-  "Mouv|Hip-hop|FR|http://direct.mouv.fr/live/mouv-midfi.mp3\n"
+  "France Inter|General|FR|http://icecast.radiofrance.fr/franceinter-hifi.aac\n"
+  "France Info|News|FR|http://icecast.radiofrance.fr/franceinfo-hifi.aac\n"
+  "France Culture|Culture|FR|http://icecast.radiofrance.fr/franceculture-hifi.aac\n"
+  "France Musique|Classical|FR|http://icecast.radiofrance.fr/francemusique-hifi.aac\n"
+  "FIP|Music|FR|http://icecast.radiofrance.fr/fip-hifi.aac\n"
+  "FIP Jazz|Jazz|FR|http://icecast.radiofrance.fr/fipjazz-midfi.mp3\n"
+  "FIP Groove|Funk|FR|http://icecast.radiofrance.fr/fipgroove-midfi.mp3\n"
+  "FIP Rock|Rock|FR|http://icecast.radiofrance.fr/fiprock-midfi.mp3\n"
+  "Mouv|Hip-hop|FR|http://icecast.radiofrance.fr/mouv-midfi.mp3\n"
   "RFI Monde|News|FR|http://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3\n"
-  "RTL|Talk|FR|http://streaming.radio.rtl.fr/rtl-1-44-128?listen=webCwsBCggNCQgLDQUGBAcGBg\n"
-  "Europe 1|Talk|FR|http://ais-live.cloud-services.paris:8000/europe1.mp3\n"
+  "RTL|Talk|FR|https://icecast.rtl.fr/rtl-1-44-128\n"
+  "Europe 1|Talk|FR|https://europe1.lmn.fm/europe1.mp3\n"
   "RMC|Talk|FR|https://audio.bfmtv.com/rmcradio_128.mp3\n"
   "Sud Radio|Talk|FR|http://start-sud.ice.infomaniak.ch/start-sud-high.mp3\n"
   "BFM Business|News|FR|https://audio.bfmtv.com/bfmbusiness_128.mp3\n"
@@ -1690,12 +1691,12 @@ static const char DEFAULT_RADIO_CATALOG[] =
   "Radio Nova|Eclectic|FR|http://novazz.ice.infomaniak.ch/novazz-128.mp3\n"
   "Radio Meuh|Eclectic|FR|http://radiomeuh.ice.infomaniak.ch/radiomeuh-128.mp3\n"
   "Radio Crooner|Jazz|FR|http://croonerradio.ice.infomaniak.ch/croonerradio-hifi.mp3\n"
-  "Rires et Chansons|Comedy|FR|http://cdn.nrjaudio.fm/audio1/fr/30401/aac_64.mp3?origine=fluxradios\n"
-  "Nostalgie|Oldies|FR|http://cdn.nrjaudio.fm/audio1/fr/30601/aac_64.mp3?origine=fluxradios\n"
-  "Cherie FM|Pop|FR|http://cdn.nrjaudio.fm/audio1/fr/30201/aac_64.mp3?origine=fluxradios\n"
-  "NRJ|Pop|FR|http://cdn.nrjaudio.fm/audio1/fr/30001/aac_64.mp3?origine=fluxradios\n"
-  "RTL2|Rock|FR|http://streaming.radio.rtl2.fr/rtl2-1-44-128\n"
-  "Fun Radio|Dance|FR|http://streaming.radio.funradio.fr/fun-1-44-128\n"
+  "Rires et Chansons|Comedy|FR|https://streaming.nrjaudio.fm/ou8o8xgk7oiu\n"
+  "Nostalgie|Oldies|FR|https://streaming.nrjaudio.fm/oug7girb92oc\n"
+  "Cherie FM|Pop|FR|https://streaming.nrjaudio.fm/ou2n2epw5hs7\n"
+  "NRJ|Pop|FR|https://streaming.nrjaudio.fm/oumvmk8fnozc\n"
+  "RTL2|Rock|FR|https://icecast.rtl2.fr/rtl2-1-44-128\n"
+  "Fun Radio|Dance|FR|https://icecast.funradio.fr/fun-1-44-128\n"
   "Oui FM|Rock|FR|http://ouifm.ice.infomaniak.ch/ouifm-high.mp3\n"
   "Skyrock|Hip-hop|FR|http://icecast.skyrock.net/s/natio_mp3_128k\n"
   "Latina|Latin|FR|http://start-latina.ice.infomaniak.ch/start-latina-high.mp3\n"
@@ -1705,15 +1706,15 @@ static const char DEFAULT_RADIO_CATALOG[] =
   "Suisse La Premiere|General|CH|http://stream.srg-ssr.ch/m/la-1ere/mp3_128\n"
   "RTS Espace 2|Classical|CH|http://stream.srg-ssr.ch/m/espace-2/mp3_128\n"
   "Couleur 3|Rock|CH|http://stream.srg-ssr.ch/m/couleur3/mp3_128\n"
-  "RTBF La Premiere|General|BE|http://radios.rtbf.be/laprem1ere-128.mp3\n"
-  "RTBF Classic 21|Rock|BE|http://radios.rtbf.be/classic21-128.mp3\n"
-  "RTBF Musiq3|Classical|BE|http://radios.rtbf.be/musiq3-128.mp3\n"
+  "RTBF La Premiere|General|BE|https://radio.rtbf.be/lapremiere/mp3-160/rv\n"
+  "RTBF Classic 21|Rock|BE|https://radio.rtbf.be/c21/mp3-160/rv\n"
+  "RTBF Musiq3|Classical|BE|https://radio.rtbf.be/musiq3/mp3-320/rv\n"
   "BBC World Service|News|UK|http://stream.live.vc.bbcmedia.co.uk/bbc_world_service\n"
-  "BBC Radio 4|Talk|UK|http://stream.live.vc.bbcmedia.co.uk/bbc_radio_fourfm\n"
-  "BBC Radio 6 Music|Alternative|UK|http://stream.live.vc.bbcmedia.co.uk/bbc_6music\n"
+  "BBC Radio 4|Talk|UK|http://as-hls-ww-live.akamaized.net/pool_55057080/live/ww/bbc_radio_fourfm/bbc_radio_fourfm.isml/bbc_radio_fourfm-audio%3d128000.norewind.m3u8\n"
+  "BBC Radio 6 Music|Alternative|UK|http://as-hls-ww-live.akamaized.net/pool_81827798/live/ww/bbc_6music/bbc_6music.isml/bbc_6music-audio%3d128000.norewind.m3u8\n"
   "NPR News|News|US|https://npr-ice.streamguys1.com/live.mp3\n"
-  "KEXP|Alternative|US|https://kexp-mp3-128.streamguys1.com/kexp128.mp3\n"
-  "KCRW|Eclectic|US|https://kcrw.streamguys1.com/kcrw_192k_mp3_on_air\n"
+  "KEXP|Alternative|US|https://kexp.streamguys1.com/kexp160.aac\n"
+  "KCRW|Eclectic|US|https://streams.kcrw.com/kcrw_mp3\n"
   "WNYC FM|Talk|US|https://fm939.wnyc.org/wnycfm\n"
   "SomaFM Groove Salad|Ambient|US|https://ice2.somafm.com/groovesalad-128-mp3\n"
   "SomaFM Drone Zone|Ambient|US|https://ice2.somafm.com/dronezone-128-mp3\n"
@@ -1796,73 +1797,37 @@ static void repairStationUrlPrefixes()
   }
 }
 
-// Only replace exact retired factory URLs, including entries saved before this update.
-// Preserve custom stations, query strings, line order and CRLF in the catalogue.
-static void migrateRfiStream()
+// An OTA keeps the original filesystem. Refresh only exact factory entries,
+// including former RFI / France Culture paths, without rewriting custom links.
+static void updateFactoryStreams()
 {
-  static const char *legacy = "http://live02.rfi.fr/rfimonde-96k.mp3";
-  static const char *replacement = "http://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3";
-  for (const char *path : {RADIO_LINK_PATH, RADIO_CATALOG_PATH}) {
-    File in = LittleFS.open(path, FILE_READ);
-    if (!in) continue;
-    const size_t size = in.size();
-    String content = in.readString();
-    in.close();
-    if (content.length() != size || content.indexOf(legacy) < 0) continue;
+  using RadioStationUpdates::View;
+  for (const char* path : {RADIO_LINK_PATH, RADIO_CATALOG_PATH}) {
     const bool catalogue = strcmp(path,RADIO_CATALOG_PATH)==0;
-    String result;
-    if (!result.reserve(size + 64)) continue;
-    bool ok = true;
-    unsigned start = 0, changes = 0;
-    while (start < size && ok) {
-      int end = content.indexOf('\n',start);
-      unsigned next = end < 0 ? size : unsigned(end+1);
-      unsigned stop=next;
-      while (stop>start && (content[stop-1]=='\r' || content[stop-1]=='\n')) --stop;
-      unsigned pos = start;
-      if (catalogue) {
-        pos=stop;
-        while (pos>start && content[pos-1]!='|') --pos;
-      }
-      if ((!catalogue || pos>start) && stop-pos==strlen(legacy) &&
-          !memcmp(content.c_str()+pos,legacy,stop-pos)) {
-        ok = (! (pos-start) || result.concat(content.c_str()+start,pos-start)) &&
-             result.concat(replacement) && (next==stop || result.concat(content.c_str()+stop,next-stop));
-        ++changes;
-      } else ok=result.concat(content.c_str()+start,next-start);
-      start=next;
-    }
-    if (ok && changes && result.length()==size+changes*(strlen(replacement)-strlen(legacy)))
-      writeTextAtomically(path,result);
-  }
-}
-
-static void migrateFranceCultureStream()
-{
-  static const char *currentUrl =
-    "http://icecast.radiofrance.fr/franceculture-hifi.aac?id=openapi";
-  static const char *legacyUrls[] = {
-    "http://direct.franceculture.fr/live/franceculture-hifi.aac",
-    "https://stream.radiofrance.fr/franceculture/franceculture_hifi.m3u8"
-  };
-  const char *paths[] = {RADIO_LINK_PATH, RADIO_CATALOG_PATH};
-
-  for (const char *path : paths) {
-    File in = LittleFS.open(path, FILE_READ);
+    File in=LittleFS.open(path,FILE_READ);
     if (!in) continue;
-    String content = in.readString();
+    size_t size=in.size();
+    String content=in.readString();
     in.close();
-    bool changed = false;
-    for (const char *legacyUrl : legacyUrls) {
-      if (content.indexOf(legacyUrl) >= 0) {
-        content.replace(legacyUrl, currentUrl);
-        changed = true;
-      }
+    if (content.length()!=size) continue;
+    String names;
+    if (!catalogue) {
+      File nameFile=LittleFS.open(RADIO_NAME_PATH,FILE_READ);
+      if (!nameFile) continue;
+      auto nameSize=nameFile.size();
+      names=nameFile.readString();
+      nameFile.close();
+      if (names.length()!=nameSize) continue;
     }
-    if (changed) {
-      const bool saved = writeTextAtomically(path, content);
-      printf("France Culture stream migration path=%s ok=%d\n", path, saved ? 1 : 0);
-    }
+    String result;
+    int changes=RadioStationUpdates::rewrite(View(content.c_str(),size),catalogue,
+        View(names.c_str(),names.length()),[&](View span) {
+          return result.concat(span.data(),span.size());
+        });
+    if (changes==0) continue;
+    bool ok=changes>0 && (catalogue ? writeTextAtomically(path,result)
+        : writeTextPairAtomically(RADIO_NAME_PATH,names,RADIO_LINK_PATH,result));
+    printf("Factory streams %s changes=%d saved=%d\n",path,changes,int(ok));
   }
 }
 
@@ -1875,8 +1840,7 @@ static void ensureLocalRadioData()
   if (fileMissingOrEmpty(RADIO_CATALOG_PATH)) {
     writeDefaultCatalog();
   }
-  migrateFranceCultureStream();
-  migrateRfiStream();
+  updateFactoryStreams();
 }
 
 static bool isValidRadioUrl(const String &url)
@@ -3609,6 +3573,7 @@ static void servicePlaybackDisplay(bool canDraw)
 #if ENABLE_MUSE_LMS
       data.bufferLabel = "Radio DMA gaps";
       data.bufferEvents = museRadioGaps();
+      data.stationBadge = radioMedia::stationBadge.load();
 #endif
 #if !ENABLE_MUSE_LMS
       if (!labels.title[0]) data.title = Rname(station);

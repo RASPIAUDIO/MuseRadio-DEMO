@@ -44,7 +44,22 @@ const char* label(AudioMode source) {
   return "";
 }
 
-void drawLogo(TFT_eSPI& screen, AudioMode mode) {
+void drawLogo(TFT_eSPI& screen, AudioMode mode, const char* badge) {
+  if (mode==AudioMode::Radio && badge) {
+    // A station card is intentionally distinct from an album or a programme image.
+    const bool fip=!strcmp(badge,"FIP");
+    const uint16_t color=fip ? 0xD850 : 0xA804;
+    const int x=PLAYBACK_ART_X, y=PLAYBACK_ART_Y, mid=x+PLAYBACK_ART_SIZE/2;
+    screen.fillRect(x,y,PLAYBACK_ART_SIZE,PLAYBACK_ART_SIZE,TFT_BLACK);
+    screen.fillRoundRect(x,y,PLAYBACK_ART_SIZE,PLAYBACK_ART_SIZE,8,color);
+    static constexpr int heights[]={6,14,10,26,18,42,30,12,24,16,8,14,6};
+    for (int i=0;i<13;++i)
+      screen.fillRoundRect(mid-50+i*8,y+50-heights[i]/2,4,heights[i],2,TFT_WHITE);
+    screen.setTextColor(TFT_WHITE,color);
+    screen.setTextDatum(MC_DATUM);
+    screen.drawString(badge,mid,y+101,fip ? 4 : 2);
+    return;
+  }
   screen.fillRoundRect(PLAYBACK_ART_X, PLAYBACK_ART_Y, PLAYBACK_ART_SIZE, PLAYBACK_ART_SIZE, 6, 0x10A3);
   screen.drawRoundRect(PLAYBACK_ART_X, PLAYBACK_ART_Y, PLAYBACK_ART_SIZE, PLAYBACK_ART_SIZE, 6, uiAccent());
   for (int i = 0; i < 5; ++i) {
@@ -255,11 +270,12 @@ bool drawPlaybackDisplay(TFT_eSPI& screen, const PlaybackDisplayData& data, uint
   static AudioMode previousMode = AudioMode::Radio;
   static bool previousDiagnostics = false;
   static bool previousCover = false;
+  static const char* previousBadge = nullptr;
   static char previousTime[24];
   const bool titleChanged = strcmp(lastTitle, data.title) != 0;
   const bool layoutChanged = redraw || data.mode != previousMode || data.diagnostics != previousDiagnostics;
   // Artwork arriving (or the source icon coming back) changes only its square.
-  const bool coverChanged = data.hasCover != previousCover;
+  const bool coverChanged = data.hasCover != previousCover || data.stationBadge != previousBadge;
   const bool subtitleChanged = strcmp(lastSubtitle, data.subtitle) != 0;
   bool repainted = false;
 
@@ -276,7 +292,7 @@ bool drawPlaybackDisplay(TFT_eSPI& screen, const PlaybackDisplayData& data, uint
     }
   } else {
     if (layoutChanged || coverChanged) {
-      if (!data.hasCover) drawLogo(screen, data.mode);
+      if (!data.hasCover) drawLogo(screen, data.mode, data.stationBadge);
       repainted = true;
     }
     if (titleChanged || layoutChanged) {
@@ -333,5 +349,6 @@ bool drawPlaybackDisplay(TFT_eSPI& screen, const PlaybackDisplayData& data, uint
   previousMode = data.mode;
   previousDiagnostics = data.diagnostics;
   previousCover = data.hasCover;
+  previousBadge = data.stationBadge;
   return repainted;
 }
