@@ -52,9 +52,14 @@ class MuseEqualizer {
  public:
   void configure(const MuseEqualizerSettings& settings, uint32_t rate, uint8_t volume);
   void reset();
-  void process(int32_t* stereo, size_t frames);
+  // The built-in speaker consumes (L+R)/2. Keep the jack and callers
+  // without a confirmed speaker route stereo by default.
+  void process(int32_t* stereo, size_t frames, bool monoSpeaker = false);
 
  private:
+  template<bool Mono>
+  void processChannels(int32_t* stereo, size_t frames);
+  bool wasMono = false;
   struct Step {
     float z1 = 0;
     float z2 = 0;

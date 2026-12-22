@@ -62,13 +62,29 @@ void MuseEqualizer::reset() {
   memory = {};
 }
 
-void MuseEqualizer::process(int32_t* stereo, size_t frames) {
-  if (!count) return;
+void MuseEqualizer::process(int32_t* stereo, size_t frames, bool monoSpeaker) {
+  if (!count || !frames) return;  // A bypassed buffer stays bit-exact.
+  if (monoSpeaker != wasMono) {
+    reset();  // Do not seed the jack with mono history, or vice versa.
+    wasMono = monoSpeaker;
+  }
+  if (monoSpeaker) processChannels<true>(stereo, frames);
+  else processChannels<false>(stereo, frames);
+}
+
+template<bool Mono>
+void MuseEqualizer::processChannels(int32_t* stereo, size_t frames) {
   constexpr float scale = 2147483648.f;
-  for (size_t channel = 0; channel < memory.size(); ++channel) {
+  const float gain = preamp / scale;
+  for (size_t channel = 0; channel < (Mono ? 1u : 2u); ++channel) {
     for (size_t frame = 0; frame < frames; ++frame) {
       auto& sample = stereo[2 * frame + channel];
-      float value = sample * (preamp / scale);
+      // Identical linear filters commute with averaging. Widen before
+      // adding so neither full-scale nor anti-phase material can wrap.
+      const int32_t input = Mono
+          ? int32_t((int64_t(sample) + stereo[2 * frame + 1]) >> 1)
+          : sample;
+      float value = input * gain;
       for (size_t i = 0; i < count; ++i) {
         const auto& bell = active[i];
         auto& step = memory[channel][bell.index];
@@ -79,6 +95,9 @@ void MuseEqualizer::process(int32_t* stereo, size_t frames) {
         value += bell.mix * bp;
       }
       sample = value >= 1.f ? INT32_MAX : value <= -1.f ? INT32_MIN : static_cast<int32_t>(value * scale);
+      // The ES8388 still receives two slots, with the original phase
+      // inversion and volume handled by the codec downstream.
+      if (Mono) stereo[2 * frame + 1] = sample;
     }
   }
 }
@@ -192,7 +211,8 @@ static void equalizeProgram(uint8_t source, uint32_t rate, int32_t* pcm, size_t 
   static uint8_t previousVolume = 100;
   const auto generation = audioModeGeneration();
   if (!audioModeAllows(static_cast<AudioMode>(source))) return;
-  if (!supported || (balanced.load() && !speakerRoute.load())) {
+  const bool monoSpeaker = speakerRoute.load();
+  if (!supported || (balanced.load() && !monoSpeaker)) {
     dirty = true;
     return;
   }
@@ -208,7 +228,7 @@ static void equalizeProgram(uint8_t source, uint32_t rate, int32_t* pcm, size_t 
     previousVolume = level;
     dirty = false;
   }
-  filter.process(pcm, frames);
+  filter.process(pcm, frames, monoSpeaker);
 }
 
 void museAudioProcessOutput(uint8_t source, uint32_t rate, int32_t* pcm, size_t frames) {

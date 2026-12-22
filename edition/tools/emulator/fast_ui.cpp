@@ -88,7 +88,7 @@ extern "C" void wifi_home() { wifiFromMenu=false; wizard.welcome(); page=Wireles
 extern "C" void open_settings() {
   wizard.welcome();
   settings.open(saved);
-  settings.setAboutLine(0,"Firmware","B46");
+  settings.setAboutLine(0,"Firmware","B47");
   settings.setAboutLine(1,"Mode","PC preview");
   settings.setAboutLine(2,"Network","Offline");
   page = Settings;
