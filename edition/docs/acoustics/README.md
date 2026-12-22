@@ -2,6 +2,12 @@
 
 [Compare the curves offline](compare.html) · [Measured data](response.csv) · [EQ settings](presets.json) · [Test conditions](conditions.csv)
 
+## B48 optional speaker calibration
+
+[Setup and limits](../../recovery/B48.md) · [Measured changes](b48/comparison.png) · [UMIK-1 data](b48/desk.csv) · [Two microphone inputs](b48/microphones.csv)
+
+The test compares both microphones against a single desk reference. That setup needed no correction. With a controlled peak, the external microphone measured a 2.97 dB reduction at 250 Hz after saving. Performance in other rooms remains to be measured.
+
 ## B47 measurements
 
 [See the CPU and microphone results](../../recovery/B47.md#bench-results) · [Download the data](b47/)

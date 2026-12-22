@@ -5,6 +5,7 @@
 
 namespace {
 enum Item : int {
+  I_CALIBRATION,
   I_PORTAL, I_STARTUP, I_RADIO_AFTER_LMS, I_SCREEN, I_SOURCES, I_SYSTEM, I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB,
   I_CLOCK, I_TIME_ZONE, I_SLEEP, I_ABOUT, I_RESTART, I_FORGET_WIFI, I_AUDIO, I_VOICE, I_CONNECTIONS, I_DIAG, I_CHECK, I_HA, I_SPIN, I_MIC,
   I_WORD, I_LEVEL, I_FOLLOW, I_PROFILE, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_ACTIONS, I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK, I_COUNT
@@ -17,7 +18,11 @@ constexpr Item kScreenItems[] = {I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCRE
 constexpr Item kSourcesItems[] = {I_STARTUP, I_RADIO_AFTER_LMS, I_FADE};
 constexpr Item kSystemItems[] = {I_CHECK, I_RESTART, I_FORGET_WIFI};
 constexpr Item kConnections[] = {I_PORTAL, I_HA, I_SPIN};
-constexpr Item kAudio[] = {I_PROFILE, I_EQ, I_LOUD, I_B0, Item(I_B0+1), Item(I_B0+2), Item(I_B0+3), Item(I_B0+4),
+constexpr Item kAudio[] = {I_PROFILE, I_EQ, I_LOUD,
+#if ENABLE_MUSE_LMS || !defined(ARDUINO)
+                          I_CALIBRATION,
+#endif
+                          I_B0, Item(I_B0+1), Item(I_B0+2), Item(I_B0+3), Item(I_B0+4),
                           Item(I_B0+5), Item(I_B0+6), Item(I_B0+7), Item(I_B0+8), I_B9, I_DIAG};
 constexpr const char* profileNames[] = {"Balanced", "Warm", "Speech", "Flat", "Custom"};
 constexpr Item kVoice[] = {I_MIC, I_WORD, I_LEVEL, I_FOLLOW};
@@ -81,6 +86,7 @@ const char* startupSourceName(int index) { return kStartupNames[clampIndex(index
 
 void SettingsMenu::open(const SettingsValues& values)
 {
+  room={};
   values_ = values;
   if (museProfile(values_.sound) == MuseProfile::Custom) values_.custom = values_.sound;
   values_.theme = clampIndex(values_.theme, kUiThemeCount);
@@ -197,6 +203,11 @@ void SettingsMenu::change(int step)
 SettingsResult SettingsMenu::key(ListKey key)
 {
   serial_++;
+  if(room.open) {
+    const auto request=room.key(key);
+    if(key==ListKey::Home) return SettingsResult::Close;
+    return request==MuseRoom::Request::None ? SettingsResult::None : SettingsResult::Calibration;
+  }
   if (about_) {   // a page to read: Back returns to the list, Home leaves
     if (key == ListKey::Home) {
       about_ = false;
@@ -234,6 +245,10 @@ SettingsResult SettingsMenu::key(ListKey key)
       if (it>=I_HA1 && it<=I_HACHECK) return SettingsResult(int(SettingsResult::Shortcut1)+it-I_HA1);
       if (it==I_CHECK) return SettingsResult::Update;
       if (it==I_DIAG) return SettingsResult::Diagnostics;
+      if (it==I_CALIBRATION) {
+        room.enter(room.kept);
+        return SettingsResult::None;
+      }
       if (it==I_MIC || it==I_SPIN || it==I_HA || (it==I_FOLLOW && (!values_.word || values_.action)))
         return SettingsResult::None;
       if (it == I_PORTAL) return SettingsResult::Portal;
@@ -279,6 +294,7 @@ void SettingsMenu::snapshot(ListView& out) const
 {
   out = ListView{};
   out.serial = serial_;
+  if(room.open) { room.draw(out); return; }
   snprintf(out.position, sizeof out.position, "%s", status_);
   out.positionAccent = true;
   if (about_) {
@@ -327,6 +343,7 @@ void SettingsMenu::snapshot(ListView& out) const
       case I_DIAG: name="Diagnostics"; break;
       case I_CONNECTIONS: name="Connections"; row.folder=true; break;
       case I_AUDIO: name="Audio"; row.folder=true; break;
+      case I_CALIBRATION: name="Acoustic calibration"; row.folder=true; break;
       case I_VOICE: name="Voice"; row.folder=true; break;
       case I_HA: name="Home Assistant"; setValue(row,values_.ha?"Connected":"Offline"); break;
       case I_SPIN: name="Sendspin"; setValue(row,values_.paired?"Paired":"Not paired"); break;

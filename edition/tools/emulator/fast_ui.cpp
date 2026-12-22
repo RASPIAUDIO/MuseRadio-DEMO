@@ -75,6 +75,15 @@ void settingsKey(ListKey key) {
     case SettingsResult::Shortcut1: case SettingsResult::Shortcut2:
     case SettingsResult::Shortcut3: case SettingsResult::ShortcutCheck:
       notice = "Home Assistant shortcut"; break;
+    case SettingsResult::Calibration: {
+      // The offline panel has no ADC. Expose a labelled example only.
+      auto& panel=settings.room;
+      if(panel.request==MuseRoom::Request::Start)
+        settings.roomReport({MuseRoom::Status::Ready,{2,1}});
+      if(panel.request==MuseRoom::Request::Save) panel.enter(panel.report.proposed);
+      if(panel.request==MuseRoom::Request::Clear) panel.enter({});
+      return;
+    }
     case SettingsResult::Diagnostics: notice = "Audio diagnostics"; break;
     case SettingsResult::Update: notice = "Check for updates"; break;
     case SettingsResult::Restart: notice = "Restart"; break;
@@ -88,7 +97,7 @@ extern "C" void wifi_home() { wifiFromMenu=false; wizard.welcome(); page=Wireles
 extern "C" void open_settings() {
   wizard.welcome();
   settings.open(saved);
-  settings.setAboutLine(0,"Firmware","B47");
+  settings.setAboutLine(0,"Firmware","B48");
   settings.setAboutLine(1,"Mode","PC preview");
   settings.setAboutLine(2,"Network","Offline");
   page = Settings;
@@ -157,7 +166,10 @@ extern "C" const char* get_title() { return view.title; }
 
 extern "C" void render(unsigned char* rgb) {
   view = ListView{};
-  if (page == Settings) settings.snapshot(view);
+  if (page == Settings) {
+    settings.snapshot(view);
+    if(settings.room.open) snprintf(view.position,sizeof view.position,"Demo");
+  }
   if (page == Library) browser.snapshot(view);
   if (page == Stations) {
     strcpy(view.title,"Stations");

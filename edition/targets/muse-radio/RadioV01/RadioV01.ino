@@ -5610,6 +5610,9 @@ static void openSettingsMenu()
   uiSettings.paired=MuseDuplex::control.paired.load();
 #endif
   settingsMenu.open(uiSettings);
+#if ENABLE_MUSE_LMS
+  settingsMenu.room.kept=MuseRoom::saved();
+#endif
   settingsInputMs = millis();
   settingsRepaint = true;
   settingsMenuOpen.store(true);
@@ -5620,6 +5623,7 @@ static void openSettingsMenu()
 static void closeSettingsMenu()
 {
 #if ENABLE_MUSE_LMS
+  MuseRoom::cancel();
   saveMenuSound();
 #endif
   if (!settingsMenuOpen.exchange(false)) return;
@@ -5706,6 +5710,39 @@ bool museUiApply(const int* values,int count)
 }
 #endif
 
+#if ENABLE_MUSE_LMS
+static void calibrationAction() {
+  using namespace MuseRoom;
+  auto& page=settingsMenu.room;
+  switch(page.request) {
+    case Request::Start:
+      saveMenuSound();
+      if (!gpio_get_level(JACK_DETECT) || jackON) settingsMenu.roomReport({Status::Jack});
+      else if (!uiSettings.sound.enabled && !uiSettings.sound.loudness) settingsMenu.roomReport({Status::Bypass});
+      else settingsMenu.roomReport(start(audio.museClock(),muteON ? 0 : vol));
+      break;
+    case Request::Compare:
+      preview(page.after ? page.report.proposed : page.kept);
+      break;
+    case Request::Save:
+    case Request::Clear: {
+      const auto next=page.request==Request::Clear ? Trim{} : page.report.proposed;
+      if(persist(next)) {
+        page.enter(saved());
+        settingsMenu.setStatus(next.on()?"Applied":"Removed");
+        savingShownUntil=millis()+1800;
+      } else {
+        cancel();
+        settingsMenu.roomReport({Status::SaveError});
+      }
+      break;
+    }
+    case Request::Cancel: cancel(); break;
+    case Request::None: break;
+  }
+}
+#endif
+
 static void settingsMenuKey(ListKey key)
 {
   settingsInputMs = millis();
@@ -5714,6 +5751,10 @@ static void settingsMenuKey(ListKey key)
   const bool confirmWord = key==ListKey::Select && settingsMenu.editingWakeWord();
 #endif
   const SettingsResult result = settingsMenu.key(key);
+#if ENABLE_MUSE_LMS
+  if(result==SettingsResult::Calibration) {calibrationAction();return;}
+  if(settingsMenu.room.open && result==SettingsResult::None) return;
+#endif
   const int previousSleep = uiSettings.sleepTimer;
 #if ENABLE_MUSE_LMS
   const auto nextSound = settingsMenu.values().sound;
@@ -5807,6 +5848,12 @@ static bool serviceSettingsMenuInput(int remoteStep)
 #if ENABLE_MUSE_LMS
   if (soundPending && (BSettings || captivePortalApReady || millis() - soundChangedAt >= 750))
     saveMenuSound();
+  if(settingsMenu.room.report.state==MuseRoom::Status::Running) {
+    if(jackON || !gpio_get_level(JACK_DETECT)) MuseRoom::interrupt(MuseRoom::Status::Jack);
+    auto report=MuseRoom::poll(muteON ? 0 : vol);
+    settingsMenu.roomReport(report);
+  }
+  if(BSettings || captivePortalApReady) MuseRoom::cancel();
 #endif
   if (BSettings || captivePortalApReady) {
     settingsMenuOpen.store(false);

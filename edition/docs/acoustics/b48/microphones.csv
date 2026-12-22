@@ -1,0 +1,17 @@
+trial,level,mic,accepted_windows,ref_db,excess_250_db,excess_500_db
+desk,lower,1,19,-36.32,0.02,0.02
+desk,lower,2,19,-36.33,0.01,-0.05
+desk,upper,1,19,-30.30,0.02,0.00
+desk,upper,2,19,-30.32,0.01,-0.03
+bump_1,lower,1,19,-41.36,4.40,0.84
+bump_1,lower,2,19,-41.37,4.42,0.93
+bump_1,upper,1,19,-35.34,4.42,0.83
+bump_1,upper,2,19,-35.34,4.41,0.95
+bump_2,lower,1,19,-41.35,4.40,0.79
+bump_2,lower,2,19,-41.35,4.35,0.86
+bump_2,upper,1,19,-35.33,4.40,0.83
+bump_2,upper,2,19,-35.32,4.37,0.96
+bump_3,lower,1,19,-41.35,4.37,0.80
+bump_3,lower,2,19,-41.33,4.38,0.86
+bump_3,upper,1,19,-35.32,4.39,0.82
+bump_3,upper,2,19,-35.33,4.37,0.96

@@ -106,6 +106,7 @@ void MuseEqualizer::processChannels(int32_t* stereo, size_t frames) {
 #include "AudioModeController.h"
 #if ENABLE_MUSE_LMS
 #include "MuseHA.h"
+#include "MuseCalibration.h"
 #endif
 #include <atomic>
 #include <mutex>
@@ -144,6 +145,9 @@ bool museEqualizerTrimRequested() {
 }
 
 void museEqualizerLoad() {
+#if ENABLE_MUSE_LMS
+  MuseRoom::load();
+#endif
   set(museBalanced);
   nvs_handle_t config;
   if (nvs_open("muse_audio", NVS_READONLY, &config) != ESP_OK) return;
@@ -212,6 +216,24 @@ static void equalizeProgram(uint8_t source, uint32_t rate, int32_t* pcm, size_t 
   const auto generation = audioModeGeneration();
   if (!audioModeAllows(static_cast<AudioMode>(source))) return;
   const bool monoSpeaker = speakerRoute.load();
+#if ENABLE_MUSE_LMS
+  // Keep the user's EQ, Balanced analog compensation and headroom intact.
+  // Apply only cuts, only on the built-in speaker. Flat remains a bypass.
+  static MuseEqualizer placement;
+  static int previousTrim = 0;
+  const auto trim = monoSpeaker ? MuseRoom::effective() : MuseRoom::Trim{};
+  if (!supported || previousTrim!=trim.packed() || dirty || rate!=previousRate || generation!=previousGeneration) {
+    placement.reset();
+    previousTrim=trim.packed();
+    if(trim.on() && supported) {
+      auto curve=museFlat;
+      curve.enabled=1;
+      curve.bands[3]=-int(trim.low);
+      curve.bands[4]=-int(trim.mid);
+      placement.configure(curve,rate,100);
+    }
+  }
+#endif
   if (!supported || (balanced.load() && !monoSpeaker)) {
     dirty = true;
     return;
@@ -229,6 +251,9 @@ static void equalizeProgram(uint8_t source, uint32_t rate, int32_t* pcm, size_t 
     dirty = false;
   }
   filter.process(pcm, frames, monoSpeaker);
+#if ENABLE_MUSE_LMS
+  if(trim.on()) placement.process(pcm,frames,true);
+#endif
 }
 
 void museAudioProcessOutput(uint8_t source, uint32_t rate, int32_t* pcm, size_t frames) {
@@ -243,6 +268,7 @@ void museAudioProcessOutput(uint8_t source, uint32_t rate, int32_t* pcm, size_t 
     MuseMix::bell(rate,pcm,frames);
     return;
   }
+  if (MuseRoom::render(rate,pcm,frames)) return;
   if (!source) {
     for(size_t j=0;j<frames*2;j+=8) {
       if(pcm[j]>65536 || pcm[j]<-65536 || pcm[j+1]>65536 || pcm[j+1]<-65536) {

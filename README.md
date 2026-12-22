@@ -10,12 +10,12 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Muse Radio unified firmware or open its USB settings"></a>
   <br>
-  <strong>B47</strong> · <a href="#install-b47">Installation</a> · <a href="edition/recovery/B47.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
+  <strong>B48</strong> · <a href="#install-b48">Installation</a> · <a href="edition/recovery/B48.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
 </p>
 
-*The two playback screens above are emulator captures with fictional stations and artwork. [B47](edition/recovery/B47.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
+*The two playback screens above are emulator captures with fictional stations and artwork. [B48](edition/recovery/B48.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
 
-> **New in B47** · The built-in speaker now runs the equalizer once per frame. Headphones keep separate left and right channels. [How we tested the change](edition/recovery/B47.md)
+> **New in B48** · If the speaker sounds boomy, plug in both front microphones and try **Settings → Audio → Acoustic calibration**. Listen before you save. The test is optional and runs locally. [See the controls and measurements](edition/recovery/B48.md)
 
 > **Sound profiles on the radio** · Choose **Settings → Audio → Sound profile** with the lower dial. Listen as you turn, then recall your own **Custom** curve. [See the controls](edition/recovery/B46.md)
 
@@ -37,7 +37,7 @@
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b47) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b48) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
@@ -51,7 +51,7 @@
 
 **Since B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
 
-> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B47. Confirm a wake word saved before B37 once on the radio.
+> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B48. Confirm a wake word saved before B37 once on the radio.
 
 ## What you can play
 
@@ -110,11 +110,11 @@ Use your own logo or photo for the first two seconds after power-on.
 
 <a id="install-b43"></a>
 
-## Install B47
+## Install B48
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B47** above **Muse Radio unified firmware**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B48** above **Muse Radio unified firmware**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Muse Radio unified firmware** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
@@ -350,6 +350,15 @@ The browser also includes playlists, favorites and podcasts when the server prov
 
 **On the radio** — Hold **✓** for 1.2 seconds. Press the lower dial to open **Audio**, then press it on **Sound profile**. Turn to hear **Balanced**, **Warm**, **Speech** or **Flat**. Press to keep the selection or wait 750 ms. Edit a band to make your own curve. **Custom** lets you recall the last personal curve after trying another profile. [See the menu and how to bypass EQ](edition/recovery/B46.md)
 
+**Optional speaker calibration** · Fit both front microphones, unplug headphones and play a station at volume 20–45 with Balanced, Warm, Speech or your own EQ. Close any USB microphone or voice session. Go to **Settings → Audio → Acoustic calibration** and choose **Start test**. Stay quiet for 6.4 seconds. The radio checks both microphones at two levels and can reduce excess near 250 and 500 Hz by up to 3 dB in total.
+
+<p align="center">
+  <img src="edition/docs/guide/b48/acoustic.png" width="44%" alt="Start the local test with two microphones">
+  <img src="edition/docs/guide/b48/review.png" width="44%" alt="Example of Compare, Apply and save, and Discard">
+</p>
+
+The second screen shows example values. Use **Compare** to switch between the two sounds. Choose **Apply and save** to keep a correction or **Discard** to leave your sound alone. Unplug the microphones afterwards if you like. **Remove correction** clears it. Flat bypasses it and headphones stay stereo. Inconclusive measurements leave your saved settings alone. The test uses no server and stores no audio. [How it works, what we measured and the limits of measuring at the speaker](edition/recovery/B48.md)
+
 **Listening profiles in the browser** — Open **System → Sound** over Wi-Fi or USB, select **Balanced**, **Warm** or **Speech**, then click **Save sound settings**. Balanced is the default on new installations and replaces the old all-zero, EQ-off, loudness-off default. Existing custom bands and loudness choices are kept. To bypass the filters, clear both checkboxes and save. The radio remembers that choice.
 
 Balanced restores 4 dB of level on the built-in speakers at volume 1–94 to offset the filter’s headroom. It tapers to zero extra gain at 100. Mute and the previous maximum stay unchanged. Editing a band or enabling loudness removes the automatic level correction. [Compare the measured curves, download REW data and see the controls](edition/docs/acoustics/README.md).
@@ -511,7 +520,7 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**B47 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-47). On an older layout, [install B47 over USB](#install-b47). Leave **Erase all** off to preserve compatible settings.
+**B48 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-48). On an older layout, [install B48 over USB](#install-b48). Leave **Erase all** off to preserve compatible settings.
 
 **Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
@@ -583,16 +592,17 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/muse45 45
+python recovery/prepare.py F:/muse48 48
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B47 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-47) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B48 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-48) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B48 · Optional speaker calibration with both microphones](edition/recovery/B48.md)
 - [B47 · Speaker EQ, fewer background requests and measurements](edition/recovery/B47.md)
 - [B46 · On-device sound profiles and Custom recall, included in B47](edition/recovery/B46.md)
 - [B45 · Balanced speaker tuning and three listening profiles](edition/recovery/B45.md)

@@ -19,12 +19,13 @@
 #include <stdint.h>
 #include "ListView.h"
 #include "MuseEqualizer.h"
+#include "MuseRoomPanel.h"
 
 enum class SettingsResult : uint8_t {
   None,        // redraw
   Changed,     // a value was kept: store it
   Portal,      // open the settings portal
-  Diagnostics, Update,
+  Diagnostics, Update, Calibration,
   Share, Shortcut1, Shortcut2, Shortcut3, ShortcutCheck,
   Restart,     // confirmed
   ForgetWifi,  // confirmed
@@ -67,6 +68,12 @@ constexpr int kAboutLines = 7;
 
 class SettingsMenu {
  public:
+  MuseRoom::Panel room;
+  void roomReport(MuseRoom::Report report) {
+    if(report.state==room.report.state && report.progress==room.report.progress) return;
+    room.update(report);
+    ++serial_;
+  }
   void open(const SettingsValues& values);
   SettingsResult key(ListKey key);
   bool editingWakeWord() const;

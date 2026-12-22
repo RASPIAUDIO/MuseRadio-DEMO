@@ -21,7 +21,7 @@ int main() {
   auto check = [&](const char* label, const MuseEqualizerSettings& expected, bool editing) {
     ListView view;
     menu.snapshot(view);
-    assert(!strcmp(view.title, "Audio") && view.listSize == 14);
+    assert(!strcmp(view.title, "Audio") && view.listSize == 15);
     assert(!strcmp(view.row[0].name, "Sound profile"));
     assert(!strcmp(view.row[0].value, label));
     assert(view.row[0].editing == editing);
@@ -43,7 +43,7 @@ int main() {
   check("Flat", museFlat, false);
 
   // The very first band adjustment from bypass is audible.
-  press(K::Down, 3);
+  press(K::Down, 4);
   press(K::Select);
   press(K::Down);
   auto edited = museFlat;
@@ -51,7 +51,7 @@ int main() {
   edited.enabled = 1;
   check("Custom", edited, false);
   assert(press(K::Back) == R::Changed);
-  press(K::Up, 3);
+  press(K::Up, 4);
   press(K::Select);
   press(K::Down);
   check("Balanced", museBalanced, true);
@@ -63,7 +63,7 @@ int main() {
   press(K::Up);
   check("Custom", edited, true);
   press(K::Select);
-  press(K::Down, 3);
+  press(K::Down, 4);
   press(K::Select);
   press(K::Down, 30);
   assert(menu.values().sound.bands[0] == 12);

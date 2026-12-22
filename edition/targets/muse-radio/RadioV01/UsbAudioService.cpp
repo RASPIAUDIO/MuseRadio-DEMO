@@ -21,6 +21,7 @@
 #include <mutex>
 #include "MuseDuplex.h"
 #include "MuseHA.h"
+#include "MuseCalibration.h"
 #endif
 
 #include "DebugLog.h"
@@ -645,11 +646,20 @@ static std::mutex micReader;
 static std::atomic<uint32_t> lastMicPoll{0};
 static void pumpNetworkMic() {
   using namespace MuseDuplex;
-  if (!s_audio || !(control.accepts(Mode::Mic) || MuseHA::wantsSamples()) || millis()-lastMicPoll.load()<50) return;
+  auto requested=[] { return MuseRoom::running() || control.accepts(Mode::Mic) || MuseHA::wantsSamples(); };
+  if (!s_audio || !requested() || millis()-lastMicPoll.load()<50) return;
   static uint8_t block[480*PCM_FRAME_BYTES];
   const uint32_t ticket=control.generation.load();
   std::unique_lock<std::mutex> guard(micReader,std::try_to_lock);
-  if (!guard || millis()-lastMicPoll.load()<50 || !(control.accepts(Mode::Mic) || MuseHA::wantsSamples())) return;
+  if (!guard || millis()-lastMicPoll.load()<50 || !requested()) return;
+  if (MuseRoom::running()) {
+    const unsigned rate=s_audio->museClock();
+    if (!MuseRoom::supported(rate)) { MuseRoom::interrupt(MuseRoom::Status::Clock); return; }
+    const size_t count=millis()-MuseMix::lastProgram.load()>180 ? 256 : rate/100;
+    const auto bytes=s_audio->readRawPCM16(block,count*PCM_FRAME_BYTES,rate,CHANNELS);
+    if (bytes) MuseRoom::input(rate,block,bytes);
+    return;  // Local calibration never feeds the wake detector, USB or Sendspin.
+  }
   // For local detection, consume the same clock as the speaker. Do not
   // resample 48 -> 44.1 -> 16 kHz. USB and shared mic PCM stay at 44.1.
   const bool native48=!control.accepts(Mode::Mic) && s_audio->museClock()==48000;
@@ -673,6 +683,7 @@ esp_err_t uacInputCb(uint8_t* buf, size_t len, size_t* bytesRead, void*)
 #if ENABLE_MUSE_LMS
     lastMicPoll=millis();
     std::lock_guard<std::mutex> guard(micReader);
+    if (MuseRoom::running()) MuseRoom::interrupt(MuseRoom::Status::Busy);
     const auto ticket=MuseDuplex::control.generation.load();
 #endif
     readLen = s_audio->readRawPCM16(buf, len, SAMPLE_RATE, CHANNELS);
@@ -781,7 +792,11 @@ void monitorTask(void*)
       vTaskDelay(1);
       continue;
     }
-    if (MuseDuplex::control.accepts(MuseDuplex::Mode::Mic) || MuseHA::wantsSamples()) {
+    if (MuseRoom::running() && s_audio && millis()-MuseMix::lastProgram.load()>180) {
+      const auto rate=s_audio->museClock();
+      if (MuseRoom::render(rate,idle,256,true)) s_audio->museIdleWrite(idle,rate);
+    }
+    if (MuseRoom::running() || MuseDuplex::control.accepts(MuseDuplex::Mode::Mic) || MuseHA::wantsSamples()) {
       pumpNetworkMic();
       vTaskDelay(1);
       continue;
