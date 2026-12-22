@@ -1481,10 +1481,28 @@ static void wakeTftBacklight()
 //
 ////////////////////////////////////////////////////////////////////////
 
+#if ENABLE_MUSE_NETWORK_AUDIO
+static std::atomic<bool> deskGainApplied{false};
+static bool useDeskGain() {
+  return museEqualizerTrimRequested() && alarmGain.load() < 0
+#if ENABLE_MUSE_LMS
+    && !MuseHA::active()
+#endif
+    ;
+}
+#endif
+
 void ES8388vol_Set(uint8_t volx)
 {
   if (codecMutex) xSemaphoreTakeRecursive(codecMutex, portMAX_DELAY);
+#if ENABLE_MUSE_NETWORK_AUDIO
+  museEqualizerSpeakerRoute(!jackON && alarmGain.load() < 0);
+  const bool desk = useDeskGain();
+  deskGainApplied.store(desk);
+  const auto gain = MuseVolume::gain(volx, desk);
+#else
   const auto gain = MuseVolume::gain(volx);
+#endif
   const uint8_t codecVol = gain.analog;
   static uint8_t previousAnalog = 0;
   // Apply extra attenuation before raising the analog gain, and remove
@@ -6358,6 +6376,13 @@ void loop() {
 
   debugLogService();
 #if ENABLE_MUSE_NETWORK_AUDIO
+  // Profile saves (Wi-Fi/USB) run outside this task. Update the codec
+  // here without moving the knob, writing a volume preference or changing
+  // a remote controller. Never make I2C calls from the PCM callback.
+  if (deskGainApplied.load() != useDeskGain()) {
+    const int overrideGain = alarmGain.load();
+    ES8388vol_Set(overrideGain < 0 ? vol : overrideGain);
+  }
   if(portalJoined.exchange(false)) {
     if (WiFi.status()==WL_CONNECTED) {
       configTzTime(timeZonePosix(uiSettings.timeZone),"pool.ntp.org","time.google.com");

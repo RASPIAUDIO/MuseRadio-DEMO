@@ -167,7 +167,7 @@ R"HTML(<section id="radioSettings"><h2>Radio Settings</h2>
 <section><h2>Sendspin status</h2><dl><dt>Connection</dt><dd id="connection">Connecting…</dd><dt>Server</dt><dd id="server">—</dd><dt>Pairings</dt><dd id="pairs">—</dd><dt>Stream</dt><dd id="stream">—</dd><dt>Track</dt><dd id="track">—</dd></dl></section>
 <section><h2>Audio diagnostics</h2><dl><dt>Source</dt><dd id="source">—</dd><dt>Codec</dt><dd id="codec">—</dd><dt>Input / I²S</dt><dd id="rates">—</dd><dt>Sync</dt><dd id="sync">—</dd><dt>I²S short writes</dt><dd id="shortWrites">—</dd><dt>Buffer events</dt><dd id="buffer">—</dd></dl></section>
 <section><h2>Sound</h2><form id="sound"><div class="actions" id="deskProfiles" role="group" aria-label="Desktop EQ profiles" aria-describedby="profileHelp"></div>
-<p id="profileHelp">Desktop profiles turn EQ on and loudness off. Adjust the bands, then save to hear the result.</p>
+<p id="profileHelp">Balanced is the speaker default with level compensation. Profiles turn EQ on and loudness off. Adjust the bands, then save to listen.</p>
 <label><input id="eq" type="checkbox"> Enable 10-band equalizer</label>
 <label><input id="loudness" type="checkbox"> Loudness compensation</label><div id="equalizer" role="group" aria-label="10-band equalizer" aria-describedby="eqHint">
 <div class="eqTop"><strong id="eqState">Bypass</strong>

@@ -98,6 +98,7 @@ MuseEqualizer filter;
 MuseEqualizerSettings settings;
 std::atomic<uint8_t> volume{100};
 std::atomic<bool> enabled{false};
+std::atomic<bool> balanced{false}, speakerRoute{false}, rateOk{false};
 bool dirty = true;
 
 bool valid(const MuseEqualizerSettings& value) {
@@ -109,18 +110,31 @@ void set(const MuseEqualizerSettings& value) {
   std::lock_guard<std::mutex> lock(mutex);
   settings = value;
   dirty = true;
+  balanced.store(museIsBalanced(settings));
   enabled.store(settings.enabled || settings.loudness);
 }
 }
 
+void museEqualizerSpeakerRoute(bool speaker) {
+  speakerRoute.store(speaker);
+}
+
+bool museEqualizerTrimRequested() {
+  return balanced.load() && speakerRoute.load() && rateOk.load();
+}
+
 void museEqualizerLoad() {
+  set(museBalanced);
   nvs_handle_t config;
   if (nvs_open("muse_audio", NVS_READONLY, &config) != ESP_OK) return;
   MuseEqualizerSettings value{};
   size_t size = sizeof(value);
   const auto status = nvs_get_blob(config, "dsp_v1", &value, &size);
+  uint8_t chosen = 0;
+  nvs_get_u8(config, "dsp_user", &chosen);
   nvs_close(config);
-  if (status == ESP_OK && size == sizeof(value) && valid(value)) set(value);
+  if (status == ESP_OK && size == sizeof(value) && valid(value))
+    set(museStartupEq(value, chosen != 0));
 }
 
 MuseEqualizerSettings museEqualizerSettings() {
@@ -132,7 +146,8 @@ bool museEqualizerSave(const MuseEqualizerSettings& value) {
   if (!valid(value)) return false;
   nvs_handle_t config;
   if (nvs_open("muse_audio", NVS_READWRITE, &config) != ESP_OK) return false;
-  const bool saved = nvs_set_blob(config, "dsp_v1", &value, sizeof(value)) == ESP_OK && nvs_commit(config) == ESP_OK;
+  const bool saved = nvs_set_blob(config, "dsp_v1", &value, sizeof(value)) == ESP_OK &&
+                     nvs_set_u8(config, "dsp_user", 1) == ESP_OK && nvs_commit(config) == ESP_OK;
   nvs_close(config);
   if (saved) set(value);
   return saved;
@@ -143,13 +158,19 @@ void museEqualizerSetVolume(uint8_t percent) {
 }
 
 static void equalizeProgram(uint8_t source, uint32_t rate, int32_t* pcm, size_t frames) {
-  if (!enabled.load() || !supportsEqRate(rate)) return;
+  const bool supported = supportsEqRate(rate);
+  if (rateOk.load() != supported) rateOk.store(supported);
+  if (!enabled.load()) return;
   std::lock_guard<std::mutex> lock(mutex);
   static uint32_t previousRate = 0;
   static uint32_t previousGeneration = 0;
   static uint8_t previousVolume = 100;
   const auto generation = audioModeGeneration();
   if (!audioModeAllows(static_cast<AudioMode>(source))) return;
+  if (!supported || (balanced.load() && !speakerRoute.load())) {
+    dirty = true;
+    return;
+  }
   const uint8_t level = settings.loudness ? volume.load() : 100;
   if (dirty || rate != previousRate || generation != previousGeneration) {
     filter.reset();

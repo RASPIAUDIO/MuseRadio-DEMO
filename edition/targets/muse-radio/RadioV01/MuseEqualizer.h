@@ -12,6 +12,22 @@ struct MuseEqualizerSettings {
   uint8_t loudness = 0;
 };
 
+inline constexpr MuseEqualizerSettings museBalanced{{0,0,0,-1,1,0,-3,0,3,0},1,0};
+
+inline bool museIsBalanced(const MuseEqualizerSettings& value) {
+  return value.enabled == 1 && !value.loudness && value.bands == museBalanced.bands;
+}
+
+// A saved bypass from B45 onward must survive upgrades. Older firmware
+// did not distinguish a stock all-zero record from a deliberate reset.
+inline MuseEqualizerSettings museStartupEq(const MuseEqualizerSettings& saved, bool explicitChoice) {
+  const bool stock = !saved.enabled && !saved.loudness && saved.bands == MuseEqualizerSettings{}.bands;
+  return !explicitChoice && stock ? museBalanced : saved;
+}
+
+void museEqualizerSpeakerRoute(bool speaker);
+bool museEqualizerTrimRequested();
+
 class MuseEqualizer {
  public:
   void configure(const MuseEqualizerSettings& settings, uint32_t rate, uint8_t volume);

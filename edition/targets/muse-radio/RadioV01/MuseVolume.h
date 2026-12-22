@@ -62,9 +62,18 @@ constexpr int halfDbFromMax(int level) {
          3 * (maximum - fineLimit) + fineLimit - level;
 }
 
-constexpr Gain gain(int level) {
+// Reduce existing codec attenuation after the PCM filter. The measured
+// 3.77 dB insertion loss rounds to eight 0.5 dB steps. Give the steps
+// back over the last six clicks, keeping the previous ceiling and mute.
+constexpr int deskTrim(int level) {
+  return level <= 0 || level >= maximum ? 0 :
+         level <= fineLimit ? 8 : 8 * (maximum - level) / (maximum - fineLimit);
+}
+
+constexpr Gain gain(int level, bool balancedSpeaker = false) {
   if (level <= 0) return {0, 0, true};
-  const int loss = halfDbFromMax(level > maximum ? maximum : level);
+  const int loss = halfDbFromMax(level > maximum ? maximum : level) -
+                   (balancedSpeaker ? deskTrim(level) : 0);
   const int coarse = loss / 3 > maxAnalog - minAnalog ? maxAnalog - minAnalog : loss / 3;
   return {static_cast<uint8_t>(maxAnalog - coarse),
           static_cast<uint8_t>(loss - 3 * coarse), false};
