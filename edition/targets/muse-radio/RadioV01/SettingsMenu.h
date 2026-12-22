@@ -3,6 +3,7 @@
 // stores the values and applies them (tools/lms-view-sim can drive it).
 //
 //   Connections     >    Wi-Fi portal and service status
+//   Audio           >    Sound profile, equalizer, loudness, ten bands, diagnostics
 //   Actions         >    Sendspin sharing and Home Assistant shortcuts
 //   Screen          >    Colour, Brightness, Off on battery, Off on USB power,
 //                        Clock when off (dim clock instead of black), Time zone
@@ -17,6 +18,7 @@
 // the value, and Select or Back keeps it.
 #include <stdint.h>
 #include "ListView.h"
+#include "MuseEqualizer.h"
 
 enum class SettingsResult : uint8_t {
   None,        // redraw
@@ -52,7 +54,7 @@ struct SettingsValues {
   int radioAfterLms = 0;      // a source ended or was lost: play the radio
   int clock = 0;              // 1: dim clock when the screen times out
   int timeZone = kDefaultTimeZone;
-  int eq=0, loud=0, gain[10]={};
+  MuseEqualizerSettings sound = museBalanced, custom = museFlat;
   int word=0, sensitivity=0, follow=0, action=0;
   bool armed=false, paired=false, ha=false;
   // Volume is zero-based in the settings API (0..99 -> 1..100 on the codec).
@@ -70,6 +72,11 @@ class SettingsMenu {
   bool editingWakeWord() const;
   void snapshot(ListView& out) const;
   const SettingsValues& values() const { return values_; }
+  void restoreSound(const MuseEqualizerSettings& sound, const MuseEqualizerSettings& custom) {
+    values_.sound = sound;
+    values_.custom = custom;
+    serial_++;
+  }
   void setMic(bool armed) { values_.armed=armed; serial_++; }
   bool inAbout() const { return about_; }
   // The About page, filled by the owner while it shows.

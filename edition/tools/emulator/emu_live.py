@@ -145,6 +145,8 @@ if not a.smoke: threading.Thread(target=read_input, daemon=True).start()
 
 
 def status():
+    profiles = a.smoke and os.environ.get("MUSE_SOUND_PROFILES") == "1"
+    last_dsp = None
     last = None
     while proc.poll() is None:
         time.sleep(1)
@@ -156,6 +158,10 @@ def status():
                                "lms": {k: s["lms"].get(k) for k in ("connected", "page", "browsing", "browser_available")}})
         except Exception:
             continue
+        if profiles and s.get("dsp") != last_dsp:
+            last_dsp = s["dsp"]
+            with (a.out / "profiles.jsonl").open("a") as f:
+                print(json.dumps({"dsp": last_dsp, "volume": s["audio"]["volume"]}), file=f)
         if text != last:
             print("S", text, flush=True)
             last = text
@@ -274,6 +280,9 @@ class Panel(Device):
                     sequence=steps()
                 if os.environ.get("MUSE_CAPTURE_STARTUP")=="1":
                     sequence=[(1000,"boot-1"),(1750,"boot-2"),(2250,"boot-3"),(3000,"quit")]
+                if os.environ.get("MUSE_SOUND_PROFILES") == "1":
+                    from profile_smoke import steps
+                    sequence = steps()
                 self.sequence=iter(sequence)
                 self.next=next(self.sequence)
             if now>=self.next[0]*MS:

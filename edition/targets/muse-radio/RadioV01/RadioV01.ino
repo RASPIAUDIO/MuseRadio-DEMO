@@ -5562,6 +5562,31 @@ static void resetStationKnob()
   CLICK2B = false;
 }
 
+#if ENABLE_MUSE_LMS
+// Preview in RAM while turning the dial. Coalesce successive steps into one
+// NVS save and flush immediately on confirmation or any exit from Settings.
+static MuseEqualizerSettings savedSound;
+static bool soundPending = false;
+static uint32_t soundChangedAt = 0;
+
+static void saveMenuSound()
+{
+  if (!soundPending) return;
+  soundPending = false;
+  if (museEqualizerSave(uiSettings.sound)) {
+    savedSound = uiSettings.sound;
+    return;
+  }
+  museEqualizerPreview(savedSound);
+  uiSettings.sound = savedSound;
+  uiSettings.custom = museEqualizerCustom();
+  settingsMenu.restoreSound(savedSound, uiSettings.custom);
+  settingsMenu.setStatus("Save failed");
+  savingShownUntil = millis() + 1800;
+  printf("Sound profile save failed\n");
+}
+#endif
+
 static void openSettingsMenu()
 {
 #if ENABLE_MUSE_LMS
@@ -5572,10 +5597,9 @@ static void openSettingsMenu()
   resetStationKnob();
   checkTapPending.store(false);
 #if ENABLE_MUSE_LMS
-  const auto eq=museEqualizerSettings();
-  uiSettings.eq=eq.enabled;
-  uiSettings.loud=eq.loudness;
-  for (int j=0;j<10;j++) uiSettings.gain[j]=eq.bands[j];
+  savedSound = uiSettings.sound = museEqualizerSettings();
+  uiSettings.custom = museEqualizerCustom();
+  soundPending = false;
   const unsigned c=MuseHA::wakeConfig();
   uiSettings.word=MuseWake::keyword(c);
   uiSettings.sensitivity=MuseWake::level(c);
@@ -5595,6 +5619,9 @@ static void openSettingsMenu()
 
 static void closeSettingsMenu()
 {
+#if ENABLE_MUSE_LMS
+  saveMenuSound();
+#endif
   if (!settingsMenuOpen.exchange(false)) return;
   saveUiSettings();
   resetStationKnob();
@@ -5688,6 +5715,14 @@ static void settingsMenuKey(ListKey key)
 #endif
   const SettingsResult result = settingsMenu.key(key);
   const int previousSleep = uiSettings.sleepTimer;
+#if ENABLE_MUSE_LMS
+  const auto nextSound = settingsMenu.values().sound;
+  if (!(uiSettings.sound == nextSound)) {
+    museEqualizerPreview(nextSound);
+    soundPending = !(savedSound == nextSound);
+    soundChangedAt = millis();
+  }
+#endif
   uiSettings = settingsMenu.values();   // values apply while they change
   applyScreenSettings(previousSleep);
   switch (result) {
@@ -5726,14 +5761,7 @@ static void settingsMenuKey(ListKey key)
     case SettingsResult::Changed:
 #if ENABLE_MUSE_LMS
     {
-      auto eq=museEqualizerSettings();
-      bool changed=eq.enabled!=uiSettings.eq || eq.loudness!=uiSettings.loud;
-      eq.enabled=uiSettings.eq; eq.loudness=uiSettings.loud;
-      for(int j=0;j<10;j++) {
-        changed |= eq.bands[j]!=uiSettings.gain[j];
-        eq.bands[j]=uiSettings.gain[j];
-      }
-      if(changed && !museEqualizerSave(eq)) settingsMenu.setStatus("Save failed");
+      saveMenuSound();
       const auto c=MuseHA::wakeConfig();
       if(confirmWord || uiSettings.word!=MuseWake::keyword(c) || uiSettings.sensitivity!=MuseWake::level(c) ||
          uiSettings.follow!=MuseWake::follow(c)) {
@@ -5776,6 +5804,10 @@ static void settingsMenuKey(ListKey key)
 static bool serviceSettingsMenuInput(int remoteStep)
 {
   if (!settingsMenuOpen.load()) return false;
+#if ENABLE_MUSE_LMS
+  if (soundPending && (BSettings || captivePortalApReady || millis() - soundChangedAt >= 750))
+    saveMenuSound();
+#endif
   if (BSettings || captivePortalApReady) {
     settingsMenuOpen.store(false);
     return false;

@@ -14,8 +14,28 @@ struct MuseEqualizerSettings {
 
 inline constexpr MuseEqualizerSettings museBalanced{{0,0,0,-1,1,0,-3,0,3,0},1,0};
 
+inline constexpr MuseEqualizerSettings museWarm{{0,0,0,1,1,0,-3,-1,1,0},1,0};
+inline constexpr MuseEqualizerSettings museSpeech{{0,0,-2,-3,0,1,1,1,1,0},1,0};
+inline constexpr MuseEqualizerSettings museFlat{};
+
+inline bool operator==(const MuseEqualizerSettings& a, const MuseEqualizerSettings& b) {
+  return a.enabled == b.enabled && a.loudness == b.loudness && a.bands == b.bands;
+}
+
+enum class MuseProfile : uint8_t { Balanced, Warm, Speech, Flat, Custom };
+
+// Derive the label from the active DSP settings, including edits over Wi-Fi/USB.
+// Bypass is flat even if the disabled sliders still hold a previous curve.
+inline MuseProfile museProfile(const MuseEqualizerSettings& v) {
+  if (v == museBalanced) return MuseProfile::Balanced;
+  if (v == museWarm) return MuseProfile::Warm;
+  if (v == museSpeech) return MuseProfile::Speech;
+  if (!v.loudness && (!v.enabled || v.bands == museFlat.bands)) return MuseProfile::Flat;
+  return MuseProfile::Custom;
+}
+
 inline bool museIsBalanced(const MuseEqualizerSettings& value) {
-  return value.enabled == 1 && !value.loudness && value.bands == museBalanced.bands;
+  return value == museBalanced;
 }
 
 // A saved bypass from B45 onward must survive upgrades. Older firmware
@@ -51,5 +71,7 @@ class MuseEqualizer {
 
 void museEqualizerLoad();
 MuseEqualizerSettings museEqualizerSettings();
+MuseEqualizerSettings museEqualizerCustom();
+void museEqualizerPreview(const MuseEqualizerSettings& settings);
 bool museEqualizerSave(const MuseEqualizerSettings& settings);
 void museEqualizerSetVolume(uint8_t percent);

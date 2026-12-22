@@ -1,4 +1,4 @@
-"""B45 sound API and NVS persistence test. Same four arguments as b41_sim.py.
+"""B45/B46 sound API and NVS persistence test. Same four arguments as b41_sim.py.
 Run in a fresh directory inside unshare -Urn, with the synthetic Lab FM seed.
 """
 import asyncio
@@ -17,6 +17,7 @@ BALANCED = [0, 0, 0, -1, 1, 0, -3, 0, 3, 0]
 WARM = [0, 0, 0, 1, 1, 0, -3, -1, 1, 0]
 SPEECH = [0, 0, -2, -3, 0, 1, 1, 1, 1, 0]
 BYPASS = [0] * 10
+CUSTOM = [1, 0, 0, -2, 2, 0, -1, 0, 1, 0]
 
 
 def profile(bands):
@@ -78,7 +79,19 @@ if __name__ == '__main__':
     server = bench.ThreadingHTTPServer((bench.host, 9000), bench.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        if '--from-b44' in sys.argv:
+        if '--from-b45' in sys.argv:
+            old = (bench.WEB/'squeezelite-b45.bin').read_bytes()
+            new = (bench.BUILD/'firmware.bin').read_bytes()
+            assert sha256(old).hexdigest() == '0af3d8cdb6a637705efc93658f708c3c03020a0ed4e86033af7acbe7abbfcebb'
+            original = Path('0.bin').read_bytes()
+            for index, saved in ((0, BYPASS), (2, CUSTOM)):
+                Path(f'{index}.bin').write_bytes(original)
+                replace_player(index, old)
+                stage(index, BALANCED, [saved])
+                replace_player(index + 1, new)
+                stage(index + 1, saved, [])
+            print('PASS B45 upgrade, explicit bypass and personal EQ survive')
+        elif '--from-b44' in sys.argv:
             old = (bench.WEB/'squeezelite-b44.bin').read_bytes()
             new = (bench.BUILD/'firmware.bin').read_bytes()
             assert sha256(old).hexdigest() == '9a2a87938bf0d9b4f4ff9d8b933e01a603be6952befb28fdc8ee2abcfea81cd4'
@@ -92,7 +105,7 @@ if __name__ == '__main__':
             print('PASS B44 upgrade, stock becomes Balanced and custom curve stays saved')
         else:
             stage(0, BALANCED, [WARM, SPEECH, BALANCED, BYPASS])
-            stage(1, BYPASS, [WARM])
+            stage(1, BYPASS, [CUSTOM, WARM])
             stage(2, WARM, [])
             print('PASS three profiles, unchanged dial, bypass and edited state retained')
     finally:

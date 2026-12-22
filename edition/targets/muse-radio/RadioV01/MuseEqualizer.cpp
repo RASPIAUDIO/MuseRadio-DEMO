@@ -95,7 +95,7 @@ void MuseEqualizer::process(int32_t* stereo, size_t frames) {
 namespace {
 std::mutex mutex;
 MuseEqualizer filter;
-MuseEqualizerSettings settings;
+MuseEqualizerSettings settings, lastCustom;
 std::atomic<uint8_t> volume{100};
 std::atomic<bool> enabled{false};
 std::atomic<bool> balanced{false}, speakerRoute{false}, rateOk{false};
@@ -108,6 +108,7 @@ bool valid(const MuseEqualizerSettings& value) {
 
 void set(const MuseEqualizerSettings& value) {
   std::lock_guard<std::mutex> lock(mutex);
+  if (settings == value) return;  // Saving the live preview must not reset the running filter.
   settings = value;
   dirty = true;
   balanced.store(museIsBalanced(settings));
@@ -132,9 +133,17 @@ void museEqualizerLoad() {
   const auto status = nvs_get_blob(config, "dsp_v1", &value, &size);
   uint8_t chosen = 0;
   nvs_get_u8(config, "dsp_user", &chosen);
+  MuseEqualizerSettings custom{};
+  size_t bytes = sizeof(custom);
+  const auto customStatus = nvs_get_blob(config, "dsp_custom", &custom, &bytes);
   nvs_close(config);
   if (status == ESP_OK && size == sizeof(value) && valid(value))
     set(museStartupEq(value, chosen != 0));
+  std::lock_guard<std::mutex> lock(mutex);
+  // A B45 installation can already have an edited curve but no custom slot.
+  if (museProfile(settings) == MuseProfile::Custom) lastCustom = settings;
+  else if (customStatus == ESP_OK && bytes == sizeof(custom) && valid(custom)) lastCustom = custom;
+  else lastCustom = museFlat;
 }
 
 MuseEqualizerSettings museEqualizerSettings() {
@@ -142,14 +151,30 @@ MuseEqualizerSettings museEqualizerSettings() {
   return settings;
 }
 
+MuseEqualizerSettings museEqualizerCustom() {
+  std::lock_guard<std::mutex> lock(mutex);
+  return lastCustom;
+}
+
+void museEqualizerPreview(const MuseEqualizerSettings& value) {
+  if (valid(value)) set(value);
+}
+
 bool museEqualizerSave(const MuseEqualizerSettings& value) {
   if (!valid(value)) return false;
   nvs_handle_t config;
   if (nvs_open("muse_audio", NVS_READWRITE, &config) != ESP_OK) return false;
-  const bool saved = nvs_set_blob(config, "dsp_v1", &value, sizeof(value)) == ESP_OK &&
+  const auto custom = museProfile(value) == MuseProfile::Custom ? value : museEqualizerCustom();
+  const bool saved = (museProfile(custom) != MuseProfile::Custom ||
+                      nvs_set_blob(config, "dsp_custom", &custom, sizeof(custom)) == ESP_OK) &&
+                     nvs_set_blob(config, "dsp_v1", &value, sizeof(value)) == ESP_OK &&
                      nvs_set_u8(config, "dsp_user", 1) == ESP_OK && nvs_commit(config) == ESP_OK;
   nvs_close(config);
-  if (saved) set(value);
+  if (saved) {
+    set(value);
+    std::lock_guard<std::mutex> lock(mutex);
+    lastCustom = custom;
+  }
   return saved;
 }
 

@@ -2,6 +2,10 @@
 
 [Compare the curves offline](compare.html) · [Measured data](response.csv) · [EQ settings](presets.json) · [Test conditions](conditions.csv)
 
+## On the radio in B46
+
+Hold **✓** for 1.2 seconds. Open **Audio → Sound profile** and press the lower dial. Turn to compare the profiles, then press again to keep one. [Using Flat and saving a personal curve](../../recovery/B46.md)
+
 ## B45 speaker default
 
 Open **System → Sound** in the local web interface or the USB configurator. Select a profile and click **Save sound settings**. To bypass both filters, clear **Enable 10-band equalizer** and **Loudness compensation** and save.

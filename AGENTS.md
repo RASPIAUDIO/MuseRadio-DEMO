@@ -1,6 +1,6 @@
 # Vibe-code your Muse Radio
 
-From `edition/`, use `python firmware.py menu` to iterate on the menu at desktop speed. For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For the [B45 release](edition/recovery/B45.md), build with `python recovery/prepare.py F:/muse45 45` from edition. Hold CHECK for 1.2 seconds for Settings.
+From `edition/`, use `python firmware.py menu` to iterate on the menu at desktop speed. For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For the [B46 sound profile selector](edition/recovery/B46.md), use `python recovery/prepare.py F:/muse46 46` and test `Settings → Audio → Sound profile`. For the [B45 release](edition/recovery/B45.md), build with `python recovery/prepare.py F:/muse45 45` from edition. Hold CHECK for 1.2 seconds for Settings.
 
 **One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Muse Radio unified firmware · B45
 

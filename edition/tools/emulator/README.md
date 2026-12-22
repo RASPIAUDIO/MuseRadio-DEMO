@@ -1,4 +1,4 @@
-# Muse Radio B45 front panel
+# Muse Radio B46 front panel
 
 Choose **Fast UI** to try menus with normal button timing. Choose **esp-emu** to exercise the compiled player, its GPIO/ADC inputs and ST7789 output.
 
@@ -23,14 +23,14 @@ To check the actual mouse bindings, hold duration and rendering latency run `pyt
 
 ## Full firmware with esp-emu
 
-1. Build the [B45 player](../../recovery/B45.md) with `python recovery/prepare.py F:/muse45 45` from the edition directory, or use the [B41 player](../../recovery/B41.md), the [B40 player](../../recovery/B40.md), the [B36 player](../../recovery/B36.md) or the [B35 baseline](../../recovery/B35.md) and keep its `firmware.bin` and `partitions.bin` together.
+1. Build the [B46 player](../../recovery/B46.md) with `python recovery/prepare.py F:/muse46 46` from the edition directory, or use the [B41 player](../../recovery/B41.md), the [B40 player](../../recovery/B40.md), the [B36 player](../../recovery/B36.md) or the [B35 baseline](../../recovery/B35.md) and keep its `firmware.bin` and `partitions.bin` together.
 2. On x86-64 Linux or WSL2, follow [the lab setup](../../../AGENTS.md) for esp-emu 1.4.0, matching cosim_tcp tools, a Python virtual environment with NumPy, user namespaces and TAP. Use only its tool installation steps. The layout B seed comes from the radio artwork fixture below. Install Tk and enable a graphical session for the window. Automated checks also work without a display.
-3. From `edition/` set the paths below. The web directory contains the standard `bootloader.bin` and `boot_app0.bin`. For a Windows build in `F:/mb41` use `/mnt/f/mb41/build-b/muse_radio_squeezelite` under WSL. Choose a new output directory per run.
+3. From `edition/` set the paths below. The web directory contains the standard `bootloader.bin` and `boot_app0.bin`. For a Windows build in `F:/muse46` use `/mnt/f/muse46/build-b/muse_radio_squeezelite` under WSL. Choose a new output directory per run.
 
 ~~~bash
 lab="$HOME/muse-lab"
 py="$lab/venv/bin/python"
-build="/mnt/f/mb41/build-b/muse_radio_squeezelite"
+build="/mnt/f/muse46/build-b/muse_radio_squeezelite"
 web="/path/to/webloader/SerialConfig/firmware/s3"
 work=$(mktemp -d)
 "$py" tools/bench-muse-radio-art.py --seed "$work/stations"
@@ -42,7 +42,13 @@ args=(--lab "$lab" --build "$build" --web "$web" --seed "$work/seed.bin")
 
 The first run opens Settings, selects Connections and exits. B39 also captures the hold hint and Actions page. Check the PASS line, `boot.log` and four 320 × 240 images in `$work/lcd`. The second opens the interactive panel and writes `screen.png`, `panel.log` and `boot.log` under `$work/panel`. Start these commands directly from Linux. They launch the isolated network namespace themselves.
 
-For B39 through B45, run a separate test of the upper dial with the same synthetic seed and a fresh output directory.
+For B46, exercise **Audio → Sound profile** with the lower dial. This records the actual LCD images and checks `profiles.jsonl` against the expected filters and volume. Use a fresh output directory.
+
+```bash
+MUSE_SOUND_PROFILES=1 "$py" firmware.py simulate "${args[@]}" --output "$work/profiles" --smoke
+```
+
+For B39 through B46, run a separate test of the upper dial with the same synthetic seed and a fresh output directory.
 
 ~~~bash
 MUSE_B39_BUTTONS=1 "$py" firmware.py simulate "${args[@]}" --output "$work/vol" --smoke
@@ -75,7 +81,7 @@ unshare -Urn "$py" tools/bench-muse-browser.py --lab "$lab" --output-dir "$work/
 unshare -Urn "$py" tools/bench-muse-edition.py --lab "$lab" --codec flac --depth 24 --rate 96000 --seconds 6
 ~~~
 
-The workflow checks the layout, boot files, application digest and synthetic seed before booting. The 8 MiB test image contains Lab FM at `0x210000` and the selected B35, B36 or B39 application at `0x300000`. It omits the Recovery payload. Never flash this image to a device or use a personal dump as the seed. Use a separate recovery lab to test OTA, power cuts and rollback.
+The workflow checks the layout, boot files, application digest and synthetic seed before booting. The 8 MiB test image contains Lab FM at `0x210000` and the selected B35, B36 or B39 through B46 application at `0x300000`. It omits the Recovery payload. Never flash this image to a device or use a personal dump as the seed. Use a separate recovery lab to test OTA, power cuts and rollback.
 
 ## Wi-Fi setup without a phone
 

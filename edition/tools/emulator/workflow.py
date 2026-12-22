@@ -23,9 +23,9 @@ def simulate(args):
             and sha(boot)=="9cc4534606f03d51ae3712302b0d912818a38cfbf4e53c70864e1c8a4e83445c"
             and sha(selector)=="f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
             and len(seed)==917504 and b"Lab FM" in seed and b"myssid" in seed
-            and any(b"2.0-squeezelite-b%d\0"%rev in player for rev in (35,36,39,40,41,42,43,44,45)) and len(player)<=0x500000
+            and any(b"2.0-squeezelite-b%d\0"%rev in player for rev in (35,36,39,40,41,42,43,44,45,46)) and len(player)<=0x500000
             and hashlib.sha256(player[:-32]).digest()==player[-32:]):
-        raise SystemExit("Expected B35, B36 or B39 through B45, matching layout B files and a synthetic Lab FM seed.")
+        raise SystemExit("Expected B35, B36 or B39 through B46, matching layout B files and a synthetic Lab FM seed.")
     out.mkdir(parents=True,exist_ok=False)
     buf=bytearray(b"\xff"*8388608)
     for offset,data in [(0,boot),(0x8000,table),(0xe000,selector),(0x210000,seed),(0x300000,player)]:
@@ -34,7 +34,7 @@ def simulate(args):
     image.write_bytes(buf)
     print("Layout B player",sha(player),flush=True)
     env=dict(os.environ,MUSE_B_IMAGE=str(image),MUSE_PANEL_OUT=str(out),MUSE_EMU_PYTHON=sys.executable)
-    if any(b"2.0-squeezelite-b%d\0"%rev in player for rev in (39,40,41,42,43,44,45)): env["MUSE_PANEL_B39"]="1"
+    if any(b"2.0-squeezelite-b%d\0"%rev in player for rev in (39,40,41,42,43,44,45,46)): env["MUSE_PANEL_B39"]="1"
     if env.get("MUSE_PANEL_B39") or b"2.0-squeezelite-b36\0" in player: env["MUSE_SMOKE_36"]="1"
     if not args.smoke:
         cmd=[sys.executable,str(HERE/"emu_panel.py"),"--lab",str(lab)]
@@ -45,6 +45,10 @@ def simulate(args):
          "--lab",str(lab),"--edition",str(EDITION),"--out",str(out),"--smoke"]
     subprocess.run(cmd,env=env,check=True,timeout=240)
     boot=(out/"boot.log").read_bytes()
+    if env.get("MUSE_SOUND_PROFILES") == "1":
+        from .profile_smoke import verify
+        verify(out, boot)
+        return 0
     if env.get("MUSE_B39_BUTTONS")=="1":
         from .button_smoke import verify
         verify(out, boot)

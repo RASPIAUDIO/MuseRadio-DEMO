@@ -15,6 +15,8 @@
 
 *The two playback screens above are emulator captures with fictional stations and artwork. [B45](edition/recovery/B45.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
 
+> **B46 preview** · Choose **Settings → Audio → Sound profile** with the lower dial. Listen as you turn, then recall your own **Custom** curve. [See the controls](edition/recovery/B46.md)
+
 > **New in B45** · Balanced is the default for the built-in speakers. Try **Warm** for a softer sound or **Speech** for talk radio. [Choose a profile](edition/docs/acoustics/README.md) · [Read the release notes](edition/recovery/B45.md)
 
 > **Since B44** · Sendspin buffers more audio and corrects small timing differences gradually. [See the Music Assistant playback tests](edition/recovery/B44.md)
@@ -191,7 +193,7 @@ Hold **CHECK** for 1.2 seconds. Turn the lower dial to move and press it to sele
 | **Screen** | Colour, brightness, screen off on battery (30 seconds by default) and on USB power, a dim clock instead of a black screen, time zone and Spectrum or Analog VU |
 | **Sources** | Start-up source (Radio, USB audio, Squeezelite or the last used). Optional return to radio from silent standby when LMS, AirPlay, Spotify or Sendspin stops, or when the USB cable is pulled. Enable Source fade for softer transitions. |
 | **Sleep timer** | Mute and turn the screen off after 15 to 90 minutes |
-| **Audio** | Diagnostics, equalizer, loudness and ten band gains |
+| **Audio** | Sound profile (B46), equalizer, loudness, ten band gains and diagnostics |
 | **Voice** | Confirm a wake word to enable local detection. Choose Off to disable it. The Muse remembers both choices. You can also adjust sensitivity and conversation here. |
 | **System** | Check for updates, restart, forget Wi-Fi. Press twice to confirm. |
 | **About** | Firmware, IP address, Wi-Fi, battery, memory, CPU frequency, uptime and LMS server |
@@ -340,9 +342,11 @@ The browser also includes playlists, favorites and podcasts when the server prov
 
 **Low-volume control** — On the shared 0–100 scale, zero mutes, steps 1–94 use 0.5 dB increments. The final six use 1.5 dB before any Balanced level correction. A network stream starts at the lower of the local and incoming levels. Stopping it restores the previous local volume.
 
-**Ten-band EQ** — Select **Settings → Audio** on the radio or **System → Sound** in a browser. Check **Enable 10-band equalizer**. Drag the points from 31 Hz through 16 kHz, use **− / +** for 1 dB steps or type a value from −12 to +12 dB. Choose **Save sound settings**. To return to flat, choose **Reset bands** and save.
+**Ten-band EQ** — Adjust the bands in **Settings → Audio** on the radio. In a browser, open **System → Sound**. Check **Enable 10-band equalizer**. Drag the points from 31 Hz through 16 kHz, use **− / +** for 1 dB steps or type a value from −12 to +12 dB. Choose **Save sound settings**. To return to flat, choose **Reset bands** and save.
 
-**Listening profiles** — Open **System → Sound** over Wi-Fi or USB, select **Balanced**, **Warm** or **Speech**, then click **Save sound settings**. Balanced is the default on new installations and replaces the old all-zero, EQ-off, loudness-off default. Existing custom bands and loudness choices are kept. To bypass the filters, clear both checkboxes and save. B45 remembers that choice.
+**On the radio (B46)** — Hold **✓** for 1.2 seconds. Press the lower dial to open **Audio**, then press it on **Sound profile**. Turn to hear **Balanced**, **Warm**, **Speech** or **Flat**. Press to keep the selection or wait 750 ms. Edit a band to make your own curve. **Custom** lets you recall the last personal curve after trying another profile. [See the menu and how to bypass EQ](edition/recovery/B46.md)
+
+**Listening profiles in the browser** — Open **System → Sound** over Wi-Fi or USB, select **Balanced**, **Warm** or **Speech**, then click **Save sound settings**. Balanced is the default on new installations and replaces the old all-zero, EQ-off, loudness-off default. Existing custom bands and loudness choices are kept. To bypass the filters, clear both checkboxes and save. B45 remembers that choice.
 
 Balanced restores 4 dB of level on the built-in speakers at volume 1–94 to offset the filter’s headroom. It tapers to zero extra gain at 100. Mute and the previous maximum stay unchanged. Editing a band or enabling loudness removes the automatic level correction. [Compare the measured curves, download REW data and see the controls](edition/docs/acoustics/README.md).
 

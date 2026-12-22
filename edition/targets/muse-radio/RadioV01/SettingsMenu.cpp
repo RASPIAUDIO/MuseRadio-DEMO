@@ -7,7 +7,7 @@ namespace {
 enum Item : int {
   I_PORTAL, I_STARTUP, I_RADIO_AFTER_LMS, I_SCREEN, I_SOURCES, I_SYSTEM, I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB,
   I_CLOCK, I_TIME_ZONE, I_SLEEP, I_ABOUT, I_RESTART, I_FORGET_WIFI, I_AUDIO, I_VOICE, I_CONNECTIONS, I_DIAG, I_CHECK, I_HA, I_SPIN, I_MIC,
-  I_WORD, I_LEVEL, I_FOLLOW, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_ACTIONS, I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK, I_COUNT
+  I_WORD, I_LEVEL, I_FOLLOW, I_PROFILE, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_ACTIONS, I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK, I_COUNT
 };
 // The lists: the main menu (what is used often) and its submenus.
 constexpr Item kMainItems[] = {I_CONNECTIONS, I_SCREEN, I_SOURCES, I_SLEEP, I_AUDIO, I_VOICE, I_SYSTEM, I_ABOUT, I_ALARM, I_ACTIONS};
@@ -17,8 +17,9 @@ constexpr Item kScreenItems[] = {I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCRE
 constexpr Item kSourcesItems[] = {I_STARTUP, I_RADIO_AFTER_LMS, I_FADE};
 constexpr Item kSystemItems[] = {I_CHECK, I_RESTART, I_FORGET_WIFI};
 constexpr Item kConnections[] = {I_PORTAL, I_HA, I_SPIN};
-constexpr Item kAudio[] = {I_DIAG, I_EQ, I_LOUD, I_B0, Item(I_B0+1), Item(I_B0+2), Item(I_B0+3), Item(I_B0+4),
-                          Item(I_B0+5), Item(I_B0+6), Item(I_B0+7), Item(I_B0+8), I_B9};
+constexpr Item kAudio[] = {I_PROFILE, I_EQ, I_LOUD, I_B0, Item(I_B0+1), Item(I_B0+2), Item(I_B0+3), Item(I_B0+4),
+                          Item(I_B0+5), Item(I_B0+6), Item(I_B0+7), Item(I_B0+8), I_B9, I_DIAG};
+constexpr const char* profileNames[] = {"Balanced", "Warm", "Speech", "Flat", "Custom"};
 constexpr Item kVoice[] = {I_MIC, I_WORD, I_LEVEL, I_FOLLOW};
 constexpr const char* words[] = {"Off","Okay Nabu","Hey Mycroft","Hey Jarvis"};
 constexpr const char* levels[] = {"Standard","More","Most"};
@@ -81,6 +82,7 @@ const char* startupSourceName(int index) { return kStartupNames[clampIndex(index
 void SettingsMenu::open(const SettingsValues& values)
 {
   values_ = values;
+  if (museProfile(values_.sound) == MuseProfile::Custom) values_.custom = values_.sound;
   values_.theme = clampIndex(values_.theme, kUiThemeCount);
   values_.brightness = clampIndex(values_.brightness, kBrightnessCount);
   values_.screenOffBattery = clampIndex(values_.screenOffBattery, kScreenTimeoutCount);
@@ -120,7 +122,10 @@ void SettingsMenu::change(int step)
 {
   const int band=item(selected_)-I_B0;
   if (band>=0 && band<10) {
-    values_.gain[band]=clampIndex(12+values_.gain[band]+step,25)-12;
+    auto& gain = values_.sound.bands[band];
+    gain = clampIndex(12 + gain + step, 25) - 12;
+    values_.sound.enabled = 1;
+    if (museProfile(values_.sound) == MuseProfile::Custom) values_.custom = values_.sound;
     return;
   }
   switch (item(selected_)) {
@@ -134,8 +139,25 @@ void SettingsMenu::change(int step)
     case I_SNOOZE: values_.snooze=clampIndex(values_.snooze+step,4); break;
     case I_METERS: values_.meters=!values_.meters; break;
     case I_FADE: values_.fade=!values_.fade; break;
-    case I_EQ: values_.eq=!values_.eq; break;
-    case I_LOUD: values_.loud=!values_.loud; break;
+    case I_PROFILE: {
+      const auto& custom = values_.custom;
+      const int count = museProfile(custom) == MuseProfile::Custom ? 5 : 4;
+      const int next = (int(museProfile(values_.sound)) + step + count) % count;
+      switch (MuseProfile(next)) {
+        case MuseProfile::Balanced: values_.sound = museBalanced; break;
+        case MuseProfile::Warm: values_.sound = museWarm; break;
+        case MuseProfile::Speech: values_.sound = museSpeech; break;
+        case MuseProfile::Flat: values_.sound = museFlat; break;
+        case MuseProfile::Custom: values_.sound = custom; break;
+      }
+      break;
+    }
+    case I_EQ: case I_LOUD: {
+      auto& flag = item(selected_) == I_EQ ? values_.sound.enabled : values_.sound.loudness;
+      flag = !flag;
+      if (museProfile(values_.sound) == MuseProfile::Custom) values_.custom = values_.sound;
+      break;
+    }
     case I_WORD:
       values_.word=clampIndex(values_.word+step,4);
       if (!values_.word) values_.follow=0;
@@ -282,7 +304,7 @@ void SettingsMenu::snapshot(ListView& out) const
     if (band>=0 && band<10) {
       static constexpr const char* names[]={"31 Hz","62 Hz","125 Hz","250 Hz","500 Hz","1 kHz","2 kHz","4 kHz","8 kHz","16 kHz"};
       name=names[band];
-      snprintf(row.value,sizeof row.value,"%+d dB",values_.gain[band]);
+      snprintf(row.value,sizeof row.value,"%+d dB",values_.sound.bands[band]);
     } else switch (item(i)) {
       case I_ALARMON: name="Alarm"; setValue(row,values_.alarmOn?"On":"Off"); break;
       case I_HOUR: name="Hour"; snprintf(row.value,sizeof row.value,"%02d",values_.hour); break;
@@ -312,8 +334,9 @@ void SettingsMenu::snapshot(ListView& out) const
       case I_WORD: name="Wake word"; setValue(row,words[values_.word]); break;
       case I_LEVEL: name="Sensitivity"; setValue(row,levels[values_.sensitivity]); break;
       case I_FOLLOW: name="Conversation"; setValue(row,(!values_.word || values_.action)?"Needs Assist":values_.follow?"On":"Off"); break;
-      case I_EQ: name="Equalizer"; setValue(row,values_.eq?"On":"Off"); break;
-      case I_LOUD: name="Loudness"; setValue(row,values_.loud?"On":"Off"); break;
+      case I_PROFILE: name="Sound profile"; setValue(row,profileNames[int(museProfile(values_.sound))]); break;
+      case I_EQ: name="Equalizer"; setValue(row,values_.sound.enabled?"On":"Off"); break;
+      case I_LOUD: name="Loudness"; setValue(row,values_.sound.loudness?"On":"Off"); break;
       case I_PORTAL:
         name = "Wi-Fi portal";
         row.folder = true;
