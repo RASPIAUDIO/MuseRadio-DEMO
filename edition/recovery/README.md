@@ -1,6 +1,6 @@
 # Muse Radio S3 · Recovery B
 
-**[Publish a signed OTA release](PUBLISH-OTA.md)** · [B45 audio changes and tests](B45.md)
+**[Publish a signed OTA release](PUBLISH-OTA.md)** · [B47 release notes and tests](B47.md) · [Sound profile controls](B46.md)
 
 See [GitHub OTA, signing and radio controls](OTA.md) and [B25 release verification](B25-TESTS.md). The [first migration results](RESULTS.md) describe the B23 prototype.
 

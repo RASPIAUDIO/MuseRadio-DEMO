@@ -2,7 +2,11 @@
 
 [Compare the curves offline](compare.html) · [Measured data](response.csv) · [EQ settings](presets.json) · [Test conditions](conditions.csv)
 
-## On the radio in B46
+## B47 measurements
+
+[See the CPU and microphone results](../../recovery/B47.md#bench-results) · [Download the data](b47/)
+
+## On the radio from B46 onward
 
 Hold **✓** for 1.2 seconds. Open **Audio → Sound profile** and press the lower dial. Turn to compare the profiles, then press again to keep one. [Using Flat and saving a personal curve](../../recovery/B46.md)
 

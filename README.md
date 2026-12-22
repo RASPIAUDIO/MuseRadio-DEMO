@@ -10,16 +10,16 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Muse Radio unified firmware or open its USB settings"></a>
   <br>
-  <strong>B45</strong> · <a href="#install-b45">Installation</a> · <a href="edition/recovery/B45.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
+  <strong>B47</strong> · <a href="#install-b47">Installation</a> · <a href="edition/recovery/B47.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
 </p>
 
-*The two playback screens above are emulator captures with fictional stations and artwork. [B45](edition/recovery/B45.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
+*The two playback screens above are emulator captures with fictional stations and artwork. [B47](edition/recovery/B47.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
 
-> **B47 local preview** · The built-in speaker now runs the equalizer once per frame. Headphones keep separate left and right channels. [How we tested the change](edition/recovery/B47.md)
+> **New in B47** · The built-in speaker now runs the equalizer once per frame. Headphones keep separate left and right channels. [How we tested the change](edition/recovery/B47.md)
 
-> **B46 preview** · Choose **Settings → Audio → Sound profile** with the lower dial. Listen as you turn, then recall your own **Custom** curve. [See the controls](edition/recovery/B46.md)
+> **Sound profiles on the radio** · Choose **Settings → Audio → Sound profile** with the lower dial. Listen as you turn, then recall your own **Custom** curve. [See the controls](edition/recovery/B46.md)
 
-> **New in B45** · Balanced is the default for the built-in speakers. Try **Warm** for a softer sound or **Speech** for talk radio. [Choose a profile](edition/docs/acoustics/README.md) · [Read the release notes](edition/recovery/B45.md)
+> **Speaker tuning** · Balanced is the default for the built-in speakers. Try **Warm** for a softer sound or **Speech** for talk radio. [Choose a profile](edition/docs/acoustics/README.md) · [Read the release notes](edition/recovery/B45.md)
 
 > **Since B44** · Sendspin buffers more audio and corrects small timing differences gradually. [See the Music Assistant playback tests](edition/recovery/B44.md)
 >
@@ -37,7 +37,7 @@
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b45) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b47) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
@@ -51,7 +51,7 @@
 
 **Since B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
 
-> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B45. Confirm a wake word saved before B37 once on the radio.
+> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B47. Confirm a wake word saved before B37 once on the radio.
 
 ## What you can play
 
@@ -110,14 +110,16 @@ Use your own logo or photo for the first two seconds after power-on.
 
 <a id="install-b43"></a>
 
-## Install B45
+## Install B47
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **Muse Radio unified firmware · B45**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B47** above **Muse Radio unified firmware**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Muse Radio unified firmware** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
+
+**Linux and Chrome.** If the port appears but will not open, close any serial monitor. Compare `ls -l /dev/ttyACM* /dev/ttyUSB*` before and after connecting. If the new port belongs to `dialout` and your account is missing from that group, the installer can copy `sudo usermod -aG dialout "$USER"` for you. Run it in your terminal, fully sign out and back in, then reopen Chrome. For other groups, see [Espressif’s serial port instructions](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/get-started/establish-serial-connection.html#adding-user-to-dialout-or-uucp-on-linux).
 
 > **Erase all permanently deletes presets, Wi-Fi networks, pairings and other settings.** The normal installer preserves compatible storage, including supported earlier layouts. An empty station store receives factory presets. If the installer reports an unknown layout, stop and check your backup before proceeding.
 
@@ -195,7 +197,7 @@ Hold **CHECK** for 1.2 seconds. Turn the lower dial to move and press it to sele
 | **Screen** | Colour, brightness, screen off on battery (30 seconds by default) and on USB power, a dim clock instead of a black screen, time zone and Spectrum or Analog VU |
 | **Sources** | Start-up source (Radio, USB audio, Squeezelite or the last used). Optional return to radio from silent standby when LMS, AirPlay, Spotify or Sendspin stops, or when the USB cable is pulled. Enable Source fade for softer transitions. |
 | **Sleep timer** | Mute and turn the screen off after 15 to 90 minutes |
-| **Audio** | Sound profile (B46), equalizer, loudness, ten band gains and diagnostics |
+| **Audio** | Sound profile, equalizer, loudness, ten band gains and diagnostics |
 | **Voice** | Confirm a wake word to enable local detection. Choose Off to disable it. The Muse remembers both choices. You can also adjust sensitivity and conversation here. |
 | **System** | Check for updates, restart, forget Wi-Fi. Press twice to confirm. |
 | **About** | Firmware, IP address, Wi-Fi, battery, memory, CPU frequency, uptime and LMS server |
@@ -346,9 +348,9 @@ The browser also includes playlists, favorites and podcasts when the server prov
 
 **Ten-band EQ** — Adjust the bands in **Settings → Audio** on the radio. In a browser, open **System → Sound**. Check **Enable 10-band equalizer**. Drag the points from 31 Hz through 16 kHz, use **− / +** for 1 dB steps or type a value from −12 to +12 dB. Choose **Save sound settings**. To return to flat, choose **Reset bands** and save.
 
-**On the radio (B46)** — Hold **✓** for 1.2 seconds. Press the lower dial to open **Audio**, then press it on **Sound profile**. Turn to hear **Balanced**, **Warm**, **Speech** or **Flat**. Press to keep the selection or wait 750 ms. Edit a band to make your own curve. **Custom** lets you recall the last personal curve after trying another profile. [See the menu and how to bypass EQ](edition/recovery/B46.md)
+**On the radio** — Hold **✓** for 1.2 seconds. Press the lower dial to open **Audio**, then press it on **Sound profile**. Turn to hear **Balanced**, **Warm**, **Speech** or **Flat**. Press to keep the selection or wait 750 ms. Edit a band to make your own curve. **Custom** lets you recall the last personal curve after trying another profile. [See the menu and how to bypass EQ](edition/recovery/B46.md)
 
-**Listening profiles in the browser** — Open **System → Sound** over Wi-Fi or USB, select **Balanced**, **Warm** or **Speech**, then click **Save sound settings**. Balanced is the default on new installations and replaces the old all-zero, EQ-off, loudness-off default. Existing custom bands and loudness choices are kept. To bypass the filters, clear both checkboxes and save. B45 remembers that choice.
+**Listening profiles in the browser** — Open **System → Sound** over Wi-Fi or USB, select **Balanced**, **Warm** or **Speech**, then click **Save sound settings**. Balanced is the default on new installations and replaces the old all-zero, EQ-off, loudness-off default. Existing custom bands and loudness choices are kept. To bypass the filters, clear both checkboxes and save. The radio remembers that choice.
 
 Balanced restores 4 dB of level on the built-in speakers at volume 1–94 to offset the filter’s headroom. It tapers to zero extra gain at 100. Mute and the previous maximum stay unchanged. Editing a band or enabling loudness removes the automatic level correction. [Compare the measured curves, download REW data and see the controls](edition/docs/acoustics/README.md).
 
@@ -509,7 +511,7 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**B45 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-45). On an older layout, [install B45 over USB](#install-b45). Leave **Erase all** off to preserve compatible settings.
+**B47 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-47). On an older layout, [install B47 over USB](#install-b47). Leave **Erase all** off to preserve compatible settings.
 
 **Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
@@ -584,13 +586,15 @@ cd edition
 python recovery/prepare.py F:/muse45 45
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B45 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-45) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B47 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-47) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B47 · Speaker EQ, fewer background requests and measurements](edition/recovery/B47.md)
+- [B46 · On-device sound profiles and Custom recall, included in B47](edition/recovery/B46.md)
 - [B45 · Balanced speaker tuning and three listening profiles](edition/recovery/B45.md)
 - [B44 · Smoother Sendspin playback with Music Assistant](edition/recovery/B44.md)
 - [B43 · AirPlay 2 startup and Hey Jarvis during source changes](edition/recovery/B43.md)
