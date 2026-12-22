@@ -93,6 +93,13 @@ public:
     /// @brief Called when a new audio stream starts
     virtual void on_stream_start() {}
 
+    // Optional, non-blocking observations on the sync task. A forward jump describes
+    // adjacent decoded frames, never a seek or frames discarded locally for lateness.
+    virtual void on_sync_loss() {}
+    /// A small clock adjustment was blended into one block without stopping playback.
+    virtual void on_clock_slew() {}
+    virtual void on_forward_jump(int64_t /*gap_us*/) {}
+
     /// @brief Called when the audio stream ends
     ///
     /// Also fires when a server/activate takes the player role out of the session's active roles,

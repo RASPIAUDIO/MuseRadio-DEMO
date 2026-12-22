@@ -28,6 +28,7 @@ bool mn_sendspin_pause(void);
 bool mn_sendspin_enabled(bool fallback);
 char *mn_sendspin_status_json(void);
 const char *mn_sendspin_diagnostics(bool *synchronized);
+uint32_t mn_sendspin_sync_losses(void);
 char *mn_sendspin_web_token(void);
 bool mn_sendspin_web_config(bool enabled, const char *name, bool forget);
 bool mn_sendspin_init(const mn_sendspin_output_t *output);

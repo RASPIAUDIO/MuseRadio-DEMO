@@ -15,6 +15,7 @@
 #include "sync_task.h"
 
 #include "audio_utils.h"
+#include "clock_slew.h"
 #include "constants.h"
 #include "platform/logging.h"
 #include "platform/thread.h"
@@ -275,11 +276,33 @@ SyncTaskState SyncTask::handle_load_chunk(SyncContext& sync_context) {
 SyncTaskState SyncTask::handle_synchronize_audio(SyncContext& sync_context) {
     // roles/player/v1.md "Large errors and startup": recovery from an underrun snaps to the chunk's
     // timestamp, so measure from now rather than from where the last audio ended.
-    sync_context.new_audio_client_playtime =
-        starved_playtime_floor(sync_context.new_audio_client_playtime, platform_time_us());
+    const int64_t now = platform_time_us();
+    const int64_t estimated = sync_context.new_audio_client_playtime;
+    sync_context.new_audio_client_playtime = starved_playtime_floor(estimated, now);
 
     // Predicted error: positive means chunk should play later than our current buffer endpoint
     int64_t raw_error = sync_context.decoded_timestamp - sync_context.new_audio_client_playtime;
+
+    // Clock updates can step several ms even with continuous packets. Slew
+    // through those offsets rather than splice silence or drop a block. Never
+    // stretch startup, seek, a starved output or a large timeline jump.
+    if (!sync_context.aligning && !sync_context.hard_syncing &&
+        estimated >= now - HARD_SYNC_THRESHOLD_US && sync_context.bytes_per_frame &&
+        sync_context.current_stream_info.get_channels() &&
+        (raw_error >= 2000 || raw_error <= -2000)) {
+        auto& buf = *sync_context.decode_buffer;
+        const size_t stride = sync_context.bytes_per_frame;
+        const size_t channels = sync_context.current_stream_info.get_channels();
+        const int change = slew_pcm(buf.get_buffer_start(), buf.available() / stride,
+                                    buf.free() / stride, channels, stride / channels, raw_error);
+        if (change) {
+            if (change > 0) buf.increase_buffer_length(change * stride);
+            else buf.decrease_buffer_length((-change) * stride);
+            if (auto* listener = this->player_impl_->listener) listener->on_clock_slew();
+            sync_context.release_chunk = true;
+            return SyncTaskState::TRANSFER_AUDIO;
+        }
+    }
 
     // Use tighter threshold while settling after a hard sync (or during initial sync) to ensure
     // precise alignment. The normal threshold detects when hard sync is needed; the settle
@@ -293,6 +316,7 @@ SyncTaskState SyncTask::handle_synchronize_audio(SyncContext& sync_context) {
         // (e.g. buffer underrun): log it once and keep filling with silence until we re-align.
         if (!sync_context.aligning && !sync_context.sync_lost) {
             sync_context.sync_lost = true;
+            if (auto* listener = this->player_impl_->listener) listener->on_sync_loss();
             SS_LOGW(TAG, "Lost sync (%" PRId64 "us off)", raw_error);
             SS_LOGW(TAG,
                     "Sync context: buffered=%" PRIu32 " frames, decoded=%zu bytes, "
@@ -606,10 +630,9 @@ DecodeResult SyncTask::decode_chunk(SyncContext& sync_context) {
             }
 
             // Create or resize the decode buffer using the decoder's current required size
-            // estimate; some codecs (for example, Opus) may require this to grow later. One extra
-            // frame is reserved past the decoded data for soft-sync frame insertion.
+            // estimate. Reserve a small tail for in-place clock corrections.
             size_t needed =
-                sync_context.decoder->get_decode_buffer_size() + sync_context.bytes_per_frame;
+                sync_context.decoder->get_decode_buffer_size() + SLEW_SLACK_FRAMES * sync_context.bytes_per_frame;
             if (sync_context.decode_buffer == nullptr) {
                 sync_context.decode_buffer = TransferBuffer::create(
                     needed, this->player_impl_->config.decode_buffer_location);
@@ -640,9 +663,14 @@ DecodeResult SyncTask::decode_chunk(SyncContext& sync_context) {
             static_cast<int64_t>(this->player_impl_->get_effective_output_delay_ms()) * US_PER_MS -
             this->player_impl_->config.fixed_delay_us;
 
-        if (client_timestamp < sync_context.new_audio_client_playtime - HARD_SYNC_THRESHOLD_US) {
-            // This chunk will arrive too late to be played, skip it!
+        // The timestamp describes the FIRST frame. Before decoding we only
+        // know the upper bound on the duration. A 6 ms slip must not discard
+        // a 96 ms FLAC block. Let handle_synchronize_audio trim its late prefix.
+        constexpr int64_t max_chunk_us = static_cast<int64_t>(MAX_AUDIO_CHUNK_MS) * US_PER_MS;
+        if (client_timestamp <= sync_context.new_audio_client_playtime - max_chunk_us) {
+            // Even the last possible frame is stale. Avoid decoding the backlog.
             ++sync_context.late_chunks_skipped;
+            sync_context.skipped_since_decode = true;
             if (sync_context.late_chunks_skipped <= 8 ||
                 sync_context.late_chunks_skipped % 64 == 0) {
                 SS_LOGW(TAG,
@@ -666,6 +694,11 @@ DecodeResult SyncTask::decode_chunk(SyncContext& sync_context) {
         sync_context.decoded_timestamp = client_timestamp;
         const int64_t timestamp = server_timestamp(sync_context.encoded_item);
         const int64_t gap = timestamp - sync_context.expected_server_timestamp;
+        if (sync_context.expected_server_timestamp && !sync_context.skipped_since_decode &&
+            gap >= 20000 && this->player_impl_->listener) {
+            this->player_impl_->listener->on_forward_jump(gap);
+        }
+        sync_context.skipped_since_decode = false;
         if (sync_context.expected_server_timestamp != 0 && (gap > 100 || gap < -100)) {
             ++sync_context.timestamp_gaps;
             if (sync_context.timestamp_gaps <= 8 || sync_context.timestamp_gaps % 64 == 0) {
@@ -698,9 +731,9 @@ DecodeResult SyncTask::decode_whole_chunk(SyncContext& sync_context) {
     // also caps the buffer at 150 ms plus one decoder unit.
     const size_t max_produced = sync_context.current_stream_info.ms_to_bytes(MAX_AUDIO_CHUNK_MS);
     while (remaining > 0 && produced <= max_produced) {
-        // Room for the decoder's next unit, plus the spare frame soft sync inserts into.
+        // Room for the decoder's next unit, including clock correction space.
         const size_t unit_size = sync_context.decoder->get_decode_buffer_size();
-        const size_t needed_free = unit_size + sync_context.bytes_per_frame;
+        const size_t needed_free = unit_size + SLEW_SLACK_FRAMES * sync_context.bytes_per_frame;
         if (sync_context.decode_buffer->free() < needed_free &&
             !sync_context.decode_buffer->reallocate(sync_context.decode_buffer->available() +
                                                     needed_free)) {
@@ -713,7 +746,7 @@ DecodeResult SyncTask::decode_whole_chunk(SyncContext& sync_context) {
         size_t decoded_size = 0;
         if (!sync_context.decoder->decode_audio_chunk(
                 input, remaining, sync_context.decode_buffer->get_buffer_end(),
-                sync_context.decode_buffer->free() - sync_context.bytes_per_frame, &consumed,
+                sync_context.decode_buffer->free() - SLEW_SLACK_FRAMES * sync_context.bytes_per_frame, &consumed,
                 &decoded_size)) {
             break;
         }
@@ -900,6 +933,7 @@ void SyncTask::reset_context(SyncContext& sync_context) {
     sync_context.late_chunks_skipped = 0;
     sync_context.expected_server_timestamp = 0;
     sync_context.timestamp_gaps = 0;
+    sync_context.skipped_since_decode = false;
     sync_context.current_stream_info = AudioStreamInfo{};
     sync_context.bytes_per_frame = sync_context.current_stream_info.frames_to_bytes(1);
     sync_context.release_chunk = false;

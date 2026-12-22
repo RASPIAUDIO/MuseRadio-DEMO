@@ -89,7 +89,11 @@ AudioPlaybackSnapshot audioPlaybackSnapshot(AudioMode mode, uint32_t now) {
   portENTER_CRITICAL(&monitorMux);
   const auto status = sources[index];
   portEXIT_CRITICAL(&monitorMux);
-  const bool receiving = status.hasPcm && now - status.lastPcmAt <= DISPLAY_HOLD_MS;
+  // A new block may arrive between the caller sampling millis() and this snapshot.
+  // Distinguish that small race from an old stamp, including across millis() wrap.
+  const uint32_t age = now - status.lastPcmAt;
+  const bool receiving = status.hasPcm &&
+      (age <= DISPLAY_HOLD_MS || status.lastPcmAt - now <= 10u);
   return {receiving ? status.codec : nullptr, receiving ? status.inputRate : 0,
           receiving ? status.outputRate : 0, status.shortWrites, receiving};
 }

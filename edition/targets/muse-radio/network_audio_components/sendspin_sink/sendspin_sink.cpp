@@ -10,6 +10,7 @@
 #include "sendspin/artwork_role.h"
 #include "esp_netif.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_console.h"
 #include "nvs.h"
 #include "mdns.h"
@@ -27,7 +28,6 @@ using namespace sendspin;
 #if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_SOURCE)
 #include "MuseDuplex.h"
 #include "sendspin/source_role.h"
-#include "esp_timer.h"
 namespace MuseDuplex {
 // The producer never waits behind the network. The library copies accepted
 // frames to a bounded PSRAM ring and timestamps them on the protocol task.
@@ -75,6 +75,11 @@ static std::atomic<bool> stopping{false};
 static std::atomic<bool> running{false};
 static std::atomic<const char *> diagnostic_codec{nullptr};
 static std::atomic<bool> diagnostic_sync{false};
+// Totals survive handoffs. The single sync worker updates these without taking
+// a mutex or allocating. No startup or idle interval crosses a stream boundary.
+static std::atomic<uint32_t> sync_losses{0}, forward_jumps{0}, max_jump_ms{0};
+static std::atomic<uint32_t> write_gaps{0}, max_write_ms{0}, slew_blocks{0};
+extern "C" uint32_t mn_sendspin_sync_losses(void) { return sync_losses.load(); }
 
 extern "C" const char *mn_sendspin_diagnostics(bool *synchronized) {
     *synchronized = diagnostic_sync.load();
@@ -343,8 +348,27 @@ struct Listener : PlayerRoleListener, MetadataRoleListener, ArtworkRoleListener,
                  static_cast<long long>(previous_clock_anchor ? mapped-previous_clock_anchor : 0));
         previous_clock_anchor=mapped;
     }
+    uint32_t write_epoch=0, last_write_ms=0;
+    void on_clock_slew() override { ++slew_blocks; }
+    void on_sync_loss() override { ++sync_losses; }
+    void on_forward_jump(int64_t gap_us) override {
+        ++forward_jumps;
+        const auto ms=uint32_t(gap_us/1000);
+        if (ms>max_jump_ms.load()) max_jump_ms.store(ms);
+    }
     size_t on_audio_write(uint8_t *data,size_t length,uint32_t timeout) override {
-        size_t written=active.load() ? output.write(epoch.load(),data,length,timeout) : 0;
+        const auto id=epoch.load();
+        size_t written=active.load() ? output.write(id,data,length,timeout) : 0;
+        if (written) {
+            const auto now=uint32_t(esp_timer_get_time()/1000);
+            if (write_epoch==id) {
+                const auto dt=now-last_write_ms;
+                if (dt>max_write_ms.load()) max_write_ms.store(dt);
+                if (dt>=100) ++write_gaps;
+            }
+            write_epoch=id;
+            last_write_ms=now;
+        }
         // Revoked ownership returns immediately, unlike normal sink backpressure.
         // The sync worker retries zero writes: yield until the main loop/server
         // processes leave/stream-end, otherwise it starves IDLE and trips WDT.
@@ -430,7 +454,18 @@ static void run_client() {
                       {SendspinCodecFormat::PCM,2,48000,16},
                       {SendspinCodecFormat::FLAC,2,44100,16},
                       {SendspinCodecFormat::PCM,2,44100,16}};
+#if ENABLE_MUSE_LMS && ENABLE_MUSE_NETWORK_AUDIO
+    // The inbound ring is in PSRAM. Only 2/3 is advertised, the rest covers
+    // per-frame costs. Keep a full 1.5 s of stereo 24-bit PCM at 48 kHz.
+    constexpr size_t audioQuota=640*1024;
+    static_assert(audioQuota*2/3 >= 48000*2*3*3/2, "Sendspin PCM headroom");
+    pc.audio_buffer_capacity=audioQuota;
+    // A live sender must be told how much to prime. Leave room for a full
+    // chunk and keep the existing DMA clock and playout timestamps intact.
+    pc.min_buffer_ms=1200;
+#else
     pc.audio_buffer_capacity=256*1024;
+#endif
 #if ENABLE_MUSE_NETWORK_AUDIO
     pc.psram_stack=true;
 #endif
@@ -531,6 +566,12 @@ static void run_client() {
                 const bool time_synced = connected && client.is_time_synced();
                 diagnostic_sync.store(time_synced);
                 cJSON_AddBoolToObject(j,"time_synced",time_synced);
+                cJSON_AddNumberToObject(j,"diagSlewBlocks",slew_blocks.load());
+                cJSON_AddNumberToObject(j,"diagLosses",sync_losses.load());
+                cJSON_AddNumberToObject(j,"diagForwardJumps",forward_jumps.load());
+                cJSON_AddNumberToObject(j,"diagMaxJumpMs",max_jump_ms.load());
+                cJSON_AddNumberToObject(j,"diagWriteGaps",write_gaps.load());
+                cJSON_AddNumberToObject(j,"diagMaxWriteMs",max_write_ms.load());
                 cJSON_AddBoolToObject(j,"paired_connection",connected && listener.paired_connection);
                 cJSON_AddNumberToObject(j,"pairings",records);
                 auto server=client.get_server_information();

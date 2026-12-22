@@ -87,6 +87,7 @@ struct SyncContext {
     uint32_t buffered_frames{0};
     uint32_t late_chunks_skipped{0};  // Bounded diagnostics, reset for each stream.
     uint32_t timestamp_gaps{0};
+    bool skipped_since_decode{false};
 
     // 16-bit fields
     uint16_t active_ordinal{0};  // Ordinal of the codec header the active stream started on

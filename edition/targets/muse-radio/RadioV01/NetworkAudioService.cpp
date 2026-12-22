@@ -467,6 +467,8 @@ void networkAudioDiagnostics(AudioMode source, NetworkAudioDiagnostics& d) {
     bool synced = false;
     d.codec = mn_sendspin_diagnostics(&synced);
     d.sync = synced ? "Locked" : "Acquiring";
+    d.counter = "Sendspin sync losses";
+    d.events = mn_sendspin_sync_losses();
   }
 }
 
