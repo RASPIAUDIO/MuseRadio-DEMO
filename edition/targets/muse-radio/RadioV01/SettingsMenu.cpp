@@ -8,13 +8,13 @@ enum Item : int {
   I_CALIBRATION,
   I_PORTAL, I_STARTUP, I_RADIO_AFTER_LMS, I_SCREEN, I_SOURCES, I_SYSTEM, I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB,
   I_CLOCK, I_TIME_ZONE, I_SLEEP, I_ABOUT, I_RESTART, I_FORGET_WIFI, I_AUDIO, I_VOICE, I_CONNECTIONS, I_DIAG, I_CHECK, I_HA, I_SPIN, I_MIC,
-  I_WORD, I_LEVEL, I_FOLLOW, I_PROFILE, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_ACTIONS, I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK, I_COUNT
+  I_WORD, I_LEVEL, I_FOLLOW, I_PROFILE, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_ACTIONS, I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK, I_IDLE_MODE, I_COUNT
 };
 // The lists: the main menu (what is used often) and its submenus.
 constexpr Item kMainItems[] = {I_CONNECTIONS, I_SCREEN, I_SOURCES, I_SLEEP, I_AUDIO, I_VOICE, I_SYSTEM, I_ABOUT, I_ALARM, I_ACTIONS};
 constexpr Item kActions[] = {I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK};
 constexpr Item kAlarm[] = {I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE};
-constexpr Item kScreenItems[] = {I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB, I_CLOCK, I_TIME_ZONE, I_METERS};
+constexpr Item kScreenItems[] = {I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB, I_IDLE_MODE, I_CLOCK, I_TIME_ZONE, I_METERS};
 constexpr Item kSourcesItems[] = {I_STARTUP, I_RADIO_AFTER_LMS, I_FADE};
 constexpr Item kSystemItems[] = {I_CHECK, I_RESTART, I_FORGET_WIFI};
 constexpr Item kConnections[] = {I_PORTAL, I_HA, I_SPIN};
@@ -93,6 +93,7 @@ void SettingsMenu::open(const SettingsValues& values)
   values_.brightness = clampIndex(values_.brightness, kBrightnessCount);
   values_.screenOffBattery = clampIndex(values_.screenOffBattery, kScreenTimeoutCount);
   values_.screenOffUsb = clampIndex(values_.screenOffUsb, kScreenTimeoutCount);
+  values_.idleMode = clampIndex(values_.idleMode, MuseIdle::ModeCount);
   values_.clock = clampIndex(values_.clock, 2);
   values_.radioAfterLms = clampIndex(values_.radioAfterLms, 2);
   values_.startup = clampIndex(values_.startup, kStartupSourceCount);
@@ -181,6 +182,9 @@ void SettingsMenu::change(int step)
       break;
     case I_SCREEN_USB:
       values_.screenOffUsb = clampIndex(values_.screenOffUsb + step, kScreenTimeoutCount);
+      break;
+    case I_IDLE_MODE:
+      values_.idleMode = clampIndex(values_.idleMode + step, MuseIdle::ModeCount);
       break;
     case I_CLOCK:
       values_.clock = !values_.clock;
@@ -398,6 +402,11 @@ void SettingsMenu::snapshot(ListView& out) const
       case I_SCREEN_USB:
         name = "Off on USB power";
         setValue(row, screenTimeoutName(values_.screenOffUsb));
+        break;
+      case I_IDLE_MODE:
+        name = "Idle mode";
+        setValue(row, values_.idleMode == MuseIdle::Playback ? "When playback stops" :
+                      values_.idleMode == MuseIdle::Always ? "Always on" : "After inactivity");
         break;
       case I_CLOCK:
         name = "Clock when off";

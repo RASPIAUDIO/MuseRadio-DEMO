@@ -279,7 +279,8 @@ R"HTML( const l=d.lms;
    ['Sound',range(100,i=>i?'Preset '+i:'Local chime')],['Target volume',range(100,i=>i+1)],
    ['Fade in',['Off','10 seconds','30 seconds','1 minute','2 minutes']],
    ['Snooze',['5 minutes','9 minutes','10 minutes','15 minutes']],
-   ['Meters',['Spectrum','Analog VU']],['Source fade',['Off','On']]];
+   ['Meters',['Spectrum','Analog VU']],['Source fade',['Off','On']],
+   ['Idle mode',['After inactivity','When playback stops','Always on']]];
    const form=by('displayForm');
    if (!form.dataset.ready){
      lists.forEach(([label,choices],j)=>{
@@ -296,7 +297,12 @@ R"HTML( const l=d.lms;
        }
        l.textContent=label+' ';select.name='s'+j;
        choices.forEach((v,k)=>select.add(new Option(v,k)));
-       l.appendChild(select);by('displayOptions').appendChild(l);
+       l.appendChild(select);
+       if(j===19){
+         const help=document.createElement('p');
+         help.textContent='Smart Idle: choose When playback stops for a black screen or dim clock after 30 seconds of pause, stop or USB silence. Playback wakes the screen. The battery and USB timeouts apply only to After inactivity.';
+         by('displayOptions').prepend(l,help);
+       }else by('displayOptions').appendChild(l);
      });
      form.dataset.ready='1';
      form.onchange=()=>form.dataset.dirty='1';

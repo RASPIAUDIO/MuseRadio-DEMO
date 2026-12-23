@@ -160,6 +160,7 @@ extern "C" void preset(int n) {
 extern "C" int get_page() { return page; }
 extern "C" int get_source() { return source; }
 extern "C" int get_station() { return station; }
+extern "C" int get_idle_mode() { return saved.idleMode; }
 extern "C" int get_brightness() { return brightnessPercent(saved.brightness); }
 extern "C" int get_selection() { return view.selected; }
 extern "C" const char* get_title() { return view.title; }

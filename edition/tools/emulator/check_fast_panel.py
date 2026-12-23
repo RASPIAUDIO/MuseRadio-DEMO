@@ -66,7 +66,12 @@ def exercise(panel):
             turn()
             select()
         if j==1:
-            for _ in range(6): turn()
+            for _ in range(4): turn()
+            select()
+            turn()
+            select()
+            assert ui.get_idle_mode() == 1
+            for _ in range(3): turn()
             select()
             turn()
             select()

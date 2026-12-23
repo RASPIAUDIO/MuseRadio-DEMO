@@ -52,6 +52,7 @@ MuseRadioTransport::State MuseRadioTransport::state;
 #include "PlaybackDisplay.h"
 #include "RadioStationUpdates.h"
 #include "SettingsMenu.h"
+#include "MuseIdleSource.h"
 #include "MuseAlarm.h"
 #include "MuseWifiView.h"
 #include "MuseJoin.h"
@@ -382,6 +383,7 @@ static void recoverStoredFiles()
   recoverAtomicFile(USB_DISPLAY_PROFILE_PATH);
   recoverAtomicFile("/station");
   recoverAtomicFile("/alarm36");
+  recoverAtomicFile("/idlemode");
   recoverAtomicFile("/volume");
   recoverAtomicFile(volumePath);
   recoverAtomicPair(RADIO_NAME_PATH, RADIO_LINK_PATH);
@@ -541,6 +543,8 @@ enum ScreenState : int { SCREEN_ON, SCREEN_CLOCK, SCREEN_OFF };
 static std::atomic<uint32_t> screenActivityMs{0};
 static std::atomic<int> screenState{SCREEN_ON};
 static std::atomic<bool> screenForceIdle{false};    // the sleep timer ran out
+static std::atomic<bool> displayPlaying{false};
+static std::atomic<bool> clockDrawn{false};
 static SettingsValues uiSettings;                    // loaded in setup()
 static MuseAlarm alarmClock;
 static std::atomic<int> alarmGain{-1}, storeFavorite{-1};
@@ -571,6 +575,7 @@ static const StoredSetting kStoredSettings[] = {
   {nullptr, &SettingsValues::snooze, 3},
   {nullptr, &SettingsValues::meters, 1},
   {nullptr, &SettingsValues::fade, 1},
+  {"/idlemode", &SettingsValues::idleMode, MuseIdle::ModeCount - 1},
 };
 static void loadAlarmRecord() {
   File f=LittleFS.open("/alarm36",FILE_READ);
@@ -4971,8 +4976,22 @@ static void remote(void*)
 static void displayONOFF(void* data)
 {
   (void)data;
+  MuseIdle::Policy policy;
+  MuseIdle::Source activity;
   while (true)
   {
+    // Poll only the current output owner. A connected client, an idle
+    // session, a charging cable or microphone capture is not playback.
+    const auto source = audioModeCurrent();
+    bool lmsPage = false, lmsPaused = false;
+#if ENABLE_MUSE_LMS
+    lmsPage = lmsPageSelected.load();
+    lmsPaused = source == AudioMode::Lms && muse_lms_paused();
+#endif
+    const bool playing = activity.poll(source, audioPlaybackSnapshot(source, millis()).receivingPcm,
+        usbAudioTakeSignal(), MuseRadioTransport::state.stopped.load(), lmsPage, lmsPaused);
+    displayPlaying = playing;
+    const int mode = uiSettings.idleMode;
     const int seconds = screenTimeoutSeconds(batteryOnUsb.load() ? uiSettings.screenOffUsb
                                                                   : uiSettings.screenOffBattery);
     // Menus close themselves after 30 s; keep them lit until then.
@@ -4983,15 +5002,24 @@ static void displayONOFF(void* data)
     menu = menu || museUpdateOwnsDial();
 #endif
 #endif
+#if ENABLE_MUSE_LMS
+    if (mode == MuseIdle::Playback)
+      menu = menu || alarmSounding.load() || MuseHA::timerCount() != 0;
+#endif
     const bool forced = screenForceIdle.exchange(false);
     if (menu && !forced) screenActivityMs.store(millis());
-    const bool idle = forced || (seconds && millis() - screenActivityMs.load() >= uint32_t(seconds) * 1000);
+    const auto input = screenActivityMs.load();
+    const uint32_t now = millis();
+    const auto decision = policy.tick(mode, now, now - input, seconds, playing, menu, forced, screenLit());
     int state = SCREEN_ON;
     const int next = uiSettings.clock ? SCREEN_CLOCK : SCREEN_OFF;
-    if (idle && screenState.compare_exchange_strong(state, next)) {
-      printf("Screen %s after %d s\n", next == SCREEN_CLOCK ? "clock" : "off", seconds);
-      state = next;
+    if (decision == MuseIdle::Wake && mode == MuseIdle::Playback && !screenLit()) displayON();
+    if (decision == MuseIdle::Dim && (forced || input == screenActivityMs.load()) &&
+        screenState.compare_exchange_strong(state, next)) {
+      printf("Screen %s (%s)\n", next == SCREEN_CLOCK ? "clock" : "off",
+             forced ? "sleep" : mode == MuseIdle::Playback ? "playback idle" : "inactivity");
     }
+    state = screenState.load();
     // Asserted every pass: brightness changes apply at once.
     if (state == SCREEN_ON) backlightOn();
     else backlightPercent(state == SCREEN_CLOCK ? kClockBacklightPercent : 0);
@@ -5627,6 +5655,10 @@ void museUiStatus(cJSON* obj)
 {
   if (!obj) return;
   cJSON_AddBoolToObject(obj,"menu",museUiBusy());
+  const int screen = screenState.load();
+  cJSON_AddStringToObject(obj,"screen",screen == SCREEN_ON ? "on" : screen == SCREEN_CLOCK ? "clock" : "off");
+  cJSON_AddBoolToObject(obj,"playing",displayPlaying.load());
+  cJSON_AddBoolToObject(obj,"clock_drawn",clockDrawn.load());
   auto a=cJSON_AddArrayToObject(obj,"choices");
   int j=0;
   for(const auto& item:kStoredSettings) {
@@ -5654,7 +5686,7 @@ bool museAlarmAction(bool nap) {
 }
 bool museUiApply(const int* values,int count)
 {
-  if(museUiBusy() || (count!=9 && count!=1+int(sizeof(kStoredSettings)/sizeof(kStoredSettings[0])))) return false;
+  if(museUiBusy() || (count!=9 && count!=19 && count!=1+int(sizeof(kStoredSettings)/sizeof(kStoredSettings[0])))) return false;
   auto next=uiSettings;
   int j=0;
   for(const auto& item:kStoredSettings) {
@@ -6527,6 +6559,7 @@ void loop() {
   const bool clockShown = serviceIdleClock(!captivePortalApReady && !BSettings && !Bdonate &&
                                            !(usbDisplayPlaybackActive || usbDisplayActive()) &&
                                            !(localUiDisplayOverrideMask & LOCAL_UI_CAPTIVE_PORTAL));
+  clockDrawn.store(clockShown);
   if (sleepAtMs && (int32_t)(millis() - sleepAtMs) >= 0) {
     sleepAtMs = 0;
     sleepTimerExpired();

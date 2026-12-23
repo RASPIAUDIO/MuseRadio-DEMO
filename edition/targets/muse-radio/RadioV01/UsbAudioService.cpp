@@ -1,5 +1,6 @@
 #include "MuseTransition.h"
 #include "UsbAudioService.h"
+#include "MuseIdle.h"
 #include "AudioModeController.h"
 #if ENABLE_MUSE_NETWORK_AUDIO
 #include "NetworkAudioService.h"
@@ -81,6 +82,7 @@ TaskHandle_t s_eventTask = nullptr;
 std::atomic<bool> s_started(false);
 std::atomic<bool> s_active(false);
 std::atomic<bool> s_silenced(false);
+std::atomic<bool> s_usbSignal(false);
 std::atomic<bool> s_pcmOutputEnabled(false);
 std::atomic<bool> s_outputModeReady(false);
 std::atomic<bool> s_prebufferReady(false);
@@ -516,7 +518,12 @@ void pcmOutputTask(void*)
       writeLen = adaptUsbFrames(writeLen);
 #endif
       // Keep the clock and the buffer running, but play nothing.
-      if (s_silenced.load(std::memory_order_relaxed)) memset(s_pcmWriteBuffer, 0, writeLen);
+      if (s_silenced.load(std::memory_order_relaxed)) {
+        memset(s_pcmWriteBuffer, 0, writeLen);
+      } else if (!s_usbSignal.load(std::memory_order_relaxed) &&
+                 MuseIdle::hasSignal(reinterpret_cast<const int16_t*>(s_pcmWriteBuffer), writeLen / 2)) {
+        s_usbSignal.store(true, std::memory_order_relaxed);
+      }
       size_t offset = 0;
       while (offset < writeLen && audioModeAllows(AudioMode::UsbAudio)) {
         const uint32_t writeStartUs = micros();
@@ -885,6 +892,8 @@ void usbAudioBegin(Audio& audio, UsbAudioEventHandler handler)
   emit(UsbAudioEvent::Ready, 0, s_deviceName.c_str());
 }
 
+bool usbAudioTakeSignal() { return s_usbSignal.exchange(false); }
+
 bool usbAudioActive()
 {
   return s_active.load();
@@ -1000,6 +1009,8 @@ void usbAudioStartUsbDebugOnly() {}
 #if ENABLE_MUSE_LMS
 bool usbMicInUse() { return false; }
 #endif
+
+bool usbAudioTakeSignal() { return false; }
 
 bool usbAudioActive()
 {

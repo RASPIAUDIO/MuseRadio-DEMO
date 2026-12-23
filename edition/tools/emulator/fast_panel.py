@@ -26,9 +26,9 @@ def compile_ui():
                                     ("SettingsMenu", "ListViewDraw", "UiTheme", "LmsBrowser")]
     cache = Path.home() / ".cache/muse-radio"
     cache.mkdir(parents=True, exist_ok=True, mode=0o700)
-    lib = cache / "b49-menu.so"
+    lib = cache / "b50-menu.so"
     deps = code + [HERE/"wifi_canvas.h",libs/"QRCode/src/qrcodeR.c",libs/"QRCode/src/qrcodeR.h",include[0]/"TFT_eSPI.h", libs/"TFT_eSPI/Fonts/Font16.c"]
-    deps += [src/(name+".h") for name in ("MuseEqualizer","MuseRoom","MuseRoomPanel","MuseCalibration","SettingsMenu","UiTheme","LmsBrowser","ListView","PlaybackLayout","MuseVu","MuseWifiSetup","MuseWifiView")]
+    deps += [src/(name+".h") for name in ("MuseEqualizer","MuseRoom","MuseRoomPanel","MuseCalibration","MuseIdle","SettingsMenu","UiTheme","LmsBrowser","ListView","PlaybackLayout","MuseVu","MuseWifiSetup","MuseWifiView")]
     if not lib.exists() or any(p.stat().st_mtime_ns > lib.stat().st_mtime_ns for p in deps):
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             out = Path(tmp) / lib.name
@@ -61,7 +61,7 @@ class FastPanel(FrontPanel):
         self.consumed = False
         self.last = time.monotonic()
         self.make_window(args, offline=True)
-        self.root.title("Muse Radio B49  •  Fast UI  •  Offline")
+        self.root.title("Muse Radio B50  •  Fast UI  •  Offline")
         self.draw()
 
     def open_settings(self):

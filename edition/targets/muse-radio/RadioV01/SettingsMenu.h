@@ -1,4 +1,5 @@
 #pragma once
+#include "MuseIdle.h"
 // The on-device settings menu, drawn as a ListView. Host-portable: the owner
 // stores the values and applies them (tools/lms-view-sim can drive it).
 //
@@ -53,6 +54,7 @@ struct SettingsValues {
   int screenOffUsb = 0;       // never
   int startup = STARTUP_RADIO;
   int radioAfterLms = 0;      // a source ended or was lost: play the radio
+  int idleMode = MuseIdle::Inactivity; // preserve existing USB/battery timeouts
   int clock = 0;              // 1: dim clock when the screen times out
   int timeZone = kDefaultTimeZone;
   MuseEqualizerSettings sound = museBalanced, custom = museFlat;

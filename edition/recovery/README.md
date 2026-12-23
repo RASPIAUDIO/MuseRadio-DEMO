@@ -1,6 +1,6 @@
 # Muse Radio S3 · Recovery B
 
-**[Publish a signed OTA release](PUBLISH-OTA.md)** · [B49 artwork and station refresh](B49.md) · [B48 calibration and measurements](B48.md) · [B47 release notes and tests](B47.md) · [Sound profile controls](B46.md)
+**[Publish a signed OTA release](PUBLISH-OTA.md)** · [B50 Smart Idle and tests](B50.md) · [B49 artwork and station refresh](B49.md) · [B48 calibration and measurements](B48.md) · [B47 release notes and tests](B47.md) · [Sound profile controls](B46.md)
 
 See [GitHub OTA, signing and radio controls](OTA.md) and [B25 release verification](B25-TESTS.md). The [first migration results](RESULTS.md) describe the B23 prototype.
 

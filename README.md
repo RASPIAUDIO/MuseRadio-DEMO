@@ -10,14 +10,16 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Muse Radio unified firmware or open its USB settings"></a>
   <br>
-  <strong>B49</strong> · <a href="#install-b49">Installation</a> · <a href="edition/recovery/B49.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
+  <strong>B50</strong> · <a href="#install-b50">Installation</a> · <a href="edition/recovery/B50.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
 </p>
 
-*The two playback screens above are emulator captures with fictional stations and artwork. [B49](edition/recovery/B49.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
+*The two playback screens above are emulator captures with fictional stations and artwork. [B50](edition/recovery/B50.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
 
-> **New in B49** · FIP and France Musique try a second image size and the programme artwork when a cover is missing. A station card fills the gap when neither is available. The [station refresh](edition/recovery/B49-stations.md) repairs older links without moving your presets. [Read about migration](edition/recovery/B49.md)
+> **New in B50 · Smart Idle** · Stop a station, pause LMS or leave your PC silent. After 30 seconds the Muse can show a dim clock or go dark. Start playing again to wake the screen. [Set up Smart Idle](#smart-idle)
 
-> **Also in this release** · If the speaker sounds boomy, plug in both front microphones and try **Settings → Audio → Acoustic calibration**. Listen before you save. The test is optional and runs locally. [See the controls and measurements](edition/recovery/B48.md)
+> **Station updates since B49** · FIP and France Musique try a second image size and the programme artwork when a cover is missing. A station card fills the gap when neither is available. The [station refresh](edition/recovery/B49-stations.md) repairs older links without moving your presets. [Read about migration](edition/recovery/B49.md)
+
+> **Optional speaker calibration** · If the speaker sounds boomy, plug in both front microphones and try **Settings → Audio → Acoustic calibration**. Listen before you save. The test is optional and runs locally. [See the controls and measurements](edition/recovery/B48.md)
 
 > **Sound profiles on the radio** · Choose **Settings → Audio → Sound profile** with the lower dial. Listen as you turn, then recall your own **Custom** curve. [See the controls](edition/recovery/B46.md)
 
@@ -39,11 +41,11 @@
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b49) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b50) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
-| Use the clock | [Wake up to a station](#alarm-clock) · [Sleep timer](#sleep-timer) · [Home Assistant timers](#timers-messages-and-announcements) |
+| Use the clock | [Smart Idle](#smart-idle) · [Wake up to a station](#alarm-clock) · [Sleep timer](#sleep-timer) · [Home Assistant timers](#timers-messages-and-announcements) |
 | Add voice or automation | [Local wake word](#local-wake-word) · [Home Assistant pairing](#connect-home-assistant) · [Voice commands](#talk-to-assist) · [Button automations](#home-assistant-shortcuts) · [Share an input](#sendspin-duplex) |
 | Maintain or modify the radio | [USB and Wi-Fi settings](#which-interface-should-i-open) · [Updates](#updates-and-recovery) · [Troubleshooting](#troubleshooting) · [Build and simulator](#build-and-project-history) |
 
@@ -53,7 +55,7 @@
 
 **Since B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
 
-> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B49. Confirm a wake word saved before B37 once on the radio.
+> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B50. Confirm a wake word saved before B37 once on the radio.
 
 ## What you can play
 
@@ -112,11 +114,11 @@ Use your own logo or photo for the first two seconds after power-on.
 
 <a id="install-b43"></a>
 
-## Install B49
+## Install B50
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B49** above **Muse Radio unified firmware**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B50** above **Muse Radio unified firmware**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Muse Radio unified firmware** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
@@ -196,7 +198,7 @@ Hold **CHECK** for 1.2 seconds. Turn the lower dial to move and press it to sele
 | Menu | What you can change |
 | --- | --- |
 | **Connections** | Check Home Assistant and Sendspin status or open the [Wi-Fi setup portal](#connect-to-wi-fi) for dial or phone setup |
-| **Screen** | Colour, brightness, screen off on battery (30 seconds by default) and on USB power, a dim clock instead of a black screen, time zone and Spectrum or Analog VU |
+| **Screen** | Colour, brightness, [Smart Idle](#smart-idle), battery and USB timeouts, clock, time zone and Spectrum or Analog VU |
 | **Sources** | Start-up source (Radio, USB audio, Squeezelite or the last used). Optional return to radio from silent standby when LMS, AirPlay, Spotify or Sendspin stops, or when the USB cable is pulled. Enable Source fade for softer transitions. |
 | **Sleep timer** | Mute and turn the screen off after 15 to 90 minutes |
 | **Audio** | Sound profile, equalizer, loudness, ten band gains and diagnostics |
@@ -214,7 +216,25 @@ Choose **Screen → Meters** on the radio or **System → Display & sources** in
 | --- | --- | --- |
 | ![Radio playback with artwork and station](edition/docs/guide/b35/playback.png) | ![One needle beside the cover](edition/docs/guide/b36/vu.png) | ![Choosing the meter](edition/docs/guide/b36/meters.png) |
 
-Choose from eight colours and five brightness levels. Set separate screen timeouts for battery and USB power from 15 seconds to five minutes, or choose **Never**. Select a black screen or a dim clock when idle. Check **Time zone** before using the clock or alarm.
+Choose from eight colours and five brightness levels. Check **Time zone** before using the clock or alarm.
+
+#### Smart Idle
+
+<p align="center">
+  <img src="edition/docs/guide/b50/smart-idle.png" width="320" alt="Screen settings with When playback stops selected and Clock when off set to On">
+</p>
+
+Want a bedside clock when the music stops? Hold **CHECK** for 1.2 seconds. Open **Screen → Idle mode**, choose **When playback stops**, then set **Clock when off** to **On**. In the Wi-Fi and USB configurators, open **System → Display & sources**, choose the same mode, select **When idle → Dim clock** and save.
+
+| Idle mode | What happens |
+|---|---|
+| After inactivity (default) | The existing USB power and battery timeouts still apply, even during playback. Choose 15 seconds to five minutes or **Never** for each. |
+| When playback stops | After 30 seconds of pause, stop or USB silence, the screen shows a dim clock or goes black. Playback wakes it automatically. If another source resumes immediately, its playing screen stays visible. |
+| Always on | Keeps the screen lit. An explicit sleep timer still works. |
+
+**Try it on USB.** Pause the music on your PC and leave the cable connected. After 30 seconds without sound or a button press, check for the clock. Resume the track to bring back the playback screen. Muting the Muse alone keeps the screen awake if the PC still sends music. If the PC itself sends silence, the radio treats it as a pause.
+
+[Smart Idle setup, limits and tests](edition/recovery/B50.md)
 
 The Muse keeps the station name visible and scrolls track information separately. AirPlay, Sendspin and LMS can supply titles, artists and artwork. Timed tracks show elapsed time, live streams can show **LIVE**. The display accepts JPEG and PNG artwork within memory limits and uses a source icon when no image is available. USB audio shows PCM status because the PC does not send song metadata through standard USB audio.
 
@@ -271,7 +291,7 @@ Choose **Settings → Sleep timer** or use **System → Display & sources**. Aft
 Start with a station or USB audio. When a network player takes over, **Stop** on the sender returns the Muse to the previous local source and volume. **Pause** in LMS keeps that player selected. Tap **CHECK** during an incoming stream to return locally. If several network players compete, the priority is **AirPlay → Sendspin → LMS**. A displaced network track is discarded.
 
 - **Start-up source** selects Last used, Radio, USB audio or Squeezelite.
-- **Return to radio** on the Muse corresponds to **After playback** in System. Choose **Restore previous source** or **Radio when USB is idle**. A silent PC can leave USB selected. The Muse may still see an active stream when the PC sends digital silence.
+- **Return to radio** on the Muse corresponds to **After playback** in System. Choose **Restore previous source** or **Radio when USB is idle**. A silent PC can leave USB selected. A PC can keep its stream open while sending digital silence. [Smart Idle](#smart-idle) can still dim the screen without switching sources.
 - **Source fade** softens a requested change by fading down the old program where possible and fading in the new PCM over 50 ms. The sources do not overlap. A new network stream can still take time to buffer.
 
 ### USB speaker and microphone
@@ -522,7 +542,7 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**B49 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-49). On an older layout, [install B49 over USB](#install-b49). Leave **Erase all** off to preserve compatible settings.
+**B50 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-50). On an older layout, [install B50 over USB](#install-b50). Leave **Erase all** off to preserve compatible settings.
 
 **Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
@@ -594,16 +614,17 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/muse49 49
+python recovery/prepare.py F:/muse50 50
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B49 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-49) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B50 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-50) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B50 · Smart Idle, USB silence and automatic screen wake](edition/recovery/B50.md)
 - [B49 · FIP and France Musique artwork, station links and migration](edition/recovery/B49.md)
 - [B48 · Optional speaker calibration with both microphones](edition/recovery/B48.md)
 - [B47 · Speaker EQ, fewer background requests and measurements](edition/recovery/B47.md)

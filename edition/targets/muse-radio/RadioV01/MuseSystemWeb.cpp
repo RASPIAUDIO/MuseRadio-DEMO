@@ -452,9 +452,10 @@ void museSystemWebRegister() {
         }
         saved(true); return;
       }
-      int indexes[19];
+      int indexes[20];
       int count=9;
       for(int j=9;j<19;j++) if(web.hasArg(String("s")+j)) count=19;
+      if(web.hasArg("s19")) count=20;
       for(int j=0;j<count;j++) {
         const auto v=web.arg(String("s")+j);
         if (!v.length() || v.length()>2 || strspn(v.c_str(),"0123456789")!=v.length()) {

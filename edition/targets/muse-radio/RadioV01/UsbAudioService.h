@@ -16,6 +16,8 @@ using UsbAudioEventHandler = void (*)(UsbAudioEvent event, uint32_t value, const
 void usbAudioBegin(Audio& audio, UsbAudioEventHandler handler);
 void usbAudioStartUsbDebugOnly();
 bool usbAudioActive();
+// Display task only. Reports non-silent USB playback since the last poll.
+bool usbAudioTakeSignal();
 uint32_t usbAudioBufferedMs();
 uint32_t usbAudioUnderruns();
 #if ENABLE_MUSE_LMS
