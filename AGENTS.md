@@ -2,7 +2,7 @@
 
 From `edition/`, use `python firmware.py menu` to iterate on the menu at desktop speed. For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For [B50 Smart Idle](edition/recovery/B50.md), build with `python recovery/prepare.py F:/muse50 50` and test both active and silent USB audio before changing the screen policy. Preserve the original 9- and 19-field settings forms. For [B49 radio artwork and station migration](edition/recovery/B49.md), use `python recovery/prepare.py F:/muse49 49`. Run the artwork and URL tests linked there. Keep custom URLs intact and reject stale artwork when changing sources. For [B48 optional speaker calibration](edition/recovery/B48.md), use `python recovery/prepare.py F:/muse48 48`. Exercise `recovery/lab/room_test.cpp` and the profile emulator. Preserve local opt-in, two-channel validation, preview rollback, `muse_audio/room_v1` and headphone bypass. For the [B47 speaker EQ](edition/recovery/B47.md), use `python recovery/prepare.py F:/muse47 47`. Keep the two I²S slots and stereo headphone processing. Run `recovery/lab/mono_test.cpp` when changing the speaker route, filters or gain. For the [B46 sound profile selector](edition/recovery/B46.md), use `python recovery/prepare.py F:/muse46 46` and test `Settings → Audio → Sound profile`. For the [B45 release](edition/recovery/B45.md), build with `python recovery/prepare.py F:/muse45 45` from edition. Hold CHECK for 1.2 seconds for Settings.
 
-**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Muse Radio unified firmware · B50
+**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Muse Radio unified firmware · B52
 
 [Copy the prompt](#give-this-to-your-agent) · [Hardware](#hardware-map) · [Audio codec](#es8388-field-guide) · [USB commands](#talk-to-the-radio) · [Build](#build-the-right-firmware) · [Fast tests](#test-in-seconds) · [Emulation](#run-the-firmware-without-a-radio) · [Installation](#put-it-on-a-radio)
 
@@ -85,6 +85,9 @@ The S31 directory supplies shared player code. All physical wiring and USB behav
 
 ## Hardware map
 
+For [B52 amplifier modes](edition/recovery/B52.md), build with `python recovery/prepare.py F:/muse52 52` from `edition`. Use `MuseSpeaker::power` for the onboard speaker. A GPIO write alone cannot disconnect the PWM route. `MuseSpeakerDriver.h` reserves low-speed LEDC timer 3 and channels 6 and 7 when an experimental mode is selected. Keep the backlight independent. Read `speaker_mode` as a request and `speaker_pwm` as a routing flag. Neither measures the amplifier output.
+
+
 [Muse Radio board photos and setup](https://forum.raspiaudio.com/t/muse-radio-installation-documentation/1091) · [Front panel drawing](edition/docs/guide/front.svg) · [RASPIAUDIO Muse library examples](https://github.com/RASPIAUDIO/Muse_library)
 
 Board profile `esp32-s3-devkitc1-n8r8`, dual-core ESP32-S3 at 240 MHz, 8 MiB QIO flash at 80 MHz and 8 MiB octal PSRAM. All numbers below are **GPIO numbers**, with directions relative to the S3. Cross-check [the sketch](edition/targets/muse-radio/RadioV01/RadioV01.ino), [display setup](edition/targets/muse-radio/libraries/TFT_eSPI/User_Setup.h) and [build flags](edition/targets/muse-radio/platformio.ini) before touching pins.
@@ -95,7 +98,7 @@ Board profile `esp32-s3-devkitc1-n8r8`, dual-core ESP32-S3 at 240 MHz, 8 MiB QIO
 | I²S clocks | 0 MCLK, 5 BCLK, 16 LRCK/WS | Outputs to the codec. GPIO0 also selects the bootloader at reset |
 | I²S playback | 17 DOUT | S3 → ES8388 DAC data input |
 | I²S recording | 4 DIN | ES8388 ADC data output → S3 |
-| Speaker enable / headphone sense | 46 PA, 10 JACK_DETECT | PA high enables amplifier. Jack low means inserted |
+| Speaker enable / headphone sense | 46 PA, 10 JACK_DETECT | Class D uses a steady high. Two experimental modes use PWM when unmuted. Jack low means inserted |
 | Native USB | 19 D−, 20 D+ | Shared USB Audio, microphone, serial settings and ROM download |
 | USB presence / battery | 21 USB_DETECT, 13 BAT_GAUGE_PIN | Digital presence input, analog battery reading. Check calibration on hardware |
 | Volume encoder | 42 A1, 3 B1, 48 CLICK1 | Quadrature inputs, active-low push. Normal path attaches **B1, A1** |
@@ -173,7 +176,7 @@ Use the [Everest ES8388 datasheet, §§6.2–6.3](https://media.digikey.com/pdf/
 | ADC off, then clean differential mic setup | `03=FF` then `03=00 09=77 0A=FC 0B=02 0C=10 0D=02 0E=30 10=00 11=00` at default gain |
 | ADC gain and processing | `10=00 11=00`, then the **natural** row below |
 | Digital restart, ADC and DAC unmute | `02=55 03=00 02=F0 02=00 0F=20 19=00` |
-| Initial outputs | PA high, then `2E=0F 2F=0F 30=21 31=21`. Jack sensing and saved gain take over |
+| Initial outputs | PA off until routing and volume are known, then `2E=0F 2F=0F 30=21 31=21`. Jack sensing and saved gain take over |
 
 Treat this as a trace for debugging. Replaying a reset sequence while streaming can cause a loud transient. Start bench tests muted at low gain.
 
@@ -181,7 +184,7 @@ Treat this as a trace for debugging. Replaying a reset sequence while streaming 
 |---|---|
 | Sample rate | `museCodecSpeed` writes both `0D` and `18` to `02` at normal speed or `22` above 50,000 Hz. Update the cached speed only after both writes succeed |
 | Headphone jack inserted | PA low, `1D=00`, `04=0C`, `1C=04` at initial sense or `08` on hot plug. Stereo OUT2 uses `30/31`, OUT1 zero |
-| Internal speaker | PA high, `1D=20`, `04=30`, `1C=14` initially or `18` on hot unplug. Mono mix with right inversion. OUT1 uses `2E/2F`, OUT2 zero |
+| Internal speaker | PA controlled by MuseSpeaker, `1D=20`, `04=30`, `1C=14` initially or `18` on hot unplug. Mono mix with right inversion. OUT1 uses `2E/2F`, OUT2 zero |
 | Mute and volume | `19=04` mutes, `19=00` unmutes. `1A/1B` digital attenuation in 0.5 dB units. `2E–31` analog steps of 1.5 dB. Preserve sequencing in `refreshVolume` |
 
 [MuseVolume.h](edition/targets/muse-radio/RadioV01/MuseVolume.h) maps 0 to mute, 1–94 to fine steps and the final six clicks to 1.5 dB steps. Analog nonzero codes stay between 3 and 33 decimal. `ReceiverLevel` limits the first remote gain to prevent a jump. Test a stored high sender volume against a quiet radio, local knob changes, host mute and restoration. Keep the 31-step legacy conversion.

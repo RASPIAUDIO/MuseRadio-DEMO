@@ -171,6 +171,9 @@ PNG png;
 #define CLICK2      GPIO_NUM_45
 #define CLICK1      GPIO_NUM_48
 #define PA GPIO_NUM_46
+#if ENABLE_MUSE_LMS
+#include "MuseSpeaker.h"
+#endif
 #define backLight   GPIO_NUM_41
 
 #define MAX_WAIT_TIME 10000
@@ -407,6 +410,14 @@ static bool saveStoredInt(const char *path, int value)
 {
   return writeTextAtomically(path, String(value));
 }
+
+#if ENABLE_MUSE_LMS
+#include "MuseSpeakerDriver.h"
+#else
+namespace MuseSpeaker {
+static void power(bool enable) { gpio_set_level(PA,enable); }
+}
+#endif
 
 // Load stored WiFi credentials from LittleFS JSON into an array.
 // Returns count loaded. Backward-compatible: if only /ssid and /pwd exist,
@@ -1259,7 +1270,7 @@ int ES8388_Init(void)
   // unmute
   st += ES8388_Write_Reg(25, 0x00);
   // amp validation
-  gpio_set_level(PA, 1);
+  MuseSpeaker::power(false); // wait for the output route and mute state
   st += ES8388_Write_Reg(46, 15);
   st += ES8388_Write_Reg(47, 15);
   st += ES8388_Write_Reg(48, 33);
@@ -2706,8 +2717,7 @@ void refreshVolume(void)
   const int outputVolume=overrideGain<0 ? vol : overrideGain;
   if (gpio_get_level(JACK_DETECT) == 1)
   {
-    if (outputVolume == 0) gpio_set_level(PA, 0);
-    else gpio_set_level(PA, 1);
+    MuseSpeaker::power(outputVolume!=0);
   }
   ES8388vol_Set(outputVolume);
 #if ENABLE_MUSE_LMS
@@ -2752,7 +2762,7 @@ static void initAudioHardware()
   if (gpio_get_level(JACK_DETECT) == 0)
   {
     printf("Jack ON\n");
-    gpio_set_level(PA, 0);
+    MuseSpeaker::power(false);
     ES8388_Write_Reg(29, 0x00);
     ES8388_Write_Reg(28, 0x04);
     ES8388_Write_Reg(4, 0x0C);
@@ -2762,7 +2772,7 @@ static void initAudioHardware()
   else
   {
     printf("Jack OFF\n");
-    gpio_set_level(PA, 1);
+    // Enable only after the output route is known.
     ES8388_Write_Reg(29, 0x20);
     ES8388_Write_Reg(28, 0x14);
     ES8388_Write_Reg(4, 0x30);
@@ -4794,7 +4804,7 @@ static void jack(void* data)
       {
         printf("Jack ON\n");
         if (codecMutex) xSemaphoreTakeRecursive(codecMutex, portMAX_DELAY);
-        gpio_set_level(PA, 0);          // amp off
+        MuseSpeaker::power(false);          // amp off
         ES8388_Write_Reg(29, 0x00);     // stereo
         ES8388_Write_Reg(28, 0x08);     // no phase inversion + click free power up/down
         ES8388_Write_Reg(4, 0x0C);     // Rout2/Lout2
@@ -4809,7 +4819,7 @@ static void jack(void* data)
       {
         printf("Jack OFF\n");
         if (codecMutex) xSemaphoreTakeRecursive(codecMutex, portMAX_DELAY);
-        gpio_set_level(PA, 1);          // amp on
+        // refreshVolume restores the speaker only after routing the codec.
         ES8388_Write_Reg(29, 0x20);     // mono (L+R)/2
         ES8388_Write_Reg(28, 0x18);     // Right DAC phase inversion + click free power up/down
         ES8388_Write_Reg(4, 0x30);      // Rout1/Lout1
@@ -5458,6 +5468,9 @@ void setup() {
   }
 #if ENABLE_MUSE_NETWORK_AUDIO
   museEqualizerLoad();
+#if ENABLE_MUSE_LMS
+  MuseSpeaker::begin();
+#endif
 #endif
   MS = maxStation() - 1;
   if (MS < 0) {
@@ -5633,6 +5646,7 @@ static void openSettingsMenu()
   resetStationKnob();
   checkTapPending.store(false);
 #if ENABLE_MUSE_LMS
+  uiSettings.speakerMode=MuseSpeaker::mode();
   savedSound = uiSettings.sound = museEqualizerSettings();
   uiSettings.custom = museEqualizerCustom();
   soundPending = false;
@@ -5788,10 +5802,20 @@ static void settingsMenuKey(ListKey key)
   settingsInputMs = millis();
   displayON();
 #if ENABLE_MUSE_LMS
+  const bool confirmSpeaker=key==ListKey::Select && settingsMenu.editingSpeaker();
   const bool confirmWord = key==ListKey::Select && settingsMenu.editingWakeWord();
 #endif
   const SettingsResult result = settingsMenu.key(key);
 #if ENABLE_MUSE_LMS
+  if (confirmSpeaker && result==SettingsResult::Changed &&
+      !MuseSpeaker::save(settingsMenu.values().speakerMode)) {
+    settingsMenu.restoreSpeaker(MuseSpeaker::mode());
+    uiSettings.speakerMode=MuseSpeaker::mode();
+    settingsMenu.setStatus("Save failed");
+    savingShownUntil=millis()+1800;
+    settingsRepaint=true;
+    return;
+  }
   if(result==SettingsResult::Calibration) {calibrationAction();return;}
   if(settingsMenu.room.open && result==SettingsResult::None) return;
 #endif
@@ -6441,7 +6465,7 @@ static void serviceAlarmClock() {
   if (!ringing) MuseMix::tone=false;
   if (alarmGain.exchange(level)!=level) {
     const int value=level<0 ? vol : level;
-    if (gpio_get_level(JACK_DETECT)==1) gpio_set_level(PA,value>0);
+    if (gpio_get_level(JACK_DETECT)==1) MuseSpeaker::power(value>0);
     ES8388vol_Set(value);
   }
   alarmSounding=ringing;

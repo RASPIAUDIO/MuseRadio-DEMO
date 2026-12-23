@@ -1,4 +1,5 @@
 #include "SettingsMenu.h"
+#include "MuseSpeaker.h"
 #include <stdio.h>
 #include <string.h>
 #include "UiTheme.h"
@@ -8,7 +9,7 @@ enum Item : int {
   I_CALIBRATION,
   I_PORTAL, I_STARTUP, I_RADIO_AFTER_LMS, I_SCREEN, I_SOURCES, I_SYSTEM, I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB,
   I_CLOCK, I_TIME_ZONE, I_SLEEP, I_ABOUT, I_RESTART, I_FORGET_WIFI, I_AUDIO, I_VOICE, I_CONNECTIONS, I_DIAG, I_CHECK, I_HA, I_SPIN, I_MIC,
-  I_WORD, I_LEVEL, I_FOLLOW, I_PROFILE, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_ACTIONS, I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK, I_IDLE_MODE, I_COUNT
+  I_WORD, I_LEVEL, I_FOLLOW, I_PROFILE, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_ACTIONS, I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK, I_IDLE_MODE, I_SPEAKER, I_COUNT
 };
 // The lists: the main menu (what is used often) and its submenus.
 constexpr Item kMainItems[] = {I_CONNECTIONS, I_SCREEN, I_SOURCES, I_SLEEP, I_AUDIO, I_VOICE, I_SYSTEM, I_ABOUT, I_ALARM, I_ACTIONS};
@@ -20,7 +21,7 @@ constexpr Item kSystemItems[] = {I_CHECK, I_RESTART, I_FORGET_WIFI};
 constexpr Item kConnections[] = {I_PORTAL, I_HA, I_SPIN};
 constexpr Item kAudio[] = {I_PROFILE, I_EQ, I_LOUD,
 #if ENABLE_MUSE_LMS || !defined(ARDUINO)
-                          I_CALIBRATION,
+                          I_CALIBRATION, I_SPEAKER,
 #endif
                           I_B0, Item(I_B0+1), Item(I_B0+2), Item(I_B0+3), Item(I_B0+4),
                           Item(I_B0+5), Item(I_B0+6), Item(I_B0+7), Item(I_B0+8), I_B9, I_DIAG};
@@ -89,6 +90,7 @@ void SettingsMenu::open(const SettingsValues& values)
   room={};
   values_ = values;
   if (museProfile(values_.sound) == MuseProfile::Custom) values_.custom = values_.sound;
+  values_.speakerMode=MuseSpeaker::normalize(values_.speakerMode);
   values_.theme = clampIndex(values_.theme, kUiThemeCount);
   values_.brightness = clampIndex(values_.brightness, kBrightnessCount);
   values_.screenOffBattery = clampIndex(values_.screenOffBattery, kScreenTimeoutCount);
@@ -116,6 +118,7 @@ void SettingsMenu::setAboutLine(int line, const char* name, const char* value)
 
 int SettingsMenu::count() const { return kPages[page_].count; }
 int SettingsMenu::item(int index) const { return kPages[page_].items[index]; }
+bool SettingsMenu::editingSpeaker() const { return editing_ && item(selected_) == I_SPEAKER; }
 bool SettingsMenu::editingWakeWord() const { return editing_ && item(selected_) == I_WORD; }
 
 void SettingsMenu::setStatus(const char* text)
@@ -146,6 +149,7 @@ void SettingsMenu::change(int step)
     case I_SNOOZE: values_.snooze=clampIndex(values_.snooze+step,4); break;
     case I_METERS: values_.meters=!values_.meters; break;
     case I_FADE: values_.fade=!values_.fade; break;
+    case I_SPEAKER: values_.speakerMode=clampIndex(values_.speakerMode+step,MuseSpeaker::count); break;
     case I_PROFILE: {
       const auto& custom = values_.custom;
       const int count = museProfile(custom) == MuseProfile::Custom ? 5 : 4;
@@ -221,6 +225,11 @@ SettingsResult SettingsMenu::key(ListKey key)
     return SettingsResult::None;
   }
   if (editing_) {
+    if (editingSpeaker() && (key == ListKey::Back || key == ListKey::Home)) {
+      values_.speakerMode=originalSpeaker_;
+      editing_=false;
+      return key==ListKey::Home ? SettingsResult::Close : SettingsResult::None;
+    }
     if (editingWakeWord() && (key == ListKey::Back || key == ListKey::Home)) {
       values_.word = originalWord_;
       values_.follow = originalFollow_;
@@ -274,6 +283,7 @@ SettingsResult SettingsMenu::key(ListKey key)
         }
         return it == I_RESTART ? SettingsResult::Restart : SettingsResult::ForgetWifi;
       }
+      if (it==I_SPEAKER) originalSpeaker_=values_.speakerMode;
       if (it == I_WORD) {
         originalWord_ = values_.word;
         originalFollow_ = values_.follow;
@@ -311,6 +321,8 @@ void SettingsMenu::snapshot(ListView& out) const
     return;   // nothing selected: a page to read
   }
   snprintf(out.title, sizeof out.title, "%s", kPages[page_].title);
+  if (item(selected_)==I_SPEAKER && !status_[0])
+    snprintf(out.position,sizeof out.position,"%s",values_.speakerMode==MuseSpeaker::ClassD?"Default":"* Experimental");
   // Keep the selection in view (top is presentation state).
   int& top = const_cast<int&>(top_);
   if (selected_ < top) top = selected_;
@@ -355,6 +367,7 @@ void SettingsMenu::snapshot(ListView& out) const
       case I_WORD: name="Wake word"; setValue(row,words[values_.word]); break;
       case I_LEVEL: name="Sensitivity"; setValue(row,levels[values_.sensitivity]); break;
       case I_FOLLOW: name="Conversation"; setValue(row,(!values_.word || values_.action)?"Needs Assist":values_.follow?"On":"Off"); break;
+      case I_SPEAKER: name="Amp mode"; setValue(row,MuseSpeaker::label(values_.speakerMode)); break;
       case I_PROFILE: name="Sound profile"; setValue(row,profileNames[int(museProfile(values_.sound))]); break;
       case I_EQ: name="Equalizer"; setValue(row,values_.sound.enabled?"On":"Off"); break;
       case I_LOUD: name="Loudness"; setValue(row,values_.sound.loudness?"On":"Off"); break;

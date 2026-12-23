@@ -1,4 +1,5 @@
 #pragma once
+#include "MuseSpeaker.h"
 #include "MuseIdle.h"
 // The on-device settings menu, drawn as a ListView. Host-portable: the owner
 // stores the values and applies them (tools/lms-view-sim can drive it).
@@ -48,6 +49,7 @@ enum StartupSource : int { STARTUP_LAST, STARTUP_RADIO, STARTUP_USB, STARTUP_SQU
 const char* startupSourceName(int index);
 
 struct SettingsValues {
+  int speakerMode = MuseSpeaker::ClassD;
   int theme = 0;              // azure
   int brightness = kBrightnessCount - 1;   // 100 %
   int screenOffBattery = 2;   // index into the timeouts: 30 s
@@ -78,6 +80,8 @@ class SettingsMenu {
   }
   void open(const SettingsValues& values);
   SettingsResult key(ListKey key);
+  bool editingSpeaker() const;
+  void restoreSpeaker(int mode) { values_.speakerMode=mode; ++serial_; }
   bool editingWakeWord() const;
   void snapshot(ListView& out) const;
   const SettingsValues& values() const { return values_; }
@@ -101,6 +105,7 @@ class SettingsMenu {
   int selected_ = 0;
   int top_ = 0;
   bool editing_ = false;
+  int originalSpeaker_ = 0;
   int originalWord_ = 0, originalFollow_ = 0;
   bool armed_ = false;        // Restart / Forget Wi-Fi pressed once
   bool about_ = false;

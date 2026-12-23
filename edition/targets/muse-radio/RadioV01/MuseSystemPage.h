@@ -166,7 +166,18 @@ R"HTML(<section id="radioSettings"><h2>Radio Settings</h2>
 <button id="reloadPresets" type="button" hidden>Retry</button></section>
 <section><h2>Sendspin status</h2><dl><dt>Connection</dt><dd id="connection">Connecting…</dd><dt>Server</dt><dd id="server">—</dd><dt>Pairings</dt><dd id="pairs">—</dd><dt>Stream</dt><dd id="stream">—</dd><dt>Track</dt><dd id="track">—</dd></dl></section>
 <section><h2>Audio diagnostics</h2><dl><dt>Source</dt><dd id="source">—</dd><dt>Codec</dt><dd id="codec">—</dd><dt>Input / I²S</dt><dd id="rates">—</dd><dt>Sync</dt><dd id="sync">—</dd><dt>I²S short writes</dt><dd id="shortWrites">—</dd><dt>Buffer events</dt><dd id="buffer">—</dd></dl></section>
-<section><h2>Sound</h2><form id="sound"><div class="actions" id="deskProfiles" role="group" aria-label="Desktop EQ profiles" aria-describedby="profileHelp"></div>
+<section><h2>Audio</h2>
+)HTML"
+#if ENABLE_MUSE_LMS
+R"HTML(<form id="speaker"><h3>Amp mode</h3>
+<label for="spkMode">Built-in speaker only</label>
+<select id="spkMode" disabled><option value="0">Class AB* (no boost)</option><option value="1" selected>Class D (default)</option><option value="2">Class D + limiter*</option></select>
+<p id="spkHint"></p><p>* Experimental PWM requests. The radio cannot confirm the amplifier mode. Lower the volume before switching. If the sound cuts out, return to Class D.</p><p id="spkState" aria-live="polite"></p>
+<div class="actions"><button id="spkSave" class="primary" disabled>Save amp mode</button></div>
+<output id="spkResult" aria-live="polite"></output></form><h3>Sound profile</h3>
+)HTML"
+#endif
+R"HTML(<form id="sound"><div class="actions" id="deskProfiles" role="group" aria-label="Desktop EQ profiles" aria-describedby="profileHelp"></div>
 <p id="profileHelp">Balanced is the speaker default with level compensation. Profiles turn EQ on and loudness off. Adjust the bands, then save to listen.</p>
 <label><input id="eq" type="checkbox"> Enable 10-band equalizer</label>
 <label><input id="loudness" type="checkbox"> Loudness compensation</label><div id="equalizer" role="group" aria-label="10-band equalizer" aria-describedby="eqHint">
@@ -265,6 +276,7 @@ async function refresh(){try{const d=await request('/api/system'); const s=d.sen
 #if ENABLE_MUSE_LMS
 R"HTML( const l=d.lms;
  const ha=d.ha;
+ if(Number.isInteger(d.speaker_mode)) renderSpeaker(d);
  if(d.display){
    const timeout=['Never','15 s','30 s','1 min','2 min','5 min'];
    const range=(n,label)=>Array.from({length:n},(_,i)=>label(i)), pad=i=>String(i).padStart(2,'0');
@@ -361,6 +373,31 @@ R"HTML( if(!loaded){by('apEnabled').checked=d.airplay2_enabled;by('ssEnabled').c
 function action(id,fn,output='serviceResult'){const element=by(id);element.addEventListener(element.tagName==='FORM'?'submit':'click',async event=>{event.preventDefault();try{await fn();}catch(e){note(output,e.message,true);}});}
 )HTML"
 #if ENABLE_MUSE_LMS
+R"HTML(const spk=by('spkMode'), spkSave=by('spkSave');
+const hints=['Requests Class AB without boost. Expect less headroom if the chip accepts it.',
+  'Standard Class D with boost. Same control as B51.',
+  'Requests Class D with the built-in anti-clipping limiter. It may not prevent a power reset.'];
+let spkDirty=false,spkBusy=false;
+function renderSpeaker(d){
+  if(!spkDirty&&!spkBusy)spk.value=String(d.speaker_mode);
+  value('spkHint',hints[spk.value]);
+  const active=spk.options[d.speaker_mode]?.textContent||'Unknown';
+  value('spkState',d.display?.menu?'Close Settings on the radio before saving.':'Saved mode · '+active+
+    (d.speaker_mode!==1?(d.speaker_pwm?' · PWM active':' · PWM idle'):''));
+  spk.disabled=spkBusy||!!d.display?.menu;
+  spkSave.disabled=spk.disabled||!spkDirty;
+}
+spk.onchange=()=>{spkDirty=true;value('spkHint',hints[spk.value]);spkSave.disabled=false;note('spkResult','');};
+action('speaker',async()=>{
+  if(spkBusy||spk.disabled||!spkDirty)return;
+  spkBusy=spk.disabled=spkSave.disabled=true;
+  try {
+    await request('/api/speaker',{mode:spk.value});
+    spkDirty=false;
+    note('spkResult','Amp mode saved.');
+  }finally{spkBusy=false;spk.disabled=false;spkSave.disabled=!spkDirty;await refresh();}
+},'spkResult');
+)HTML"
 R"HTML(let lastEvent='';
 if(location.pathname==='/advanced'){
   document.title='Advanced Squeezelite | Muse Radio';

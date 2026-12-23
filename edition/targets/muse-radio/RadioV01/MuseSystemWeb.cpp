@@ -9,6 +9,7 @@
 #include "MuseWake.h"
 #include "MuseRemote.h"
 #include "MuseStartup.h"
+#include "MuseSpeaker.h"
 #include <Preferences.h>
 #include <mutex>
 #include "LmsBrowserService.h"
@@ -327,6 +328,10 @@ void status() {
   cJSON_AddItemToObject(root, "sendspin", sendspin ? sendspin : cJSON_CreateObject());
   cJSON_AddBoolToObject(root, "airplay2_enabled", networkAudioAirPlay2Enabled());
   audioStatus(cJSON_AddObjectToObject(root, "audio"));
+#if ENABLE_MUSE_LMS
+  cJSON_AddNumberToObject(root,"speaker_mode",MuseSpeaker::mode());
+  cJSON_AddBoolToObject(root,"speaker_pwm",MuseSpeaker::modulating());
+#endif
   const auto eq = museEqualizerSettings();
   auto* dsp = cJSON_AddObjectToObject(root, "dsp");
   cJSON_AddBoolToObject(dsp, "enabled", eq.enabled);
@@ -437,6 +442,15 @@ void museSystemWebRegister() {
 #if ENABLE_MUSE_LMS
     web.on("/advanced", HTTP_GET, museSystemWebPage);
     web.on("/api/lms", HTTP_POST, savePlayer);
+    web.on("/api/speaker", HTTP_POST, []{
+      if (!allow(true)) return;
+      if (museUiBusy()) { web.send(409,"text/plain","Exit the radio menu first."); return; }
+      const String value=web.arg("mode");
+      if (web.args()!=1 || value.length()!=1 || !MuseSpeaker::valid(int(value[0])-'0')) {
+        web.send(400,"text/plain","Invalid speaker mode."); return;
+      }
+      saved(MuseSpeaker::save(value[0]-'0'));
+    });
     web.on("/api/startup-image", HTTP_POST, []{
       if (!allow(true)) return;
       if (museUiBusy()) { web.send(409, "text/plain", "Exit the radio menu first."); return; }
