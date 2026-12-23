@@ -1,4 +1,4 @@
-"""B52 amp mode and LittleFS persistence. Use the same arguments as b41_sim.py.
+"""B53 amp mode and LittleFS persistence. Use the same arguments as b41_sim.py.
 Run in a fresh directory inside unshare -Urn, with the synthetic Lab FM seed.
 """
 import asyncio
@@ -8,10 +8,11 @@ import subprocess
 import threading
 
 import b41_sim as bench
+from speaker_serial import bridge
 from balanced_sim import BALANCED, profile
 
 
-def stage(index, expect, writes):
+def stage(index, expect, writes, serial_save):
     cmd = [bench.LAB/'esp-emu-1.4.0-x86_64-unknown-linux-gnu/esp-emu',
            '--chip', 'esp32s3', '--firmware', f'{index}.bin', '--psram-size', '8M',
            '--i2c-dev', '0:0x10', '--net', 'tap,ifname=muse-lab,net=10.89.0.0/24',
@@ -34,7 +35,9 @@ def stage(index, expect, writes):
                 assert bench.api()['speaker_mode']==expect
                 print('PASS invalid values and unchanged mode')
             for mode in writes:
-                assert bench.api('/api/speaker',f'mode={mode}')['ok']
+                assert serial_save(mode)
+                assert bench.api()['speaker_mode'] == mode
+                assert bench.api('/api/speaker', f'mode={mode}')['ok']
                 check=bench.api()
                 assert check['speaker_mode']==mode
                 assert check['audio']['volume']==state['audio']['volume']
@@ -63,11 +66,12 @@ if __name__ == '__main__':
     server = bench.ThreadingHTTPServer((bench.host, 9000), bench.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        stage(0,1,[2])
-        stage(1,2,[0])
-        stage(2,0,[1])
-        stage(3,1,[])
-        print('PASS B52 default and all settings survive reboot')
+        with bridge(bench.radio) as serial_save:
+            stage(0, 1, [2], serial_save)
+            stage(1, 2, [0], serial_save)
+            stage(2, 0, [1], serial_save)
+            stage(3, 1, [], serial_save)
+        print('PASS serial POST and Wi-Fi, default and all settings survive reboot')
     finally:
         server.shutdown()
         server.server_close()
