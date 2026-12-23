@@ -65,29 +65,28 @@ void MercurySession::runTask() {
 void MercurySession::reconnect() {
   isReconnecting = true;
 
-  try {
-    this->conn = nullptr;
-    this->shanConn = nullptr;
+  while (isRunning) {
+    try {
+      this->conn = nullptr;
+      this->shanConn = nullptr;
 
-    this->connectWithRandomAp();
-    this->authenticate(this->authBlob);
-
-    CSPOT_LOG(info, "Reconnection successful");
-
-    BELL_SLEEP_MS(100);
-
-    lastPingTimestamp = timeProvider->getSyncedTimestamp();
-    isReconnecting = false;
-
-    this->executeEstabilishedCallback = true;
-  } catch (...) {
+      if (this->tryConnectWithRandomAp() && !this->authenticate(this->authBlob).empty()) {
+        CSPOT_LOG(info, "Reconnection successful");
+        BELL_SLEEP_MS(100);
+        lastPingTimestamp = timeProvider->getSyncedTimestamp();
+        isReconnecting = false;
+        this->executeEstabilishedCallback = true;
+        return;
+      }
+    } catch (const std::exception& e) {
+      CSPOT_LOG(error, "Reconnect error: %s", e.what());
+    } catch (...) {
+      CSPOT_LOG(error, "Reconnect error");
+    }
     CSPOT_LOG(error, "Cannot reconnect, will retry in 5s");
     BELL_SLEEP_MS(5000);
-
-    if (isRunning) {
-      return reconnect();
-    }
   }
+  isReconnecting = false;
 }
 
 void MercurySession::setConnectedHandler(

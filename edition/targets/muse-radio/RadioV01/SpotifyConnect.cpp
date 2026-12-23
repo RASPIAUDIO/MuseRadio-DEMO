@@ -260,7 +260,11 @@ bool runSession(std::shared_ptr<cspot::LoginBlob> blob, bool persistAuth) {
   try {
     Serial.println("[spotify] connecting session");
     auto ctx = cspot::Context::createFromBlob(blob);
-    ctx->session->connectWithRandomAp();
+    if (!ctx->session->tryConnectWithRandomAp()) {
+      // Keep the cached login. A temporary outage must not restart the radio.
+      Serial.println("[spotify] server unavailable, returning to discovery");
+      return false;
+    }
     auto token = ctx->session->authenticate(blob);
     if (token.empty()) {
       Serial.println("[spotify] authentication failed");

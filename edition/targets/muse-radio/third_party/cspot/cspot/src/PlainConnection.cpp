@@ -42,10 +42,19 @@ PlainConnection::~PlainConnection() {
 };
 
 void PlainConnection::connect(const std::string& apAddress) {
-  struct addrinfo h, *airoot, *ai;
-  std::string hostname = apAddress.substr(0, apAddress.find(":"));
-  std::string portStr =
-      apAddress.substr(apAddress.find(":") + 1, apAddress.size());
+  if (!tryConnect(apAddress))
+    throw std::runtime_error("Can't connect to spotify servers");
+}
+
+// Expected DNS and TCP failures must not unwind the embedded audio task.
+bool PlainConnection::tryConnect(const std::string& apAddress) {
+  close();
+  const auto separator = apAddress.find(':');
+  if (separator == std::string::npos || !separator || separator + 1 == apAddress.size())
+    return false;
+  struct addrinfo h, *airoot = nullptr, *ai;
+  std::string hostname = apAddress.substr(0, separator);
+  std::string portStr = apAddress.substr(separator + 1);
   memset(&h, 0, sizeof(h));
   h.ai_family = AF_INET;
   h.ai_socktype = SOCK_STREAM;
@@ -54,6 +63,7 @@ void PlainConnection::connect(const std::string& apAddress) {
   // Lookup host
   if (getaddrinfo(hostname.c_str(), portStr.c_str(), &h, &airoot)) {
     CSPOT_LOG(error, "getaddrinfo failed");
+    return false;
   }
 
   // find the right ai, connect to server
@@ -94,11 +104,12 @@ void PlainConnection::connect(const std::string& apAddress) {
     ::close(this->apSock);
 #endif
     apSock = -1;
-    throw std::runtime_error("Can't connect to spotify servers");
   }
 
-  freeaddrinfo(airoot);
+  if (airoot) freeaddrinfo(airoot);
+  if (apSock < 0) return false;
   CSPOT_LOG(debug, "Connected to spotify server");
+  return true;
 }
 
 std::vector<uint8_t> PlainConnection::recvPacket() {

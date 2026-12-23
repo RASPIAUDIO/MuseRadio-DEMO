@@ -27,6 +27,7 @@ class PlainConnection {
    * @param apAddress The AP url to connect to
    */
   void connect(const std::string& apAddress);
+  bool tryConnect(const std::string& apAddress);
   void close();
 
   timeoutCallback timeoutHandler;

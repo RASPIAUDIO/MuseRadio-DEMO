@@ -33,6 +33,7 @@ class Session {
 
   void connect(std::unique_ptr<cspot::PlainConnection> connection);
   void connectWithRandomAp();
+  bool tryConnectWithRandomAp();
   void close();
   virtual bool triggerTimeout() = 0;
   std::vector<uint8_t> authenticate(std::shared_ptr<LoginBlob> blob);

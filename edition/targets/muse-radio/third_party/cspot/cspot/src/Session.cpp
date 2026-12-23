@@ -4,6 +4,7 @@
 #include <cstdint>      // for uint8_t
 #include <functional>   // for __base
 #include <memory>       // for shared_ptr, unique_ptr, make_unique
+#include <stdexcept>
 #include <random>       // for default_random_engine, independent_bi...
 #include <type_traits>  // for remove_extent_t
 #include <utility>      // for move
@@ -56,6 +57,11 @@ void Session::connect(std::unique_ptr<cspot::PlainConnection> connection) {
 }
 
 void Session::connectWithRandomAp() {
+  if (!tryConnectWithRandomAp())
+    throw std::runtime_error("Can't connect to spotify servers");
+}
+
+bool Session::tryConnectWithRandomAp() {
   auto apResolver = std::make_unique<ApResolve>("");
   auto conn = std::make_unique<cspot::PlainConnection>();
   conn->timeoutHandler = [this]() {
@@ -65,9 +71,10 @@ void Session::connectWithRandomAp() {
   auto apAddr = apResolver->fetchFirstApAddress();
 
   CSPOT_LOG(debug, "Connecting with AP <%s>", apAddr.c_str());
-  conn->connect(apAddr);
+  if (!conn->tryConnect(apAddr)) return false;
 
   this->connect(std::move(conn));
+  return true;
 }
 
 std::vector<uint8_t> Session::authenticate(std::shared_ptr<LoginBlob> blob) {
