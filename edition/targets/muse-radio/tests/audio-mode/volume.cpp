@@ -1,5 +1,6 @@
 #include "../../RadioV01/MuseVolume.h"
 #include <cassert>
+#include <initializer_list>
 #include "../../network_audio_components/muse_lms/mixer.h"
 #include <cstdio>
 
@@ -68,7 +69,71 @@ static void testTakeover() {
   assert(remote.apply(75, 50, false) == 50);
 }
 
+static void testLms() {
+  LmsLevel lms;
+  int level = lms.begin(36, 5, 0);
+  assert(level == 5);
+  lms.request(36, 0);
+  for (uint32_t t = 0; t <= 900; t += 100) {
+    const int next = lms.step(level, t);
+    assert(next >= level && next <= level + 8);
+    level = next;
+  }
+  assert(level == 36);
+  for (int target : {45, 20, 10, 5, 6, 8}) {
+    lms.request(target, 1000);
+    for (int i = 0; i < 10; ++i) level = lms.step(level, 1100 + 100*i);
+    assert(level == target);
+  }
+  // An encoder turn interrupts the ramp. Subsequent server changes still work.
+  lms.request(90, 3000);
+  assert(lms.step(level, 3100) > level);
+  lms.fromDial(23, 3110);
+  assert(lms.step(23, 3200) == 23);
+  lms.request(24, 3210);
+  assert(lms.step(23, 3300) == 24);
+  assert(!lms.canSave(24, 5200, false));
+  assert(lms.canSave(24, 5400, false));
+  assert(!lms.canSave(24, 5400, true));
+  assert(!lms.canSave(24, 5410, false));
+  // A pause fade must not change the durable fallback, even after 2 seconds.
+  for (int step = 1; step <= 4; ++step) {
+    lms.request(24 - 5*step, 5500 + step*50);
+    assert(!lms.canSave(24 - 5*step, 5500 + step*50, false));
+  }
+  assert(!lms.canSave(4, 8500, true));
+  assert(!lms.canSave(4, 8510, false));
+  lms.request(0, 8600);
+  assert(lms.step(4, 8600) == 0 && !lms.canSave(0, 11000, false));
+  level = lms.begin(36, 24, 12000);
+  assert(level == 24 && lms.step(level, 14000) == 24);
+  // Never start loudly on a missing mixer packet or unmute on takeover.
+  assert(lms.begin(14, 88, 0) == 14);
+  assert(lms.step(14, 1000) == 14);
+  assert(lms.begin(0, 88, 0) == 0);
+  lms.request(65, 50);
+  assert(lms.step(0, 200) == 0);
+  lms.fromDial(15, 250);
+  lms.request(16, 280);
+  assert(lms.step(15, 400) == 16);
+  for (int start = 1; start <= 100; ++start) {
+    for (int target = 0; target <= 100; ++target) {
+      level = lms.begin(start, 0, UINT32_MAX-400);
+      lms.request(target, UINT32_MAX-400);
+      for (uint32_t i = 0; i < 30; ++i) {
+        const int next = lms.step(level, UINT32_MAX-400 + 100*i);
+        if (target > level) assert(next >= level && next <= target && next-level <= 8);
+        else assert(next == target);
+        level = next;
+      }
+      assert(level == target);
+    }
+  }
+  puts("PASS LMS direct control, stale 5%, fade, mute, takeover, wrap and 10100 ramps");
+}
+
 int main() {
+  testLms();
   testMixer();
   testTakeover();
   puts("PASS: LMS audg, balance, 10201 volume handovers, mute and knob");

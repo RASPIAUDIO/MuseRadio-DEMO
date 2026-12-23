@@ -59,6 +59,14 @@ void muse_lms_refresh(uint32_t token, uint32_t ip, uint16_t port, const char* ma
   free(json);
   if (!valid) return;
   auto result=reply["result"].as<ArduinoJson::JsonObjectConst>();
+  // LMS may not resend audg after STOP. Reuse its saved slider from the
+  // existing status request, only if neither the knob nor audg has spoken.
+  auto slider = result["mixer volume"];
+  if (muse_lms_variable_volume() && slider.is<double>()) {
+    const double level = slider.as<double>();
+    if (level >= -100 && level <= 100)
+      lms.volume(token, level > 0 ? uint8_t(std::lround(level)) : 0, level <= 0, true);
+  }
   auto item=result["playlist_loop"][0].as<ArduinoJson::JsonObjectConst>();
   auto field = [item](const char* key) { return item[key] | ""; };
   String title(field("title")), artist(field("artist")), album(field("album"));

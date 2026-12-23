@@ -2689,17 +2689,11 @@ static void waitCaptivePortalStartup(uint32_t timeoutMs)
 static std::atomic<uint8_t> appliedVolume{0};
 uint8_t museOutputVolume() { return appliedVolume.load(); }
 static MuseVolume::ReceiverLevel receiverLevel;
-// LMS keeps its own level: each new LMS stream starts at the last one used
-// with LMS, not at the radio's level. Knob changes go to the server too.
-static int lmsLevel = 0;                    // 0 = none yet
-static bool lmsLevelSavePending = false;
-static uint32_t lmsLevelChangedAtMs = 0;
-static std::atomic<uint32_t> lmsLocalVolumeMs{0};
-// LMS fades the volume to zero before it pauses. The level held before the
-// fade (unchanged for a second) is put back once the pause lands.
-static std::atomic<int> lmsSteadyVol{-1};
-static std::atomic<uint32_t> lmsPauseFadeMs{0};   // the radio paused or resumed LMS
-static std::atomic<uint32_t> lmsVolumeAt{0};
+// Only settled, audible LMS levels may replace the saved fallback.
+static std::atomic<int> lmsLevel{0};
+static MuseVolume::LmsLevel lmsGain;
+static bool lmsGainActive = false;
+static std::mutex lmsGainMutex;   // SlimProto and status callbacks vs. front panel
 static std::atomic<bool> receiverHasLevel{false};
 #endif
 
@@ -3428,17 +3422,55 @@ void museNowPlaying(cJSON* obj, AudioMode mode) {
 }
 #endif
 
-static void setNetworkVolume(AudioMode source, uint8_t percent, bool muted)
+#if ENABLE_MUSE_LMS
+static void applyLmsLevel(int level)
+{
+  if (level == vol && muteON == (level == 0)) return;
+  if (!level && !muteON) Pvol = vol;
+  vol = level;
+  muteON = !level;
+  V = PV = level * pos360 / maxVol;
+  volEncoder.setCount(V);
+  refreshVolume();
+  toDisplay = 3;
+}
+
+// Run after handling the dial so that a turn always interrupts an upward ramp.
+// Never sleep or perform filesystem I/O in the audio callbacks.
+static void serviceLmsLevel()
+{
+  if (!audioModeAllows(AudioMode::Lms)) return;
+  int save = 0;
+  {
+    std::lock_guard<std::mutex> guard(lmsGainMutex);
+    if (!lmsGainActive || !audioModeAllows(AudioMode::Lms)) return;
+    const uint32_t now = millis();
+    if (volEncoder.getCount() != PV) return;
+    applyLmsLevel(lmsGain.step(vol, now));
+    if (muse_lms_variable_volume() && vol != lmsLevel.load() &&
+        lmsGain.canSave(vol, now, muse_lms_paused())) save = vol;
+  }
+  if (save && saveStoredInt("/lmsvol", save)) lmsLevel.store(save);
+}
+#endif
+
+static void setNetworkVolume(AudioMode source, uint8_t percent, bool muted, bool fallback)
 {
   if (!audioModeAllows(source)) return;
 #if ENABLE_MUSE_LMS
-  // Our own knob change echoed back by the server, possibly an older step.
-  if (source == AudioMode::Lms && lmsLocalVolumeMs.load() && millis() - lmsLocalVolumeMs.load() < 1500) return;
-  if (source == AudioMode::Lms && lmsPauseFadeMs.load() && millis() - lmsPauseFadeMs.load() < 3000) return;
   if (source == AudioMode::Lms) {
-    if (millis() - lmsVolumeAt.load() > 1000) lmsSteadyVol = muteON ? 0 : vol;
-    lmsVolumeAt = millis();
+    std::lock_guard<std::mutex> guard(lmsGainMutex);
+    if (fallback && lmsGain.hasCommand()) return;
+    const int level = muted ? 0 : percent;
+    if (!fallback && !lmsBrowserAcceptVolume(level)) return;
+    const uint32_t now = millis();
+    lmsGain.request(level, now);
+    // Reduce before releasing PCM on a new stream. Increases run in loop().
+    if (level < vol) applyLmsLevel(lmsGain.step(vol, now));
+    return;
   }
+#else
+  (void)fallback;
 #endif
   const int networkVolume = (std::min<unsigned>(percent, 100) * maxVol + 50) / 100;
 #if ENABLE_MUSE_LMS
@@ -3475,13 +3507,20 @@ static const NetworkAudioHooks networkAudioHooks{
     }
 #if ENABLE_MUSE_LMS
     receiverHasLevel.store(true);
-    if (source == AudioMode::Lms && lmsLevel > 0 && !muteON) {
-      vol = lmsLevel;
-      muteON = false;
-      V = PV = vol * pos360 / maxVol;
-      volEncoder.setCount(V);
+    {
+      std::lock_guard<std::mutex> guard(lmsGainMutex);
+      lmsGainActive = source == AudioMode::Lms;
+      if (lmsGainActive) {
+        // Fixed output sends unity PCM. Use the local knob until we have a
+        // variable mixer, even if a different LMS previously saved a level.
+        const int fallback = muse_lms_variable_volume() ? lmsLevel.load() : 0;
+        vol = lmsGain.begin(muteON ? 0 : vol, fallback, millis());
+        V = PV = vol * pos360 / maxVol;
+        volEncoder.setCount(V);
+      } else {
+        receiverLevel.begin(muteON ? 0 : vol);
+      }
     }
-    receiverLevel.begin(muteON ? 0 : vol);
 #endif
     audio.stopSong();
     connected = false;
@@ -3496,6 +3535,10 @@ static const NetworkAudioHooks networkAudioHooks{
     const AudioMode next = audioModeCurrent();
 #if ENABLE_MUSE_LMS
     if (next == AudioMode::Lms) return;
+    if (source == AudioMode::Lms) {
+      std::lock_guard<std::mutex> guard(lmsGainMutex);
+      lmsGainActive = false;
+    }
 #endif
     if (next == AudioMode::AirPlay || next == AudioMode::Sendspin || !localLevelSaved) return;
     localLevelSaved = false;
@@ -6035,8 +6078,11 @@ static void drawSettingsMenu()
 static void reportLmsVolume()
 {
   if (audioModeCurrent() != AudioMode::Lms) return;
-  lmsLocalVolumeMs.store(millis());
-  lmsBrowserSetVolume(muteON ? 0 : vol);
+  std::lock_guard<std::mutex> guard(lmsGainMutex);
+  if (!lmsGainActive || !audioModeAllows(AudioMode::Lms)) return;
+  const int level = muteON ? 0 : vol;
+  lmsGain.fromDial(level, millis());
+  if (muse_lms_variable_volume()) lmsBrowserSetVolume(level);
 }
 
 bool lmsPageVisible() {
@@ -6094,7 +6140,7 @@ static bool serviceLmsPageInput(int remoteStep)
       lmsPageSelected = true;
       lmsBrowserOpen(false);
     }
-    else if (click) { lmsPauseFadeMs=millis(); lmsBrowserPauseToggle(); }
+    else if (click) lmsBrowserPauseToggle();
     return true;
   }
   for (; steps > 0; steps--) lmsListKey(ListKey::Down);
@@ -6534,23 +6580,6 @@ void loop() {
 #endif
   serviceStartupSource();
   serviceRadioFallback();
-#if ENABLE_MUSE_LMS
-  {
-    // Paused by LMS: undo its fade-out on the volume bar and the codec.
-    static bool lmsWasPaused = false;
-    const bool paused = audioModeCurrent() == AudioMode::Lms && muse_lms_paused();
-    const int steady = lmsSteadyVol.load();
-    if (paused && !muteON && !lmsWasPaused && steady > 0 && vol != steady) {
-      vol = steady;
-      muteON = false;
-      V = PV = vol * pos360 / maxVol;
-      volEncoder.setCount(V);
-      refreshVolume();
-      toDisplay = 2;
-    }
-    lmsWasPaused = paused;
-  }
-#endif
 #if ENABLE_USB_AUDIO && ENABLE_MUSE_LMS
   // The Squeezelite page sits on the USB standby: the PC must not play through it.
   usbAudioSilence(lmsPageSelected.load());
@@ -6828,6 +6857,9 @@ void loop() {
 #endif
 #endif
     muteB = false;
+#if ENABLE_MUSE_LMS
+    reportLmsVolume();
+#endif
     // LMS shows its pause on the symbol, so a mute shows on the volume bar.
     if (!usbDisplayBusy) toDisplay = audioModeCurrent() == AudioMode::Lms ? 3 : 1;
   }
@@ -6850,6 +6882,9 @@ void loop() {
 #endif
 #endif
     muteB = false;
+#if ENABLE_MUSE_LMS
+    reportLmsVolume();
+#endif
     if (!usbDisplayBusy) toDisplay = audioModeCurrent() == AudioMode::Lms ? 3 : 2;
   }
 
@@ -7006,16 +7041,7 @@ void loop() {
   }
   if (emptyPresetAt && millis() - emptyPresetAt >= 1500) emptyPresetAt = 0;
 #if ENABLE_MUSE_LMS
-  if (audioModeCurrent() == AudioMode::Lms && receiverHasLevel.load() && !muteON &&
-      vol > 0 && vol != lmsLevel) {
-    lmsLevel = vol;
-    lmsLevelSavePending = true;
-    lmsLevelChangedAtMs = millis();
-  }
-  if (lmsLevelSavePending && millis() - lmsLevelChangedAtMs >= 2000 &&
-      saveStoredInt("/lmsvol", lmsLevel)) lmsLevelSavePending = false;
-#endif
-#if ENABLE_MUSE_LMS
+  serviceLmsLevel();
   if (!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy) {
     static bool browserShown = false;
     const bool shown = lmsBrowserService(tft);

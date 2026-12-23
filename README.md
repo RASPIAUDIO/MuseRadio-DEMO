@@ -10,12 +10,14 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Muse Radio unified firmware or open its USB settings"></a>
   <br>
-  <strong>B50</strong> · <a href="#install-b50">Installation</a> · <a href="edition/recovery/B50.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
+  <strong>B51</strong> · <a href="#install-b51">Installation</a> · <a href="edition/recovery/B51.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
 </p>
 
-*The two playback screens above are emulator captures with fictional stations and artwork. [B50](edition/recovery/B50.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
+*The two playback screens above are emulator captures with fictional stations and artwork. [B51](edition/recovery/B51.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
 
-> **New in B50 · Smart Idle** · Stop a station, pause LMS or leave your PC silent. After 30 seconds the Muse can show a dim clock or go dark. Start playing again to wake the screen. [Set up Smart Idle](#smart-idle)
+> **New in B51 · LMS volume** · Set the volume in Lyrion, stop the track and press Play again. The Muse follows your saved level without a turn of the dial. If the previous source was muted, move the slider to a new level or turn the dial to hear music. [Controls and test results](edition/recovery/B51.md)
+
+> **Smart Idle** · Stop a station, pause LMS or leave your PC silent. After 30 seconds the Muse can show a dim clock or go dark. Start playing again to wake the screen. [Set up Smart Idle](#smart-idle)
 
 > **Station updates since B49** · FIP and France Musique try a second image size and the programme artwork when a cover is missing. A station card fills the gap when neither is available. The [station refresh](edition/recovery/B49-stations.md) repairs older links without moving your presets. [Read about migration](edition/recovery/B49.md)
 
@@ -41,7 +43,7 @@
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b50) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b51) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
@@ -55,7 +57,7 @@
 
 **Since B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
 
-> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B50. Confirm a wake word saved before B37 once on the radio.
+> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B51. Confirm a wake word saved before B37 once on the radio.
 
 ## What you can play
 
@@ -114,11 +116,11 @@ Use your own logo or photo for the first two seconds after power-on.
 
 <a id="install-b43"></a>
 
-## Install B50
+## Install B51
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B50** above **Muse Radio unified firmware**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B51** above **Muse Radio unified firmware**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Muse Radio unified firmware** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
@@ -366,7 +368,9 @@ The browser also includes playlists, favorites and podcasts when the server prov
 
 **Volume and mute** — Turn **VOL** for level and tap to mute or restore. In USB playback, the dial and Windows device volume follow each other, including mute. Individual application mixers and microphone gain are independent.
 
-**Low-volume control** — On the shared 0–100 scale, zero mutes, steps 1–94 use 0.5 dB increments. The final six use 1.5 dB before any Balanced level correction. A network stream starts at the lower of the local and incoming levels. Stopping it restores the previous local volume.
+**Low-volume control** — On the shared 0–100 scale, zero mutes, steps 1–94 use 0.5 dB increments. The final six use 1.5 dB before any Balanced level correction. AirPlay and Sendspin start at the lower of the local and incoming levels. Stopping a network stream restores the previous local volume.
+
+**LMS volume in [B51](edition/recovery/B51.md)** — With variable volume enabled in Lyrion, the Muse follows the player slider from the first song. Turn **VOL** to adjust the same slider. Increases ramp up and reductions take effect immediately. A local mute stays in place until you move the slider to a different level or turn the dial. With fixed output, use **VOL** on the Muse.
 
 **Ten-band EQ** — Adjust the bands in **Settings → Audio** on the radio. In a browser, open **System → Sound**. Check **Enable 10-band equalizer**. Drag the points from 31 Hz through 16 kHz, use **− / +** for 1 dB steps or type a value from −12 to +12 dB. Choose **Save sound settings**. To return to flat, choose **Reset bands** and save.
 
@@ -542,7 +546,7 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**B50 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-50). On an older layout, [install B50 over USB](#install-b50). Leave **Erase all** off to preserve compatible settings.
+**B51 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-51). On an older layout, [install B51 over USB](#install-b51). Leave **Erase all** off to preserve compatible settings.
 
 **Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
@@ -614,16 +618,17 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/muse50 50
+python recovery/prepare.py F:/muse51 51
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B50 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-50) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B51 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-51) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B51 · LMS volume after Stop and Play, plus a startup fix](edition/recovery/B51.md)
 - [B50 · Smart Idle, USB silence and automatic screen wake](edition/recovery/B50.md)
 - [B49 · FIP and France Musique artwork, station links and migration](edition/recovery/B49.md)
 - [B48 · Optional speaker calibration with both microphones](edition/recovery/B48.md)

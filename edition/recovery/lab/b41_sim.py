@@ -1,4 +1,4 @@
-"""B41–B50 integrated bench. Run under unshare -Urn, in an empty directory.
+"""B41–B51 integrated bench. Run under unshare -Urn, in an empty directory.
 Usage: b41_sim.py LAB WEB BUILD SEED [seconds] [--jarvis | --jarvis-phrase FILE]
 The optional phrase is synthetic mono PCM at 16 kHz, signed 16-bit little-endian.
 Needs esp-emu, aioesphomeapi, esp-idf-nvs-partition-gen, ffmpeg and aiosendspin.
@@ -18,6 +18,9 @@ from aiosendspin.server.server import SendspinServer
 
 LAB, WEB, BUILD, SEED=(Path(s).resolve() for s in sys.argv[1:5])
 duration=int(sys.argv[5]) if len(sys.argv)>5 and not sys.argv[5].startswith('--') else 90
+volume_test = '--lms-volume' in sys.argv
+server_level = None
+knob_writes = []
 phrase=None
 if '--jarvis-phrase' in sys.argv[5:]:
     phrase=Path(sys.argv[sys.argv.index('--jarvis-phrase')+1]).resolve(strict=True)
@@ -33,7 +36,7 @@ def image():
     player=(BUILD/'firmware.bin').read_bytes()
     seed=SEED.read_bytes()
     assert len(seed)==917504 and all(s in seed for s in (b'Lab FM',b'10.89.0.1:9000/lab.mp3',b'myssid'))
-    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in (41,42,43,44,45,46,47,48,49,50))
+    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in (41,42,43,44,45,46,47,48,49,50,51))
     assert sha256(player[:-32]).digest()==player[-32:]
     assert digest((WEB/'bootloader.bin').read_bytes())==BL
     assert digest((BUILD/'partitions.bin').read_bytes())=='72939a5b7e10eaffda4d6696090afdd161999256f465556107cdbc30e400d1ff'
@@ -106,8 +109,12 @@ class Handler(BaseHTTPRequestHandler):
         global queries
         data=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         if data['params'][1][0]=='status': queries+=1
+        if data['params'][1][:2]==['mixer','volume']:
+            knob_writes.append(int(data['params'][1][2]))
         result={'current_title':'Lab FM','remote':1,'duration':0,'playlist_loop':[
             {'title':'Blue Moon','remote_title':'Lab FM','artist':'Lab Trio','coverid':'badc0ffe'}]}
+        if server_level is not None:
+            result['mixer volume'] = server_level
         self.reply('application/json',json.dumps({'result':result,'id':1}).encode())
 
 def discover():
@@ -144,10 +151,100 @@ async def wait(test,limit=45):
         await asyncio.sleep(.6)
     raise AssertionError((s.get('audio'),s.get('lms'),starts,ends,sent,covers,queries))
 
+async def exercise_volume(local):
+    """Report a real applied codec level, not just an accepted JSON setting."""
+    global server_level
+    def mixer(level, variable=True):
+        db = -74 + 37*level/25 if level < 25 else 37*(level-100)/75
+        step = 256 if db >= -30 else 1
+        gain = round(65536 * 10**(db/20) / step)*step if level else 0
+        send(b'audg'+struct.pack('>IIBBII',0,0,int(variable),0,gain,gain))
+    def play():
+        send(b'aude\x01\x01')
+        send(b'strms1m????'+bytes([16,0,0,48,0,10,0])+struct.pack('>IHI',0,9000,0)
+             +b'GET /lms.mp3 HTTP/1.0\r\nHost: lab\r\n\r\n')
+    async def volume(value):
+        s=await wait(lambda s:s['audio']['source']=='squeezelite' and
+                     s['audio']['volume']==value, 14)
+        print('LMS applied',s['audio']['volume'],'paused',s['lms']['paused'])
+    async def stop():
+        send(b'strmq'+bytes(23))
+        await wait(lambda s:s['audio']['source']=='radio' and
+                   s['audio']['volume']==local and starts>ends, 20)
+        print('Restored local',local)
+    async def hold():
+        # Sim time and wall time differ, especially during a parallel build.
+        start=(await asyncio.to_thread(api))['lms']['uptime']
+        await wait(lambda s:s['lms']['uptime']>=start+4, 35)
+    async def knob():
+        sys.path.insert(0,str(LAB/'esp-emu-src/tools/cosim_tcp'))
+        import wire
+        with wire.connect(5604) as c:
+            wire.send(c,wire.register('vol-test',wire.gpio_claim((1<<42)|(1<<3))))
+            for pin in (42,3): wire.send(c,wire.gpio_drive(0,pin,1))
+            await asyncio.sleep(.5)
+            for i,pin in enumerate((42,3,42,3)):
+                wire.send(c,wire.gpio_drive(0,pin,int(i>=2)))
+                await asyncio.sleep(.04)
+            s=await wait(lambda s:knob_writes and s['audio']['volume']==knob_writes[-1], 16)
+            assert 36 < s['audio']['volume'] <= 38, knob_writes
+            print('PASS encoder GPIO 42/3 -> LMS mixer volume',knob_writes)
+            mixer(knob_writes[-1])   # normal echo, then a different remote command
+            mixer(33)
+            await volume(33)
+            mixer(36)
+            await volume(36)
+    assert 5 < local < 100
+    mixer(5)
+    await asyncio.sleep(.35)
+    assert (await asyncio.to_thread(api))['audio']['volume']==local
+    play()
+    await volume(5)
+    await hold()
+    await stop()
+    # Start above a stored 5. No knob turn until the entire slider sequence has passed.
+    mixer(36)
+    play()
+    await volume(36)
+    for target in (45,20,10,5,6,8,0,36):
+        mixer(target)
+        await volume(target)
+    await knob()
+    # A status poll containing an older slider must not override audg.
+    server_level=16
+    await hold()
+    await volume(36)
+    for v in (30,18,8,5):
+        mixer(v)
+        await asyncio.sleep(.05)
+    send(b'strmp'+bytes(23))
+    await wait(lambda s:s['lms']['paused'])
+    await hold()
+    await stop()
+    server_level=None
+    play()
+    await volume(min(36,local))
+    server_level=40
+    await volume(40)
+    mixer(45)
+    await volume(45)
+    await hold()
+    await stop()
+    mixer(100,False)
+    server_level=100
+    play()
+    await hold()
+    await volume(local)
+    await stop()
+    print('PASS saved level, slider, mute, pause fade, status fallback, fixed output and radio restore')
+
 async def run():
     initial=await wait(lambda s:s['ha']['enabled'] and starts and ready.is_set(),90)
     level=initial['audio']['volume']
     print('Boot',initial['firmware'],initial['audio'],initial['lms'])
+    if volume_test:
+        await exercise_volume(level)
+        return
     advanced=await asyncio.to_thread(api,'/advanced')
     Path('advanced.html').write_bytes(advanced)
     Path('status.json').write_text(json.dumps(initial))
@@ -222,7 +319,7 @@ async def run():
                 await asyncio.to_thread(save,initial['display']['choices'])
                 print('PASS B50 HA stop, dim clock, stream resumes and wakes screen, legacy form')
             print('PASS actual radio TCP close and reconnect',k+1,starts,ends,sent)
-        if initial['firmware'] in ('2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50') and jarvis:
+        if initial['firmware'] in ('2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51') and jarvis:
             assert 0 < s['ha']['wakeQueuePeak'] <= 36
             assert 0 <= s['ha']['wakeQueued'] <= 36
         if phrase:
@@ -278,7 +375,7 @@ async def run():
         if jarvis:
             assert s['ha']['armed'] and s['ha']['detecting']
             assert not voice_events, 'Unexpected voice traffic'
-            if initial['firmware'] in ('2.0-squeezelite-b42','2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50'):
+            if initial['firmware'] in ('2.0-squeezelite-b42','2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51'):
                 assert s['ha']['wakeDrops']==paired['ha']['wakeDrops']==0, 'Lost wake frames during LMS handoff'
             print('PASS no voice traffic, wake queue drops',s['ha']['wakeDrops'])
         print('PASS same LMS connection through soak')
@@ -287,13 +384,13 @@ async def run():
         binary=await asyncio.to_thread(receiver_info,'RTSP/1.0')
         assert all(xml[key] and xml[key]==binary[key] for key in ('name','deviceid','model'))
         print('PASS AirPlay HTTP and RTSP receiver info')
-        if initial['firmware'] in ('2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50'):
+        if initial['firmware'] in ('2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51'):
             assert all(s['sendspin'][key]==0 for key in (
                 'diagLosses','diagSlewBlocks','diagForwardJumps','diagWriteGaps','diagMaxWriteMs','diagMaxJumpMs'))
             print('PASS Sendspin counters stay clean across other sources')
         print('Memory in bytes: paired, steady floor, low watermark, smallest largest block, PSRAM floor',
               paired['lms']['ram'],*(min(v[j] for v in values) for j in (1,3,2,5)))
-        if initial['firmware'] in ('2.0-squeezelite-b42','2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50'):
+        if initial['firmware'] in ('2.0-squeezelite-b42','2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51'):
             assert paired['lms']['ram']>=65000 and min(v[1] for v in values)>=65000
     finally:
         await ha.disconnect()

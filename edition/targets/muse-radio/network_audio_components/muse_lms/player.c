@@ -28,9 +28,11 @@ static atomic_uint lease, underruns, elapsed_ms, format_id;
 static atomic_uint lms_ip, lms_port;
 static char player_id[18];
 static atomic_bool connected, paused, cancelled;
-// Only the SlimProto thread changes mixer_level after initialization.
-// A packet while idle must never change the active radio or USB volume.
-static uint8_t mixer_level = 100;
+// Cache only commands received *between* sessions. Playback gains can be
+// temporary (in particular the last step of a server-side pause/stop fade).
+static int pending_mixer = -1;
+static atomic_bool variable_mixer;
+bool muse_lms_variable_volume(void) { return variable_mixer; }
 _Static_assert(BYTES_PER_FRAME == 8, "Muse LMS expects Q31 stereo");
 // Software staging only. The I2S driver owns its separate internal DMA buffers.
 static EXT_RAM_BSS_ATTR ISAMPLE_T block[256 * 2];
@@ -123,7 +125,11 @@ static void release_session(void) {
 }
 void muse_lms_connection(bool active) {
     connected = active;
-    if (active) cancelled = false;
+    if (active) {
+        cancelled = false;
+        // New server, no volume information yet. Unity PCM is not volume 100.
+        set_volume(FIXED_ONE, FIXED_ONE);
+    }
     else release_session();
 }
 bool muse_lms_command(char cmd, bool indefinite, char format) {
@@ -139,7 +145,8 @@ bool muse_lms_command(char cmd, bool indefinite, char format) {
             uint32_t id = muse_lms_acquire(44100);
             if (!id) { cancelled = true; return false; }
             elapsed_ms = 0;
-            muse_lms_volume(id, mixer_level);
+            if (pending_mixer >= 0) muse_lms_volume(id, pending_mixer);
+            pending_mixer = -1;
             lease = id;
         }
         format_id = format;
@@ -158,21 +165,26 @@ bool test_open(const char *device, unsigned rates[], bool userdef) {
     return true;
 }
 void set_volume(unsigned left, unsigned right) {
-    muse_lms_set_mixer(left, right, 0, 0);
+    // Initialization and LMS fixed output. Leave the local codec alone.
+    variable_mixer = false;
+    pending_mixer = -1;
+    mutex_lock(outputbuf->mutex);
+    output.gainL = left;
+    output.gainR = right;
+    mutex_unlock(outputbuf->mutex);
 }
 void muse_lms_set_mixer(uint32_t left, uint32_t right, uint32_t old_left, uint32_t old_right) {
     const muse_mixer_t mixer = muse_mixer_split(left, right, old_left > old_right ? old_left : old_right);
     const uint32_t token = lease;
-    // Drop to mute before changing anything else. On unmute, set the
-    // hardware level before allowing nonzero PCM back through.
-    if (token && mixer.level && mixer.level != mixer_level)
-        muse_lms_volume(token, mixer.level);
+    variable_mixer = true;
+    if (!token) pending_mixer = mixer.level;
+    // A repeated gain can be a real slider command after a local change.
+    if (token && mixer.level) muse_lms_volume(token, mixer.level);
     mutex_lock(outputbuf->mutex);
     output.gainL = mixer.left;
     output.gainR = mixer.right;
     mutex_unlock(outputbuf->mutex);
-    if (token && !mixer.level && mixer_level) muse_lms_volume(token, 0);
-    mixer_level = mixer.level;
+    if (token && !mixer.level) muse_lms_volume(token, 0);
 }
 
 // Called under the Squeezelite output mutex. Never block on the DAC here.

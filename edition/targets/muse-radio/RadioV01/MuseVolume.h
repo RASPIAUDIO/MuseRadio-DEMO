@@ -44,6 +44,76 @@ class ReceiverLevel {
   bool tracking = false;
 };
 
+// LMS owns an absolute slider. Its previous value is a fallback, never a
+// ceiling. Keep the receiver catch-up policy above for AirPlay and Sendspin.
+class LmsLevel {
+ public:
+  int begin(int current, int fallback, uint32_t now) {
+    inheritedMute = current == 0;
+    haveCommand = false;
+    mayPersist = false;
+    changedAt = steppedAt = now;
+    target = fallback > 0 && fallback < current ? fallback : current;
+    return target;
+  }
+
+  void request(int level, uint32_t now) {
+    if (level < 0 || level > maximum) return;
+    if (inheritedMute) {
+      // A server restoring its old slider must not clear a local mute.
+      // A subsequent explicit slider movement can take control.
+      if (!haveCommand || level == first) {
+        first = level;
+        haveCommand = true;
+        return;
+      }
+      inheritedMute = false;
+    }
+    haveCommand = true;
+    if (!mayPersist || target != level) changedAt = now;
+    mayPersist = true;
+    target = level;
+  }
+
+  void fromDial(int level, uint32_t now) {
+    inheritedMute = false;
+    haveCommand = mayPersist = true;
+    target = level;
+    changedAt = steppedAt = now;
+  }
+
+  // Reductions are immediate. For increases, bound each step even if the
+  // display loop stalls. Above fineLimit the codec steps are three times larger.
+  int step(int current, uint32_t now) {
+    if (current >= target) {
+      steppedAt = now;
+      return target;
+    }
+    const uint32_t elapsed = now - steppedAt;
+    const int tick = current >= fineLimit ? 36 : 12;
+    int steps = int(elapsed / tick);
+    if (!steps) return current;
+    steppedAt = now;
+    if (steps > 8) steps = 8;
+    if (current >= fineLimit && steps > 2) steps = 2;
+    if (current < fineLimit && current + steps > fineLimit) steps = fineLimit - current;
+    return current + steps < target ? current + steps : target;
+  }
+
+  bool canSave(int current, uint32_t now, bool paused) {
+    // Do not save a fade tail when playback resumes without a fresh gain.
+    if (paused) mayPersist = false;
+    return mayPersist && !inheritedMute && target > 0 &&
+           current == target && now - changedAt >= 2000;
+  }
+  bool hasCommand() const { return haveCommand; }
+
+ private:
+  int target = 0, first = 0;
+  uint32_t changedAt = 0, steppedAt = 0;
+  bool haveCommand = false, inheritedMute = false, mayPersist = false;
+};
+
 struct Gain {
   uint8_t analog;       // Output registers 46..49, 1.5 dB per step
   uint8_t attenuation;  // DAC registers 26/27, 0.5 dB per step

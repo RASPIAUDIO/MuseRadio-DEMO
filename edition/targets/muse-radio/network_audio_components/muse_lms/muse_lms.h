@@ -20,6 +20,7 @@ uint32_t muse_lms_host(void);
 uint16_t muse_lms_http(void);
 bool muse_lms_connected(void);
 bool muse_lms_paused(void);
+bool muse_lms_variable_volume(void);
 bool muse_lms_memory_ready(bool artwork);
 void muse_lms_defer_art(void);
 uint32_t muse_lms_deferred(bool artwork);

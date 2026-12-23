@@ -211,9 +211,9 @@ class Stream {
     queuedUntil = esp_timer_get_time();
   }
 
-  void volume(uint32_t id, uint8_t percent, bool muted) {
+  void volume(uint32_t id, uint8_t percent, bool muted, bool fallback = false) {
     std::lock_guard<std::mutex> lock(networkSessionMutex);
-    if (ownsLocked(id)) events.volume(source, percent, muted);
+    if (ownsLocked(id)) events.volume(source, percent, muted, fallback);
   }
 
   void metadata(uint32_t id, const char* title, const char* artist, const char* station = nullptr) {

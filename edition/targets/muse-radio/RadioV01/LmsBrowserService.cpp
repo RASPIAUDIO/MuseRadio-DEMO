@@ -39,6 +39,7 @@ uint32_t activeGeneration = 0;  // browser task only
 char playerId[18] = "";
 
 std::atomic<bool> browserOpen{false};
+std::atomic<int> lastSentVolume{-1};
 std::atomic<int> pendingVolume{-1};   // latest knob level for the server
 std::atomic<int> resumeSeconds{0};    // C_PLAY_FROM: where the song was left
 std::atomic<bool> resumePaused{false};
@@ -121,9 +122,10 @@ void run(void*)
     if (message.command == C_VOLUME) {
       // Not tied to the browser: closing it must not drop the level.
       // Knob turns arrive in bursts: send only the level it rests on.
-      vTaskDelay(pdMS_TO_TICKS(250));
+      vTaskDelay(pdMS_TO_TICKS(60));
       const int level = pendingVolume.exchange(-1);
-      if (level < 0) continue;
+      if (level < 0 || !audioModeAllows(AudioMode::Lms)) continue;
+      lastSentVolume.store(level);
       char args[32];
       snprintf(args, sizeof args, "\"mixer\",\"volume\",\"%d\"", level);
       playerCommand(args);
@@ -270,6 +272,15 @@ void lmsListKey(ListKey key)
   lastInputMs = millis();
   displayON();
   send(C_KEY, key);
+}
+
+// Do not blank out every slider change for a fixed time after a turn.
+// Suppress only an echo of the previous write while a newer step is queued.
+bool lmsBrowserAcceptVolume(int level)
+{
+  if (lastSentVolume.exchange(-1) == level && pendingVolume.load() >= 0) return false;
+  pendingVolume.store(-1);
+  return true;
 }
 
 void lmsBrowserSetVolume(int level)

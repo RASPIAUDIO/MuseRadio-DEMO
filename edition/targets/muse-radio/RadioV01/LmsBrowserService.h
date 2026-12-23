@@ -18,6 +18,7 @@ void lmsBrowserRepaint();       // the whole view on the next draw
 void lmsBrowserPause();         // pause only (the sleep timer)
 void lmsBrowserPlayFrom(int seconds, bool paused);   // the stopped song, from that point
 void lmsBrowserSkip(int direction);   // next (+1) or previous (-1) track
+bool lmsBrowserAcceptVolume(int level);
 void lmsBrowserSetVolume(int level);   // 0..100 on the LMS player
 
 // Called from loop(). Draws while open; closes the browser after a play

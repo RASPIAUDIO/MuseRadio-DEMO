@@ -554,9 +554,11 @@ static void process_audg(u8_t *pkt, int len) {
 	LOG_DEBUG("audg gainL: %u gainR: %u adjust: %u", audg->gainL, audg->gainR, audg->adjust);
 
 #ifdef MUSE_LMS
-    muse_lms_set_mixer(audg->adjust ? audg->gainL : FIXED_ONE,
-                       audg->adjust ? audg->gainR : FIXED_ONE,
-                       unpackN(&audg->old_gainL), unpackN(&audg->old_gainR));
+    if (audg->adjust)
+        muse_lms_set_mixer(audg->gainL, audg->gainR,
+                           unpackN(&audg->old_gainL), unpackN(&audg->old_gainR));
+    else
+        set_volume(FIXED_ONE, FIXED_ONE);
 #elif CONFIG_MNCAST_SENDSPIN
     lms_gain_left = audg->adjust ? audg->gainL : FIXED_ONE;
     lms_gain_right = audg->adjust ? audg->gainR : FIXED_ONE;
