@@ -20,6 +20,7 @@ bool failed();
 int mode();
 void begin();
 bool save(int value);
+int takeNotice();
 void power(bool enable);
 bool modulating();
 } // namespace MuseSpeaker

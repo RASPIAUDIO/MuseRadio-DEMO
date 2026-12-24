@@ -197,14 +197,20 @@ void begin() {
   selected.store(normalize(loadStoredInt(path,ClassD,ClassAB,ClassDLimit)));
   route();
 }
+// Publish the last change from any transport. Only the UI loop draws it.
+static std::atomic<int> noticeRequest{-1};
+int takeNotice() { return noticeRequest.exchange(-1); }
 bool save(int value) {
   if (!valid(value)) return false;
   std::lock_guard<std::mutex> guard(lock);
   if (value==mode() && !failed()) return true;
   if (value!=ClassD && !makeTimer()) return false;
-  if (value!=mode() && !saveStoredInt(path,value)) return false;
+  const bool changed=value!=mode();
+  if (changed && !saveStoredInt(path,value)) return false;
   selected.store(value);
   route();
-  return !failed();
+  const bool ok=!failed();
+  if (changed) noticeRequest.store(ok ? value : -1);
+  return ok;
 }
 } // namespace MuseSpeaker

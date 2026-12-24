@@ -1,4 +1,4 @@
-// Timing, persistence, route changes and menu navigation. See B54.md.
+// Timing, persistence, route changes and menu navigation. See B54.md and B55.md.
 #include "SettingsMenu.h"
 #include <cassert>
 #include <cstdio>
@@ -84,6 +84,7 @@ int main() {
   open(ClassD); menu.key(K::Up);
   assert(menu.key(K::Select)==R::Changed && menu.values().speakerMode==ClassAB);
   begin(); power(true);
+  assert(takeNotice()==-1);
   assert(mode()==ClassD && pin && !routeId && !modulating() && writes==0);
   failTimer=true;
   assert(!save(ClassAB) && mode()==ClassD && !routeId && pin);
@@ -91,17 +92,21 @@ int main() {
   assert(!save(ClassDLimit) && writes==0 && !routeId);
   failWrite=false;
   assert(!save(-1) && !save(3));
+  assert(takeNotice()==-1);
   assert(highTicks(0)==2 && periodTicks(0)==11);
   assert(highTicks(2)==3 && periodTicks(2)==9);
   for(int n=0;n<200;++n)for(int m:{0,1,2}) {
     power(false);
     assert(!routeId && !pin && !modulating());
+    takeNotice();
+    const bool changed=mode()!=m;
     assert(save(m) && !routeId && !pin);
+    assert(takeNotice()==(changed?m:-1));
     const int count0=writes;
     assert(save(m) && count0==writes);
     selected=ClassD;
     begin();
-    assert(mode()==m);
+    assert(mode()==m && takeNotice()==-1);
     power(true);finish(m);
     jack=0; power(false); power(true);
     assert(!pin && !routeId && !modulating());
@@ -127,8 +132,16 @@ int main() {
   assert(save(ClassAB));finish(ClassAB);
   failSetup=true;
   assert(!save(ClassDLimit) && failed() && !pin && !modulating());
+  assert(takeNotice()==-1);
   failSetup=false;
   assert(save(ClassD));finish(ClassD);
   assert(save(ClassAB));tick();assert(save(ClassDLimit));advance(nullptr);finish(ClassDLimit);
-  puts("PASS B54 menu, default, storage, errors, cancelled and late starts, 600 amplifier cycles incl. mute and jack");
+  assert(takeNotice()==ClassDLimit && takeNotice()==-1);
+  open(ClassDLimit);
+  menu.key(K::Up);
+  assert(takeNotice()==-1);
+  assert(menu.key(K::Select)==R::Changed);
+  assert(save(menu.values().speakerMode) && takeNotice()==ClassD);
+  assert(save(ClassD) && takeNotice()==-1);
+  puts("PASS B55 change-only reminder, menu, default, storage, errors, cancelled and late starts, 600 amplifier cycles incl. mute and jack");
 }

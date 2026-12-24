@@ -605,6 +605,9 @@ static void loadAlarmRecord() {
   if (!*cursor) uiSettings=next;
 }
 static std::atomic<bool> settingsMenuOpen{false};
+#if ENABLE_MUSE_LMS
+static std::atomic<bool> ampNoticeVisible{false};
+#endif
 constexpr int kClockBacklightPercent = 6;
 
 // PWM on the backlight. Anything that sets the pin up again as a plain output
@@ -5050,7 +5053,7 @@ static void displayONOFF(void* data)
     // Menus close themselves after 30 s; keep them lit until then.
     bool menu = settingsMenuOpen.load() || captivePortalApReady;
 #if ENABLE_MUSE_LMS
-    menu = menu || lmsBrowserIsOpen() || MuseHA::active() || MuseDuplex::control.mode!=MuseDuplex::Mode::Off;
+    menu = menu || ampNoticeVisible.load() || lmsBrowserIsOpen() || MuseHA::active() || MuseDuplex::control.mode!=MuseDuplex::Mode::Off;
 #ifdef MUSE_RECOVERY_B
     menu = menu || museUpdateOwnsDial();
 #endif
@@ -5636,9 +5639,58 @@ static void saveMenuSound()
 }
 #endif
 
+#if ENABLE_MUSE_LMS
+// A physical power cycle is a user action. Never reset or pause audio here.
+static bool serviceAmpNotice(bool available)
+{
+  static int pending=-1;
+  static uint32_t shownAt=0;
+  const int change=MuseSpeaker::takeNotice();
+  if (MuseSpeaker::valid(change)) {
+    pending=change;
+    ampNoticeVisible=false;
+    displayON();
+  }
+  if (!available) {
+    ampNoticeVisible=false;
+    return false;
+  }
+  if (pending<0) {
+    if (ampNoticeVisible && millis()-shownAt>=12000U) ampNoticeVisible=false;
+    return ampNoticeVisible.load();
+  }
+
+  const int mode=pending;
+  pending=-1;
+  shownAt=millis();
+  ampNoticeVisible=true;
+  displayON();
+  settingsRepaint=true;
+  const uint16_t bg=0x10E4;
+  tft.setRotation(1);
+  tft.fillRect(0,STATUS_BAR_H,320,218-STATUS_BAR_H,TFT_BLACK);
+  tft.fillRoundRect(7,30,306,182,12,bg);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_CYAN,bg);
+  tft.drawString(MuseSpeaker::label(mode),160,51,4);
+  tft.setTextColor(TFT_WHITE,bg);
+  tft.drawString(mode==MuseSpeaker::ClassD ? "Default" : "* Experimental",160,75,2);
+  tft.drawFastHLine(29,91,262,0x3250);
+  tft.drawString("Use the rear ON/OFF switch",160,109,2);
+  tft.setTextColor(TFT_YELLOW,bg);
+  tft.drawString("Switch OFF",160,135,4);
+  tft.drawString("Wait 5 seconds",160,164,4);
+  tft.setTextColor(TFT_WHITE,bg);
+  tft.drawString("Switch back ON",160,193,4);
+  tft.setTextDatum(TL_DATUM);
+  return true;
+}
+#endif
+
 static void openSettingsMenu()
 {
 #if ENABLE_MUSE_LMS
+  ampNoticeVisible=false;
   lmsBrowserClose();
 #endif
   modSta = false;
@@ -5802,6 +5854,7 @@ static void settingsMenuKey(ListKey key)
   settingsInputMs = millis();
   displayON();
 #if ENABLE_MUSE_LMS
+  if (ampNoticeVisible.exchange(false) && key==ListKey::Select) return;
   const bool confirmSpeaker=key==ListKey::Select && settingsMenu.editingSpeaker();
   const bool confirmWord = key==ListKey::Select && settingsMenu.editingWakeWord();
 #endif
@@ -7080,7 +7133,16 @@ void loop() {
 #endif
   // Nothing else (clock, portal, setup, USB display) covers the screen.
   const bool screenFree = !clockShown && !captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy;
-  if (screenFree && settingsMenuOpen.load()) drawSettingsMenu();
+  bool ampCard=false;
+#if ENABLE_MUSE_LMS
+  ampCard=serviceAmpNotice(screenFree && !modSta && !emptyPresetAt && !lmsBrowserIsOpen() &&
+                           !alarmSounding && !MuseHA::active() && !audioInfoVisible
+#ifdef MUSE_RECOVERY_B
+                           && !museUpdateOwnsDial()
+#endif
+                           );
+#endif
+  if (screenFree && !ampCard && settingsMenuOpen.load()) drawSettingsMenu();
   if (screenFree && !(localUiDisplayOverrideMask & LOCAL_UI_CAPTIVE_PORTAL)) {
     drawStatusBar(statusBarDirty.exchange(false));
     static int shownHints = -1;
@@ -7096,7 +7158,7 @@ void loop() {
     statusBarDirty = true;   // another screen covers them: redraw on return
     footerDirty = true;
   }
-  servicePlaybackDisplay(screenFree && !settingsMenuOpen.load() && !modSta && !emptyPresetAt
+  servicePlaybackDisplay(screenFree && !ampCard && !settingsMenuOpen.load() && !modSta && !emptyPresetAt
 #if ENABLE_MUSE_LMS
                          && !lmsBrowserIsOpen()
 #endif

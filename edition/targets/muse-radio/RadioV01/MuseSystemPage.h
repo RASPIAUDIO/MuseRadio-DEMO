@@ -172,7 +172,7 @@ R"HTML(<section id="radioSettings"><h2>Radio Settings</h2>
 R"HTML(<form id="speaker"><h3>Amp mode</h3>
 <label for="spkMode">Built-in speaker only</label>
 <select id="spkMode" disabled><option value="0">Class AB*</option><option value="1" selected>Class D (default)</option><option value="2">Class D + limiter*</option></select>
-<p id="spkHint"></p><p>* Experimental PWM requests. The radio cannot confirm the amplifier mode. Lower the volume before switching. If the sound cuts out, return to Class D.</p><p id="spkState" aria-live="polite"></p>
+<p id="spkHint"></p><p>* Experimental. Lower the volume before switching. If the sound cuts out, return to Class D.</p><p id="spkState" aria-live="polite"></p>
 <div class="actions"><button id="spkSave" class="primary" disabled>Save amp mode</button></div>
 <output id="spkResult" aria-live="polite"></output></form><h3>Sound profile</h3>
 )HTML"
@@ -374,27 +374,28 @@ function action(id,fn,output='serviceResult'){const element=by(id);element.addEv
 )HTML"
 #if ENABLE_MUSE_LMS
 R"HTML(const spk=by('spkMode'), spkSave=by('spkSave');
-const hints=['Requests Class AB. Expect lower volume. Wake time is about 0.3 seconds.',
-  'Standard Class D with boost. Recommended for everyday use.',
-  'Experimental limiter request. Tests showed lower volume without less distortion. Allow about 0.6 seconds. Do not rely on it to prevent resets.'];
-let spkDirty=false,spkBusy=false;
+const hints=['Quieter. Try it for a smoother sound. Results vary.',
+  'More power. At maximum volume on battery, the radio may restart.',
+  'Requests the built-in limiter to reduce clipping. It may lower the volume and cannot guarantee against restarts.'];
+let spkDirty=false,spkBusy=false,spkCurrent='';
 function renderSpeaker(d){
-  if(!spkDirty&&!spkBusy)spk.value=String(d.speaker_mode);
+  spkCurrent=String(d.speaker_mode);
+  if(!spkDirty&&!spkBusy)spk.value=spkCurrent;
   value('spkHint',hints[spk.value]);
   const active=spk.options[d.speaker_mode]?.textContent||'Unknown';
   value('spkState',d.display?.menu?'Close Settings on the radio before saving.':'Saved mode · '+active+
-    (d.speaker_mode!==1?(d.speaker_error?' · Start failed. Select Class D.':d.speaker_starting?' · Starting…':d.speaker_pwm?' · PWM active':' · PWM idle'):''));
+    (d.speaker_mode!==1?(d.speaker_error?' · Start failed. Select Class D.':d.speaker_starting?' · Starting…':''):''));
   spk.disabled=spkBusy||!!d.display?.menu;
-  spkSave.disabled=spk.disabled||!spkDirty;
+  spkSave.disabled=spk.disabled||!spkDirty||spk.value===spkCurrent;
 }
-spk.onchange=()=>{spkDirty=true;value('spkHint',hints[spk.value]);spkSave.disabled=false;note('spkResult','');};
+spk.onchange=()=>{spkDirty=true;value('spkHint',hints[spk.value]);spkSave.disabled=spk.value===spkCurrent;note('spkResult','');};
 action('speaker',async()=>{
-  if(spkBusy||spk.disabled||!spkDirty)return;
+  if(spkBusy||spk.disabled||!spkDirty||spk.value===spkCurrent)return;
   spkBusy=spk.disabled=spkSave.disabled=true;
   try {
     await request('/api/speaker',{mode:spk.value});
     spkDirty=false;
-    note('spkResult','Amp mode saved.');
+    note('spkResult','Amp mode saved. Turn the Muse OFF with the rear ON/OFF switch, wait 5 seconds, then switch it back ON.');
   }finally{spkBusy=false;spk.disabled=false;spkSave.disabled=!spkDirty;await refresh();}
 },'spkResult');
 )HTML"
