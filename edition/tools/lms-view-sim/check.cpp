@@ -22,19 +22,20 @@ int main() {
   TFT_eSPI lcd;
   ListView v, prev;
   for (int i = 0; i < 43; i++) {
-    if (i == 4)
+    if (i == 5)
       b.key(ListKey::Select);
     else if (i > 0)
       b.key(i < 24 ? ListKey::Down : ListKey::Up);
     b.snapshot(v);
+    if (i == 5) assert(v.rows && !strcmp(v.title, "Artists"));
     drawListView(lcd, v, i ? &prev : nullptr);
     prev = v;
     TFT_eSPI full;
     drawListView(full, v, nullptr);
     assert(!memcmp(full.screen, lcd.screen, sizeof lcd.screen));
-    if (i == 3)
+    if (i == 4)
       lcd.save("home.ppm");
-    if (i == 10)
+    if (i == 11)
       lcd.save("artists.ppm");
   }
   puts("43 incremental views matched full repaint");

@@ -62,6 +62,6 @@ class LmsBrowser {
   uint16_t messageColor_ = 0xFFFF;
 };
 
-// UTF-8 to the ASCII range of the TFT_eSPI fonts: accents dropped (e -> e),
-// other characters become '?'. Writes at most size-1 bytes.
+// Keep supported German glyphs intact. Fold remaining Latin-1 accents for
+// the built-in fonts. Write at most size-1 bytes, never a partial glyph.
 void browserFoldText(const char* utf8, char* out, size_t size);

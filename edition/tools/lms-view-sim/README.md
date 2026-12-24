@@ -13,4 +13,18 @@ g++ -std=c++17 -I"$t" -I"$r" -I"$d/libraries/TFT_eSPI/Fonts" -I"$d/libraries/Ard
 ./check-screen
 ```
 
+## German metadata and navigation
+
+In the same shell and working directory, run the text tests against both stock fonts.
+
+~~~sh
+g++ -std=c++17 -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie \
+  -I"$t" -I"$r" -I"$d/libraries/TFT_eSPI/Fonts" -I"$d/libraries/ArduinoJson/src" \
+  "$t/check-german.cpp" "$r/LmsBrowser.cpp" "$r/ListViewDraw.cpp" \
+  "$r/SettingsMenu.cpp" "$r/UiTheme.cpp" -o check-german
+./check-german
+~~~
+
+Open **german-text.ppm** to inspect the two font sizes and **german-list.ppm** for the LMS Artists list. These use synthetic labels. The test compares precomposed and decomposed umlauts, checks that sharp S has its own shape, and compares a cropped reference against 120 different scroll positions. It also checks malformed and truncated UTF-8. German letters retain their original spelling in the browser model. Other Latin-1 accents still use the existing ASCII approximation.
+
 For the firmware test with GPIO, ADC and a private network, see ../bench-muse-browser.py.

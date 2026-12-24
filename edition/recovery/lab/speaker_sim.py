@@ -1,4 +1,4 @@
-"""B53 amp mode and LittleFS persistence. Use the same arguments as b41_sim.py.
+"""B54 amp mode and LittleFS persistence. Use the same arguments as b41_sim.py.
 Run in a fresh directory inside unshare -Urn, with the synthetic Lab FM seed.
 """
 import asyncio
@@ -38,7 +38,8 @@ def stage(index, expect, writes, serial_save):
                 assert serial_save(mode)
                 assert bench.api()['speaker_mode'] == mode
                 assert bench.api('/api/speaker', f'mode={mode}')['ok']
-                check=bench.api()
+                check = asyncio.run(bench.wait(lambda s: not s['speaker_starting'], 10))
+                assert not check['speaker_error']
                 assert check['speaker_mode']==mode
                 assert check['audio']['volume']==state['audio']['volume']
                 assert check['dsp']==state['dsp']

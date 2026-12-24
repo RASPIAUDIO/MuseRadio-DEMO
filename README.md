@@ -10,12 +10,12 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Muse Radio unified firmware or open its USB settings"></a>
   <br>
-  <strong>B53</strong> · <a href="#install-b53">Installation</a> · <a href="edition/recovery/B53.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
+  <strong>B54</strong> · <a href="#install-b54">Installation</a> · <a href="edition/recovery/B54.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
 </p>
 
-*The two playback screens above are emulator captures with fictional stations and artwork. [B53](edition/recovery/B53.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
+*The two playback screens above are emulator captures with fictional stations and artwork. [B54](edition/recovery/B54.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
 
-> **B53 · Speaker amplifier over USB, Wi-Fi and the dial** · Choose **Class AB**, **Class D** (default) or **Class D + limiter** in [Amp mode](#speaker-amplifier). The two starred choices are experimental. [Read the test limits](edition/recovery/B53.md)
+> **B54 · Speaker startup and German text** · [Amp mode](#speaker-amplifier) keeps **Class D** as the default. Class AB and Class D + limiter now use separate experimental startup sequences. German station names and track titles retain **Ä Ö Ü ä ö ü ß ẞ** as they scroll. [Release notes and test limits](edition/recovery/B54.md)
 
 > **Smart Idle** · Stop a station, pause LMS or leave your PC silent. After 30 seconds the Muse can show a dim clock or go dark. Start playing again to wake the screen. [Set up Smart Idle](#smart-idle)
 
@@ -43,7 +43,7 @@
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b53) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b54) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
@@ -57,7 +57,7 @@
 
 **Since B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
 
-> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B53. Confirm a wake word saved before B37 once on the radio.
+> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B54. Confirm a wake word saved before B37 once on the radio.
 
 ## What you can play
 
@@ -116,11 +116,11 @@ Use your own logo or photo for the first two seconds after power-on.
 
 <a id="install-b43"></a>
 
-## Install B53
+## Install B54
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B53** above **Muse Radio unified firmware**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B54** above **Muse Radio unified firmware**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Muse Radio unified firmware** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
@@ -374,7 +374,7 @@ The browser also includes playlists, favorites and podcasts when the server prov
 
 **Speaker amplifier** · Turn the volume down first. Hold **✓** for 1.2 seconds, open **Audio → Amp mode**, press the lower dial, turn it and press again to save. Press **✓** while editing to cancel. Over USB or Wi-Fi, close Settings on the radio and use **System → Audio → Amp mode → Save amp mode**.
 
-**Class D** keeps the original speaker behavior. **Class AB** (\*) and **Class D + limiter** (\*) use experimental PWM on the amplifier control pin. The radio saves your choice across restarts. It cannot confirm which mode the chip entered. If sound cuts out, lower the volume and return to **Class D**. [B53 test notes](edition/recovery/B53.md)
+**Class D** is the recommended default. The two starred choices, **Class AB** and **Class D + limiter**, use different experimental startup sequences. Expect a short pause and potentially lower output. The radio saves your choice across restarts. It can report the command sent to the amplifier, but cannot read its mode back. The limiter has **not** been shown to reduce distortion or prevent resets. If the sound is weak, distorted or missing, lower the volume before returning to **Class D**. [B54 test notes](edition/recovery/B54.md)
 
 **LMS volume in [B51](edition/recovery/B51.md)** — With variable volume enabled in Lyrion, the Muse follows the player slider from the first song. Turn **VOL** to adjust the same slider. Increases ramp up and reductions take effect immediately. A local mute stays in place until you move the slider to a different level or turn the dial. With fixed output, use **VOL** on the Muse.
 
@@ -552,7 +552,7 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**B53 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-53). On an older layout, [install B53 over USB](#install-b53). Leave **Erase all** off to preserve compatible settings.
+**B54 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-54). On an older layout, [install B54 over USB](#install-b54). Leave **Erase all** off to preserve compatible settings.
 
 **Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
@@ -624,16 +624,17 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/muse53 53
+python recovery/prepare.py F:/muse54 54
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B53 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-53) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B54 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-54) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B54 · Revise speaker startup and display German characters](edition/recovery/B54.md)
 - [B53 · Save amplifier mode from USB, Wi-Fi or the radio](edition/recovery/B53.md)
 - [B52 · Initial speaker amplifier modes on the radio and Wi-Fi](edition/recovery/B52.md)
 - [B51 · LMS volume after Stop and Play, plus a startup fix](edition/recovery/B51.md)

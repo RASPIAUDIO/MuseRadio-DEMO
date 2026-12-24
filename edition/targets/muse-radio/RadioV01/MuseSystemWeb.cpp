@@ -331,6 +331,8 @@ void status() {
 #if ENABLE_MUSE_LMS
   cJSON_AddNumberToObject(root,"speaker_mode",MuseSpeaker::mode());
   cJSON_AddBoolToObject(root,"speaker_pwm",MuseSpeaker::modulating());
+  cJSON_AddBoolToObject(root,"speaker_starting",MuseSpeaker::settling());
+  cJSON_AddBoolToObject(root,"speaker_error",MuseSpeaker::failed());
 #endif
   const auto eq = museEqualizerSettings();
   auto* dsp = cJSON_AddObjectToObject(root, "dsp");

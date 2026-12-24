@@ -2,6 +2,10 @@
 
 #include "MuseEqualizer.h"
 #include "MuseTransition.h"
+#if defined(ARDUINO_ARCH_ESP32)
+#include "MuseSpeaker.h"
+#include <cstring>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -279,6 +283,11 @@ void museAudioProcessOutput(uint8_t source, uint32_t rate, int32_t* pcm, size_t 
   }
   envelope.process(source,rate,pcm,frames,MuseMix::enabled.load(),MuseMix::leaving.load()==source);
   MuseHA::render(rate, pcm, frames);
+#endif
+#if defined(ARDUINO_ARCH_ESP32)
+  // During the Class D wake interval an experimental mode can briefly
+  // have full gain. Keep decoding and the sample clock running silently.
+  if (MuseSpeaker::settling()) std::memset(pcm,0,frames*2*sizeof(*pcm));
 #endif
 }
 #endif

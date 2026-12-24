@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "ListView.h"
+#include "MuseText.h"
 #include "PlaybackLayout.h"
 #include "UiTheme.h"
 
@@ -21,17 +22,12 @@ constexpr uint16_t dark = 0x2945;
 constexpr uint16_t grey = 0x8410;
 
 // Draws text cut to `width` pixels, with "..." when it does not fit.
-void drawFitted(TFT_eSPI& tft, const char* text, int x, int y, int width)
+void drawFitted(TFT_eSPI& tft, const char* text, int x, int y, int width,
+                uint16_t ink, uint16_t bg)
 {
-  char buf[96];
-  snprintf(buf, sizeof buf, "%s", text);
-  if (tft.textWidth(buf, font) > width) {
-    const int dots = tft.textWidth("...", font);
-    size_t n = strlen(buf);
-    while (n > 0 && (n + 4 > sizeof buf || tft.textWidth(buf, font) + dots > width)) buf[--n] = 0;
-    strcat(buf, "...");
-  }
-  tft.drawString(buf, x, y, font);
+  MuseText::Line<96> line(text);
+  line.fit(tft, font, width);
+  line.draw(tft, x, y, font, ink, bg);
 }
 
 void drawTitle(TFT_eSPI& tft, const ListView& v)
@@ -45,7 +41,7 @@ void drawTitle(TFT_eSPI& tft, const ListView& v)
     tft.drawString(v.position, W - right - 8, top + 4, font);
   }
   tft.setTextColor(TFT_WHITE, dark);
-  drawFitted(tft, v.title, 8, top + 4, W - right - 24);
+  drawFitted(tft, v.title, 8, top + 4, W - right - 24, TFT_WHITE, dark);
 }
 
 int textRight(const ListView& v) { return W - (v.listSize ? scrollW + 2 : 0); }
@@ -93,7 +89,7 @@ void drawRow(TFT_eSPI& tft, const ListView& v, int r)
   nameBox(tft, v, row, x, width);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(ink, bg);
-  drawFitted(tft, row.name, x, y + 4, width);
+  drawFitted(tft, row.name, x, y + 4, width, ink, bg);
   int valueRight = right - 8;
   if (row.folder) {
     tft.setTextColor(sel ? ink : grey, bg);
@@ -139,15 +135,11 @@ void drawMessage(TFT_eSPI& tft, const ListView& v)
   tft.setTextColor(v.messageColor, TFT_BLACK);
   tft.drawString(v.message, W / 2, top + 56, 4);
   if (v.detail[0]) {
-    char buf[96];
-    snprintf(buf, sizeof buf, "%s", v.detail);
-    // keep the detail on screen width
-    while (strlen(buf) > 3 && tft.textWidth(buf, font) > W - 20) {
-      buf[strlen(buf) - 4] = 0;
-      strcat(buf, "...");
-    }
+    MuseText::Line<96> line(v.detail);
+    line.fit(tft, font, W - 20);
+    tft.setTextDatum(TL_DATUM);
     tft.setTextColor(grey, TFT_BLACK);
-    tft.drawString(buf, W / 2, top + 92, font);
+    line.draw(tft, (W - tft.textWidth(line.base, font))/2, top + 92, font, grey, TFT_BLACK);
   }
 }
 
@@ -225,7 +217,8 @@ void drawListMarquee(TFT_eSPI& tft, const ListView& v, uint32_t elapsedMs)
   const ListRow& row = v.row[v.selected];
   int x, width;
   nameBox(tft, v, row, x, width);
-  const int textW = tft.textWidth(row.name, textFont);
+  MuseText::Line<96> line(row.name);
+  const int textW = tft.textWidth(line.base, textFont);
   if (textW <= width || width <= 0) return;
   const int gap = 40;
   const int offset = (int)((elapsedMs / 25) % (uint32_t)(textW + gap));   // 40 pixels a second
@@ -242,7 +235,7 @@ void drawListMarquee(TFT_eSPI& tft, const ListView& v, uint32_t elapsedMs)
   sprite.fillSprite(accent);
   sprite.setTextDatum(TL_DATUM);
   sprite.setTextColor(uiOnAccent(), accent);
-  sprite.drawString(row.name, -offset, 0, textFont);
-  sprite.drawString(row.name, textW + gap - offset, 0, textFont);
+  line.draw(sprite, -offset, 0, textFont, uiOnAccent(), accent);
+  line.draw(sprite, textW + gap - offset, 0, textFont, uiOnAccent(), accent);
   sprite.pushSprite(x, top + titleH + v.selected * rowH + 4);
 }

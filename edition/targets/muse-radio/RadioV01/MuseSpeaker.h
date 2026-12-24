@@ -10,11 +10,13 @@ constexpr int normalize(int id) { return valid(id)?id:ClassD; }
 constexpr const char* label(int id) {
   return id==ClassAB ? "Class AB*" : id==ClassDLimit ? "Class D + limiter*" : "Class D";
 }
-constexpr int duty(int id) {
-  return id==ClassAB ? 23 : id==ClassDLimit ? 43 : 128;
-}
-constexpr int carrier=312500;
-constexpr int startupMs=5;
+// 160 MHz MCPWM. Nominal averages assume a 3.3 V rectangular waveform.
+constexpr int periodTicks(int id) { return id==ClassAB ? 11 : id==ClassDLimit ? 9 : 0; }
+constexpr int highTicks(int id) { return id==ClassAB ? 2 : id==ClassDLimit ? 3 : 0; }
+constexpr int shutdownUs=300000;
+constexpr int wakeUs(int id) { return id==ClassAB ? 4000 : 320000; }
+bool settling();
+bool failed();
 int mode();
 void begin();
 bool save(int value);

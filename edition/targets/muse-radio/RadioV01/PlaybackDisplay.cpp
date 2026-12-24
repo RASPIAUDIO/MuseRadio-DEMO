@@ -1,4 +1,5 @@
 #include "PlaybackDisplay.h"
+#include "MuseText.h"
 #include "UiTheme.h"
 #include "MuseTransition.h"
 #include "MuseVu.h"
@@ -133,7 +134,8 @@ void drawTextRow(TFT_eSPI& screen, const char* text, uint32_t elapsed, bool redr
     if (!sprite.createSprite(Width, Font == 4 ? 24 : 18)) return;
     redraw = true;
   }
-  const int width = sprite.textWidth(text, Font);
+  MuseText::Line<192> line(text);
+  const int width = sprite.textWidth(line.base, Font);
   const int cycle = width + 32;
   const int offset = width <= Width || elapsed < 900 ? 0 : ((elapsed - 900) / 36) % cycle;
   if (!redraw && offset == lastOffset) return;
@@ -141,8 +143,8 @@ void drawTextRow(TFT_eSPI& screen, const char* text, uint32_t elapsed, bool redr
   sprite.fillSprite(TFT_BLACK);
   sprite.setTextColor(Color, TFT_BLACK);
   sprite.setTextDatum(TL_DATUM);
-  sprite.drawString(text, -offset, Font==4 ? 1 : 2, Font);
-  if (offset > 0) sprite.drawString(text, cycle - offset, Font==4 ? 1 : 2, Font);
+  line.draw(sprite, -offset, Font==4 ? 1 : 2, Font, Color, TFT_BLACK);
+  if (offset > 0) line.draw(sprite, cycle - offset, Font==4 ? 1 : 2, Font, Color, TFT_BLACK);
   sprite.pushSprite(X,Y);
 }
 

@@ -1,6 +1,7 @@
 #if !defined(ARDUINO) || (defined(ENABLE_MUSE_LMS) && ENABLE_MUSE_LMS)
 // Portable LMS browser model. See LmsBrowser.h.
 #include "LmsBrowser.h"
+#include "MuseText.h"
 #include "UiTheme.h"
 #include <ArduinoJson.h>
 #include <new>
@@ -78,24 +79,27 @@ void jsonString(char*& out, char* end, const char* s)
 }
 }  // namespace
 
-// Latin-1 supplement (U+00C0..U+00FF) folded to ASCII, two bytes per character.
-static const char kFold[] =
-  "A A A A A A AEC E E E E I I I I D N O O O O O x O U U U U Y THss"
-  "a a a a a a aec e e e e i i i i d n o o o o o / o u u u u y thy ";
-
 void browserFoldText(const char* utf8, char* out, size_t size)
 {
   if (!size) return;
   const unsigned char* u = reinterpret_cast<const unsigned char*>(utf8 ? utf8 : "");
   size_t n = 0;
   auto put = [&](char c) { if (n + 1 < size) out[n++] = c; };
-  while (*u) {
+  while (*u && n + 1 < size) {
+    size_t bytes;
+    if (MuseText::german(u, bytes)) {
+      if (n + bytes >= size) break;
+      memcpy(out + n, u, bytes);
+      n += bytes;
+      u += bytes;
+      continue;
+    }
     if (*u < 0x80) { put((char)*u++); continue; }
     if ((u[0] & 0xE0) == 0xC0 && (u[1] & 0xC0) == 0x80) {
       const int c = ((u[0] & 0x1F) << 6) | (u[1] & 0x3F);
       u += 2;
       if (c >= 0xC0 && c <= 0xFF) {
-        const char* f = kFold + (c - 0xC0) * 2;
+        const char* f = MuseText::kFold + (c - 0xC0) * 2;
         put(f[0]);
         if (f[1] != ' ') put(f[1]);
       } else if (c == 0xA0) {
@@ -540,7 +544,7 @@ void LmsBrowser::snapshot(ListView& out) const
   out.messageColor = messageColor_;
   if (!depth_) return;
   const Level& level = *stack_[depth_ - 1];
-  snprintf(out.title, sizeof out.title, "%s", level.title ? level.title : "");
+  browserFoldText(level.title, out.title, sizeof out.title);
   const int rows = level.rows();
   if (level.list != L_HOME) {
     const int all = level.total > level.count ? level.total + level.offset() : rows;
@@ -561,7 +565,7 @@ void LmsBrowser::snapshot(ListView& out) const
       snprintf(row.name, sizeof row.name, "Play all");
       row.action = true;
     } else if (const Item* item = level.at(index)) {
-      snprintf(row.name, sizeof row.name, "%s", item->name ? item->name : "");
+      browserFoldText(item->name, row.name, sizeof row.name);
       row.folder = item->folder;
     }
     if (index == level.sel) out.selected = r;

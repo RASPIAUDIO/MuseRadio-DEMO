@@ -171,7 +171,7 @@ R"HTML(<section id="radioSettings"><h2>Radio Settings</h2>
 #if ENABLE_MUSE_LMS
 R"HTML(<form id="speaker"><h3>Amp mode</h3>
 <label for="spkMode">Built-in speaker only</label>
-<select id="spkMode" disabled><option value="0">Class AB* (no boost)</option><option value="1" selected>Class D (default)</option><option value="2">Class D + limiter*</option></select>
+<select id="spkMode" disabled><option value="0">Class AB*</option><option value="1" selected>Class D (default)</option><option value="2">Class D + limiter*</option></select>
 <p id="spkHint"></p><p>* Experimental PWM requests. The radio cannot confirm the amplifier mode. Lower the volume before switching. If the sound cuts out, return to Class D.</p><p id="spkState" aria-live="polite"></p>
 <div class="actions"><button id="spkSave" class="primary" disabled>Save amp mode</button></div>
 <output id="spkResult" aria-live="polite"></output></form><h3>Sound profile</h3>
@@ -374,16 +374,16 @@ function action(id,fn,output='serviceResult'){const element=by(id);element.addEv
 )HTML"
 #if ENABLE_MUSE_LMS
 R"HTML(const spk=by('spkMode'), spkSave=by('spkSave');
-const hints=['Requests Class AB without boost. Expect less headroom if the chip accepts it.',
-  'Standard Class D with boost. Same control as B51.',
-  'Requests Class D with the built-in anti-clipping limiter. It may not prevent a power reset.'];
+const hints=['Requests Class AB. Expect lower volume. Wake time is about 0.3 seconds.',
+  'Standard Class D with boost. Recommended for everyday use.',
+  'Experimental limiter request. Tests showed lower volume without less distortion. Allow about 0.6 seconds. Do not rely on it to prevent resets.'];
 let spkDirty=false,spkBusy=false;
 function renderSpeaker(d){
   if(!spkDirty&&!spkBusy)spk.value=String(d.speaker_mode);
   value('spkHint',hints[spk.value]);
   const active=spk.options[d.speaker_mode]?.textContent||'Unknown';
   value('spkState',d.display?.menu?'Close Settings on the radio before saving.':'Saved mode · '+active+
-    (d.speaker_mode!==1?(d.speaker_pwm?' · PWM active':' · PWM idle'):''));
+    (d.speaker_mode!==1?(d.speaker_error?' · Start failed. Select Class D.':d.speaker_starting?' · Starting…':d.speaker_pwm?' · PWM active':' · PWM idle'):''));
   spk.disabled=spkBusy||!!d.display?.menu;
   spkSave.disabled=spk.disabled||!spkDirty;
 }

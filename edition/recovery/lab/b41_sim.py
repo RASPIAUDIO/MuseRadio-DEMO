@@ -1,4 +1,4 @@
-"""B41–B53 integrated bench. Run under unshare -Urn, in an empty directory.
+"""B41–B54 integrated bench. Run under unshare -Urn, in an empty directory.
 Usage: b41_sim.py LAB WEB BUILD SEED [seconds] [--jarvis | --jarvis-phrase FILE]
 The optional phrase is synthetic mono PCM at 16 kHz, signed 16-bit little-endian.
 Needs esp-emu, aioesphomeapi, esp-idf-nvs-partition-gen, ffmpeg and aiosendspin.
@@ -36,7 +36,7 @@ def image():
     player=(BUILD/'firmware.bin').read_bytes()
     seed=SEED.read_bytes()
     assert len(seed)==917504 and all(s in seed for s in (b'Lab FM',b'10.89.0.1:9000/lab.mp3',b'myssid'))
-    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in (41,42,43,44,45,46,47,48,49,50,51,52,53))
+    assert any(b'2.0-squeezelite-b%d\0'%n in player for n in (41,42,43,44,45,46,47,48,49,50,51,52,53,54))
     assert sha256(player[:-32]).digest()==player[-32:]
     assert digest((WEB/'bootloader.bin').read_bytes())==BL
     assert digest((BUILD/'partitions.bin').read_bytes())=='72939a5b7e10eaffda4d6696090afdd161999256f465556107cdbc30e400d1ff'
@@ -112,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
         if data['params'][1][:2]==['mixer','volume']:
             knob_writes.append(int(data['params'][1][2]))
         result={'current_title':'Lab FM','remote':1,'duration':0,'playlist_loop':[
-            {'title':'Blue Moon','remote_title':'Lab FM','artist':'Lab Trio','coverid':'badc0ffe'}]}
+            {'title':'Grüße aus München','remote_title':'Lab FM','artist':'Die Ärzte','coverid':'badc0ffe'}]}
         if server_level is not None:
             result['mixer volume'] = server_level
         self.reply('application/json',json.dumps({'result':result,'id':1}).encode())
@@ -319,7 +319,7 @@ async def run():
                 await asyncio.to_thread(save,initial['display']['choices'])
                 print('PASS B50 HA stop, dim clock, stream resumes and wakes screen, legacy form')
             print('PASS actual radio TCP close and reconnect',k+1,starts,ends,sent)
-        if initial['firmware'] in ('2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51','2.0-squeezelite-b52','2.0-squeezelite-b53') and jarvis:
+        if initial['firmware'] in ('2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51','2.0-squeezelite-b52','2.0-squeezelite-b53','2.0-squeezelite-b54') and jarvis:
             assert 0 < s['ha']['wakeQueuePeak'] <= 36
             assert 0 <= s['ha']['wakeQueued'] <= 36
         if phrase:
@@ -335,18 +335,18 @@ async def run():
             assert voice_events.count('start')==1 and s['ha']['wakeDrops']==paired['ha']['wakeDrops']==0
             print('PASS synthetic Hey Jarvis concurrent with LMS start')
             return
-        s=await wait(lambda s:s['audio']['source']=='squeezelite' and s['audio'].get('title')=='Blue Moon')
+        s=await wait(lambda s:s['audio']['source']=='squeezelite' and s['audio'].get('title')=='Grüße aus München')
         assert not s['audio']['cover_sent']
         print('PASS title before JPEG retry',s['lms']['ram'])
         s=await wait(lambda s:s['audio']['source']=='squeezelite' and s['audio'].get('cover_sent'),75)
         print('LMS audio',s['audio'],s['lms'])
-        assert s['audio']['title']=='Blue Moon' and s['audio']['artist']=='Lab Trio' and covers>=3 and queries>=2
+        assert s['audio']['title']=='Grüße aus München' and s['audio']['artist']=='Die Ärzte' and covers>=3 and queries>=2
         ha.button_command(names['Radio stop'])
         await asyncio.sleep(1)
         assert (await asyncio.to_thread(api))['audio']['source']=='squeezelite'
         send(b'strmq'+bytes(23))
         await wait(lambda s:s['audio']['source']=='radio' and not s['audio']['stopped'] and starts>ends)
-        print('PASS LMS text, artwork sent to TFT, foreign stop ignored and back to radio')
+        print('PASS LMS German text, artwork sent to TFT, foreign stop ignored and back to radio')
         values=[]
         start=time.monotonic()
         old=starts
@@ -375,7 +375,7 @@ async def run():
         if jarvis:
             assert s['ha']['armed'] and s['ha']['detecting']
             assert not voice_events, 'Unexpected voice traffic'
-            if initial['firmware'] in ('2.0-squeezelite-b42','2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51','2.0-squeezelite-b52','2.0-squeezelite-b53'):
+            if initial['firmware'] in ('2.0-squeezelite-b42','2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51','2.0-squeezelite-b52','2.0-squeezelite-b53','2.0-squeezelite-b54'):
                 assert s['ha']['wakeDrops']==paired['ha']['wakeDrops']==0, 'Lost wake frames during LMS handoff'
             print('PASS no voice traffic, wake queue drops',s['ha']['wakeDrops'])
         print('PASS same LMS connection through soak')
@@ -384,13 +384,13 @@ async def run():
         binary=await asyncio.to_thread(receiver_info,'RTSP/1.0')
         assert all(xml[key] and xml[key]==binary[key] for key in ('name','deviceid','model'))
         print('PASS AirPlay HTTP and RTSP receiver info')
-        if initial['firmware'] in ('2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51','2.0-squeezelite-b52','2.0-squeezelite-b53'):
+        if initial['firmware'] in ('2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51','2.0-squeezelite-b52','2.0-squeezelite-b53','2.0-squeezelite-b54'):
             assert all(s['sendspin'][key]==0 for key in (
                 'diagLosses','diagSlewBlocks','diagForwardJumps','diagWriteGaps','diagMaxWriteMs','diagMaxJumpMs'))
             print('PASS Sendspin counters stay clean across other sources')
         print('Memory in bytes: paired, steady floor, low watermark, smallest largest block, PSRAM floor',
               paired['lms']['ram'],*(min(v[j] for v in values) for j in (1,3,2,5)))
-        if initial['firmware'] in ('2.0-squeezelite-b42','2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51','2.0-squeezelite-b52','2.0-squeezelite-b53'):
+        if initial['firmware'] in ('2.0-squeezelite-b42','2.0-squeezelite-b43','2.0-squeezelite-b44','2.0-squeezelite-b45','2.0-squeezelite-b46','2.0-squeezelite-b47','2.0-squeezelite-b48','2.0-squeezelite-b49','2.0-squeezelite-b50','2.0-squeezelite-b51','2.0-squeezelite-b52','2.0-squeezelite-b53','2.0-squeezelite-b54'):
             assert paired['lms']['ram']>=65000 and min(v[1] for v in values)>=65000
     finally:
         await ha.disconnect()
