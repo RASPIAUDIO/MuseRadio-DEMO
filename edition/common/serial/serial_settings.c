@@ -66,7 +66,7 @@ static bool allowed(const char *profile, uint8_t method, const char *path) {
 #if ENABLE_MUSE_LMS
             "/api/speaker", "/api/lms", "/api/homeassistant", "/api/wake", "/api/remote", "/api/display", "/api/startup-image",
 #endif
-            "/api/airplay", "/api/sendspin", "/api/sendspin/token", "/api/sendspin/forget",
+            "/api/airplay", "/api/sendspin", "/api/sendspin/token", "/api/group", "/api/sendspin/forget",
             "/api/sound", "/api/restart", "/wifi/save", "/wifi/forget", "/radio/save", "/radio/pick",
             "/radio/clear", "/radio/defaults", "/restart"};
         for (size_t i = 0; i < sizeof(routes) / sizeof(*routes); ++i) if (is_route(path, routes[i])) return true;

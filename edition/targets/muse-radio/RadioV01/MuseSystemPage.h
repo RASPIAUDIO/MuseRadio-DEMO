@@ -98,6 +98,22 @@ R"HTML(<section><h2>Services</h2>
 <output id="pairing" hidden></output></form>
 )HTML"
 #if ENABLE_MUSE_LMS
+R"HTML(
+<details><summary>Play on two Muse Radios</summary>
+<p>Wake word detection pauses on this radio while it shares audio. It resumes automatically when sharing ends if you left it enabled.</p>
+<p>On the other Muse, enable Sendspin and select Show pairing token. Use USB or a trusted local network. Start a station or USB audio here, then enter the other player's details.</p>
+<form id="groupStart"><label for="groupIP">Other Muse IPv4 address</label>
+<input id="groupIP" type="text" autocomplete="off" required maxlength="15" placeholder="192.168.1.42">
+<label for="groupKey">Pairing token (first connection)</label>
+<input type="password" id="groupKey" maxlength="180" autocomplete="off">
+<div class="actions"><button class="primary">Play together</button><button type="button" id="groupStop">Stop sharing</button></div>
+<output id="groupStatus"></output></form>
+<p>44.1 or 48 kHz. A source change or restart ends sharing. Set each volume locally.</p></details>
+)HTML"
+#endif
+R"HTML(
+)HTML"
+#if ENABLE_MUSE_LMS
 R"HTML(<h3>Sendspin Duplex</h3>
 <p>Pair with Music Assistant first. Hold CHECK for 1.2 seconds and choose <b>Actions → Sendspin share</b>. Press <b>1</b> to share PC audio over USB or <b>2</b> to share the microphone. Press <b>3</b> to cancel.</p>
 <p>In Music Assistant, select the Muse under Live sources and play it on another speaker. Keep this radio out of the destination group to avoid feedback. Tap CHECK to stop. Local volume and mute do not mute the shared input.</p>
@@ -271,7 +287,9 @@ function value(id,text){by(id).textContent=text??'—';}
 function note(id,text,error=false){value(id,text);by(id).classList.toggle('error',error);}
 async function request(path,data){const options=data===undefined?{cache:'no-store'}:{method:'POST',headers:{'X-Muse-Settings':'1'},body:new URLSearchParams(data)};const response=await fetch(path,options);if(!response.ok)throw Error(await response.text()||`HTTP ${response.status}`);return response.json();}
 let loaded=false;
-async function refresh(){try{const d=await request('/api/system'); const s=d.sendspin,a=d.audio; if(d.ir && typeof drawIR==='function')drawIR(d.ir);
+async function refresh(){try{const d=await request('/api/system'); const s=d.sendspin,a=d.audio;
+ if(d.group && by('groupStatus'))value('groupStatus',d.group.state+(d.group.active && d.group.frames?' · '+d.group.delay_ms+' ms local delay':'')+(d.group.wake_paused && d.ha && d.ha.armed?' · Wake word paused':''));
+  if(d.ir && typeof drawIR==='function')drawIR(d.ir);
 )HTML"
 #if ENABLE_MUSE_LMS
 R"HTML( const l=d.lms;
@@ -471,6 +489,10 @@ action('playerForm',async()=>{
 R"HTML(action('airplay',async()=>{await request('/api/airplay',{enabled:+by('apEnabled').checked});note('serviceResult','Saved. Restart to apply.');});
 action('sendspin',async()=>{await request('/api/sendspin',{enabled:+by('ssEnabled').checked,name:by('name').value});note('serviceResult','Saved. Restart to apply.');});
 action('token',async()=>{const result=await request('/api/sendspin/token',{});by('pairing').hidden=false;value('pairing',result.token);});
+if(by('groupStart')){
+ action('groupStart',async()=>{await request('/api/group',{peer:by('groupIP').value.trim(),token:by('groupKey').value.trim()});by('groupKey').value='';await refresh();},'groupStatus');
+ action('groupStop',async()=>{await request('/api/group',{stop:1});await refresh();},'groupStatus');
+}
 action('forget',async()=>{if(!confirm('Forget all Sendspin pairings when the radio restarts?'))return;await request('/api/sendspin/forget',{});by('pairing').hidden=true;value('pairing','');note('serviceResult','Pairings will be removed on restart.');});
 action('restart',async()=>{await request('/api/restart',{});by('pairing').hidden=true;value('pairing','');note('serviceResult','Restarting…');});
 const deskProfiles={"Balanced":[0,0,0,-1,1,0,-3,0,3,0],"Warm":[0,0,0,1,1,0,-3,-1,1,0],"Speech":[0,0,-2,-3,0,1,1,1,1,0]};

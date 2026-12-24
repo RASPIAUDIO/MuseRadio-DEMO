@@ -2,7 +2,7 @@
 
 From `edition/`, use `python firmware.py menu` to iterate on the menu at desktop speed. For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For [B50 Smart Idle](edition/recovery/B50.md), build with `python recovery/prepare.py F:/muse50 50` and test both active and silent USB audio before changing the screen policy. Preserve the original 9- and 19-field settings forms. For [B49 radio artwork and station migration](edition/recovery/B49.md), use `python recovery/prepare.py F:/muse49 49`. Run the artwork and URL tests linked there. Keep custom URLs intact and reject stale artwork when changing sources. For [B48 optional speaker calibration](edition/recovery/B48.md), use `python recovery/prepare.py F:/muse48 48`. Exercise `recovery/lab/room_test.cpp` and the profile emulator. Preserve local opt-in, two-channel validation, preview rollback, `muse_audio/room_v1` and headphone bypass. For the [B47 speaker EQ](edition/recovery/B47.md), use `python recovery/prepare.py F:/muse47 47`. Keep the two I²S slots and stereo headphone processing. Run `recovery/lab/mono_test.cpp` when changing the speaker route, filters or gain. For the [B46 sound profile selector](edition/recovery/B46.md), use `python recovery/prepare.py F:/muse46 46` and test `Settings → Audio → Sound profile`. For the [B45 release](edition/recovery/B45.md), build with `python recovery/prepare.py F:/muse45 45` from edition. Hold CHECK for 1.2 seconds for Settings.
 
-**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Muse Radio unified firmware · B55
+**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Muse Radio unified firmware · B56
 
 [Copy the prompt](#give-this-to-your-agent) · [Hardware](#hardware-map) · [Audio codec](#es8388-field-guide) · [USB commands](#talk-to-the-radio) · [Build](#build-the-right-firmware) · [Fast tests](#test-in-seconds) · [Emulation](#run-the-firmware-without-a-radio) · [Installation](#put-it-on-a-radio)
 
@@ -84,6 +84,8 @@ This guide follows the [published Beta 22 source](https://github.com/RASPIAUDIO/
 The S31 directory supplies shared player code. All physical wiring and USB behavior here belong to the **S3 Muse Radio**. The Luxe, Proto, MnCast and S31 need their own board profiles.
 
 ## Hardware map
+
+For [B56 group playback](edition/recovery/B56.md), build with `python recovery/prepare.py F:/muse56 56` from `edition`. Run the paired emulator with and without `--jarvis` and with `--faults`. Preserve the wake preference and keep the pause local to the sender.
 
 For [B55 amplifier modes](edition/recovery/B55.md), build with `python recovery/prepare.py F:/muse55 55` from `edition`. Use `MuseSpeaker::power` for the onboard speaker. A GPIO write alone cannot disconnect the PWM route. `MuseSpeakerDriver.h` uses MCPWM group 0 and a nonblocking ESP timer for the two experimental requests. Keep the LEDC backlight independent. After a successful mode change, `MuseSpeaker::takeNotice()` hands the rear-switch reminder to the display loop. Boot, preview and unchanged saves must stay quiet. Inspect `speaker_starting` and `speaker_error` before interpreting the route. Exercise startup cancellation with `edition/recovery/lab/speaker_test.cpp`. Read `speaker_mode` as a request and `speaker_pwm` as a routing flag. Neither measures the amplifier output. When adding a System form, check the per-profile route list in `common/serial/serial_settings.c` and exercise the serial handler as well as HTTP. See `recovery/lab/speaker_serial.py`.
 
@@ -382,7 +384,7 @@ unshare -Urn "$lab/venv/bin/python" -u tools/bench-muse-browser.py --lab "$lab"
 
 ## Put it on a radio
 
-**Only when asked to flash** · Identify the physical model and existing layout first. Keep a full 8 MiB backup private and outside any server root. For a known r35-compatible Muse, an application update writes only app0. If the partition table differs, stop the application-only path and use the supported [installer and migration instructions](README.md#install-b55). Never use a generated emulator flash dump on a real device.
+**Only when asked to flash** · Identify the physical model and existing layout first. Keep a full 8 MiB backup private and outside any server root. For a known r35-compatible Muse, an application update writes only app0. If the partition table differs, stop the application-only path and use the supported [installer and migration instructions](README.md#install-b56). Never use a generated emulator flash dump on a real device.
 
 1. For a custom build use `python firmware.py serve --port 8767` from `edition/`, then open [local SerialConfig](http://127.0.0.1:8767/SerialConfig/) in desktop Chrome. For a published build use [RaspiAudio Apps](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3). Check the displayed target and version.
 2. Connect a data cable. Close other serial clients. With the radio off, depress the recessed BOOT switch inside the headphone jack with a suitable slim tip, power on, then release. Select the **bootloader** port in Chrome. Leave **Erase all** off to preserve compatible settings.

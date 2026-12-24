@@ -5,6 +5,7 @@
 #include "muse_lms.h"
 #include "lms_budget.h"
 #include "MuseDuplex.h"
+#include "MuseGroup.h"
 #include "MuseHA.h"
 #include "MuseWake.h"
 #include "MuseRemote.h"
@@ -325,6 +326,9 @@ void status() {
 #endif
   const std::unique_ptr<char, decltype(&free)> data(mn_sendspin_status_json(), &free);
   cJSON* sendspin = data ? cJSON_Parse(data.get()) : nullptr;
+#if ENABLE_MUSE_LMS
+  MuseGroup::status(root);
+#endif
   cJSON_AddItemToObject(root, "sendspin", sendspin ? sendspin : cJSON_CreateObject());
   cJSON_AddBoolToObject(root, "airplay2_enabled", networkAudioAirPlay2Enabled());
   audioStatus(cJSON_AddObjectToObject(root, "audio"));
@@ -377,6 +381,18 @@ void saveSendspin() {
 #endif
   saved(mn_sendspin_web_config(enabled, name.c_str(), false));
 }
+
+#if ENABLE_MUSE_LMS
+void groupPlayer() {
+  if (!allow(true)) return;
+  if (web.arg("stop")=="1") MuseGroup::stop();
+  else if (!MuseGroup::start(web.arg("peer").c_str(),web.arg("token").c_str())) {
+    web.send(409, "text/plain", "Check the other Muse's local IPv4, group state and available memory.");
+    return;
+  }
+  saved(true);
+}
+#endif
 
 void pairingToken() {
   if (!allow(true)) return;
@@ -498,6 +514,9 @@ void museSystemWebRegister() {
     web.on("/api/airplay", HTTP_POST, saveAirPlay);
     web.on("/api/sendspin", HTTP_POST, saveSendspin);
     web.on("/api/sendspin/token", HTTP_POST, pairingToken);
+#if ENABLE_MUSE_LMS
+    web.on("/api/group", HTTP_POST, groupPlayer);
+#endif
     web.on("/api/sendspin/forget", HTTP_POST, forgetPairings);
     web.on("/api/sound", HTTP_POST, saveSound);
     web.on("/api/restart", HTTP_POST, [] {

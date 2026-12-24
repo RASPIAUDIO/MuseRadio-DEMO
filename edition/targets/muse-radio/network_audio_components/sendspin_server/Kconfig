@@ -1,0 +1,27 @@
+menu "sendspin-server"
+
+    # The ESP-IDF transport's needs (src/esp/)
+    config SENDSPIN_SERVER_TRANSPORT
+        bool
+        default y
+        # Accepted connections: WebSocket upgrades on esp_http_server
+        select HTTPD_WS_SUPPORT
+        # On ESP-IDF >= 5.5.5 / 6.0.1, httpd reports a completed upgrade only through this callback;
+        # on earlier versions the symbol does not exist, the select is ignored, and the upgrade's
+        # GET reaches the URI handler instead
+        select HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT
+        # LWIP_MAX_SOCKETS, which a component cannot raise, must cover httpd's sessions and its own
+        # three sockets, besides the dials and mDNS, and LWIP_MAX_ACTIVE_TCP httpd's sessions and
+        # backlog and the dials in their handshake, besides activated dialed connections;
+        # src/esp/listener_esp.cpp asserts both
+
+    config SENDSPIN_SERVER_MEMORY_STATS
+        bool "Log memory statistics"
+        default n
+        help
+            Logs the internal RAM and PSRAM free and every task's stack high-water mark at the
+            server's start (on the task calling start()), and on the core task as each connection
+            is ready and closes and as a group starts playing. The stacks need
+            FREERTOS_USE_TRACE_FACILITY.
+
+endmenu

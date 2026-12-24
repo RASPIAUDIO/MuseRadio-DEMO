@@ -6,13 +6,13 @@ from pathlib import Path
 from aioesphomeapi import APIClient
 from aioesphomeapi.model import VoiceAssistantEventType as V, Event, TextState
 
-def provision(image, *, jarvis=False):
+def provision(image, *, jarvis=False, local_action=False):
     global key
     key=os.urandom(32)
     wake='wake,data,u32,65537\n' if os.getenv('MUSE_TEST_VERIFY') else ''
     if jarvis:
         # Lab NVS only. Simulate a locally confirmed Hey Jarvis (WakePolicy.h).
-        wake=f'wake,data,u32,{(1<<18) | 3}\n'
+        wake=f'wake,data,u32,{(1<<18) | (int(local_action)<<4) | 3}\n'
     Path('ha.csv').write_text('key,type,encoding,value\nmuse-ha,namespace,,\napi,data,hex2bin,'+key.hex()+'\n'+wake)
     subprocess.run([sys.executable,'-m','esp_idf_nvs_partition_gen','generate','ha.csv','ha.bin','0x5000'],check=True)
     data=Path('ha.bin').read_bytes()

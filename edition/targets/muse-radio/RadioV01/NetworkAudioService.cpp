@@ -187,6 +187,16 @@ class Stream {
         const int64_t duration = (written / frameBytes) * 1000000LL / sampleRate;
         const int64_t capacity = audioOutput->rawPcmDmaFrames() * 1000000LL / sampleRate;
         finish = std::min(now + capacity, std::max(now, queuedUntil) + duration);
+#if ENABLE_MUSE_LMS
+        // The transmitter was already clocking silence when Sendspin started.
+        // On a blocking write, the last frame sits within one descriptor of
+        // the end of the DMA ring. Integrating from an empty queue otherwise
+        // biases feedback by up to 7 descriptors and drifts at 44.1 kHz.
+        if (source == AudioMode::Sendspin) {
+          const int64_t descriptor = DMA_FRAME_NUM * 1000000LL / sampleRate;
+          finish = std::max(finish, now + capacity - descriptor);
+        }
+#endif
         queuedUntil = finish;
       }
     }

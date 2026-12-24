@@ -4,6 +4,11 @@
 #include "MuseTransition.h"
 #if defined(ARDUINO_ARCH_ESP32)
 #include "MuseSpeaker.h"
+#if ENABLE_MUSE_LMS
+#include "MuseGroup.h"
+#include <Audio.h>
+extern Audio audio;
+#endif
 #include <cstring>
 #endif
 
@@ -262,6 +267,9 @@ static void equalizeProgram(uint8_t source, uint32_t rate, int32_t* pcm, size_t 
 
 void museAudioProcessOutput(uint8_t source, uint32_t rate, int32_t* pcm, size_t frames) {
   // Keep the program EQ running under announcements, including its headroom.
+#if ENABLE_MUSE_LMS && defined(ARDUINO_ARCH_ESP32)
+  MuseGroup::process(source,rate,pcm,frames,audio.rawPcmDmaFrames()-DMA_FRAME_NUM);
+#endif
   equalizeProgram(source, rate, pcm, frames);
 #if ENABLE_MUSE_LMS
   static MuseMix::Envelope envelope;

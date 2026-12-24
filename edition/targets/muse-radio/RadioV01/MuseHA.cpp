@@ -1,5 +1,6 @@
 #if ENABLE_MUSE_LMS
 #include "MuseHA.h"
+#include "MuseGroup.h"
 #include "MuseWake.h"
 #include "sendspin_sink.h"
 #include "MuseHAProto.h"
@@ -176,7 +177,8 @@ bool saveWake(unsigned w,unsigned a,unsigned s,unsigned l,unsigned v,unsigned fo
 namespace {
 void hit(unsigned stamp,unsigned event) {
   std::lock_guard<std::mutex> guard(audioLock);
-  if (!armed || !mask || epoch!=stamp || !screenOk || MuseDuplex::control.mode!=MuseDuplex::Mode::Off) return;
+  if (!armed || !mask || epoch!=stamp || !screenOk || MuseGroup::wakePaused() ||
+      MuseDuplex::control.mode!=MuseDuplex::Mode::Off) return;
   if (!event) { disarm(); show("Wake failed   MIC OFF"); return; }
   if (!(mask&event)) return;
   if (event==MuseWake::Main && !active() && history && verificationReady() && subscribed && audio) {
@@ -245,7 +247,9 @@ unsigned serviceWake(bool visible,bool audible) {
   std::unique_lock<std::mutex> guard(audioLock,std::try_to_lock);
   if (!guard) return 0;
   if (!armed) return 0;
-  if (!visible || MuseDuplex::control.mode!=MuseDuplex::Mode::Off) {
+  // Drop pending detections as well as stopping both models. Keep armed
+  // and prefsWake intact so normal eligibility decides whether to resume.
+  if (!visible || MuseGroup::wakePaused() || MuseDuplex::control.mode!=MuseDuplex::Mode::Off) {
     wakeMask(0); eventWake=0;
     if (automatic) cancel();
     return 0;

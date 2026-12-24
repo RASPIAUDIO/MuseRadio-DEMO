@@ -11,7 +11,7 @@ if(CMAKE_BINARY_DIR MATCHES "/muse_radio_(network_preview|squeezelite)$")
 endif()
 
 if(CMAKE_BINARY_DIR MATCHES "/muse_radio_squeezelite$")
-  list(APPEND radio_requires muse_lms muse_wake esp_http_client mbedtls muse_noise_c espressif__esp_audio_codec)
+  list(APPEND radio_requires muse_lms muse_wake sendspin_server esp_http_client mbedtls muse_noise_c espressif__esp_audio_codec)
 endif()
 idf_component_register(
   SRCS ${app_sources}
