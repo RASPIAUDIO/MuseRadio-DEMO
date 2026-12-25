@@ -121,7 +121,7 @@ Check your version in **Settings → About → Firmware**. For a newer signed re
 | ![Button guide tip 5 highlights the lower dial to review a blue offer](review.png) | ![Button guide tip 6 shows the lower dial to install or the upper dial to postpone](install.png) |
 | Press and release the **lower dial** once. Wait for orange. | Press the **lower dial again** within **45 seconds** to install. Keep power connected through restart. |
 
-These are practice screens from **Button guide**. A real offer appears at the bottom of the playback screen. To postpone, press the **upper dial** or let the orange countdown expire.
+These are practice screens from **Button guide**. A real offer appears at the bottom of the playback screen. Only press a second time if you see the orange prompt. To postpone, press the **upper dial** or let the countdown expire. [Watch the five button demonstrations](https://apps.raspiaudio.com/MuseRadio/SqueezeliteEdition/buttons/index.html#update).
 
 ## Help
 
