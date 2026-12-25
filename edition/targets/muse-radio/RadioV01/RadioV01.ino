@@ -70,6 +70,7 @@ MuseRadioTransport::State MuseRadioTransport::state;
 #include "muse_lms.h"
 #include "cJSON.h"
 #include "LmsBrowserService.h"
+#include "MuseGroupLink.h"
 // The Squeezelite page, third in the CHECK cycle (Radio -> USB -> Squeezelite).
 // It shows the LMS playback screen; the lower knob opens the browser over it.
 static std::atomic<bool> lmsPageSelected{false};
@@ -607,6 +608,9 @@ static void loadAlarmRecord() {
 static std::atomic<bool> settingsMenuOpen{false};
 #if ENABLE_MUSE_LMS
 static std::atomic<bool> ampNoticeVisible{false};
+static std::atomic<bool> sendspinCodeVisible{false};
+static char sendspinDigits[7]{}; // display task only, never exported
+static bool sendspinCompact=false;
 #endif
 constexpr int kClockBacklightPercent = 6;
 
@@ -4905,6 +4909,16 @@ static void drawPortalBattery()
 static void drawStatusSource(int source)
 {
   tft.fillRect(60, 0, 200, STATUS_BAR_H - 1, TFT_BLACK);
+#if ENABLE_MUSE_LMS
+  if (sendspinCompact) {
+    char label[24];
+    snprintf(label,sizeof label,"Sendspin PIN  %s",sendspinDigits);
+    tft.setTextDatum(TC_DATUM);
+    tft.setTextColor(TFT_YELLOW,TFT_BLACK);
+    tft.drawString(label,160,4,2);
+    return;
+  }
+#endif
   if (source < 0) return;
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(uiAccent(), TFT_BLACK);
@@ -5053,7 +5067,7 @@ static void displayONOFF(void* data)
     // Menus close themselves after 30 s; keep them lit until then.
     bool menu = settingsMenuOpen.load() || captivePortalApReady;
 #if ENABLE_MUSE_LMS
-    menu = menu || ampNoticeVisible.load() || lmsBrowserIsOpen() || MuseHA::active() || MuseDuplex::control.mode!=MuseDuplex::Mode::Off;
+    menu = menu || ampNoticeVisible.load() || sendspinCodeVisible.load() || lmsBrowserIsOpen() || MuseHA::active() || MuseDuplex::control.mode!=MuseDuplex::Mode::Off;
 #ifdef MUSE_RECOVERY_B
     menu = menu || museUpdateOwnsDial();
 #endif
@@ -5640,6 +5654,47 @@ static void saveMenuSound()
 #endif
 
 #if ENABLE_MUSE_LMS
+// A server pairing request is independent of audio ownership. Keep the
+// controls working and leave interactive pages visible, using their header.
+static bool serviceSendspinCode(bool roomForCard)
+{
+  static bool card=false;
+  char digits[7];
+  const bool active=MuseGroupLink::externalCode(digits);
+  const bool changed=memcmp(digits,sendspinDigits,sizeof digits)!=0;
+  if (changed) {
+    memcpy(sendspinDigits,digits,sizeof digits);
+    sendspinCodeVisible.store(active);
+    if (active) displayON();
+  }
+  const bool compact=active && !roomForCard;
+  if (compact!=sendspinCompact || (compact && changed)) statusBarDirty=true;
+  sendspinCompact=compact;
+  if (!active || !roomForCard) {
+    // The usual playback renderer repaints on return from a covered frame.
+    card=false;
+    return false;
+  }
+  if (card && !changed) return true;
+  card=true;
+  const uint16_t bg=0x10E4;
+  tft.setRotation(1);
+  tft.fillRect(0,STATUS_BAR_H,320,218-STATUS_BAR_H,TFT_BLACK);
+  tft.fillRoundRect(7,30,306,182,12,bg);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextPadding(0);
+  tft.setTextColor(TFT_CYAN,bg);
+  tft.drawString("Sendspin pairing",160,54,4);
+  tft.setTextColor(TFT_WHITE,bg);
+  tft.drawString("Enter this code in Music Assistant",160,83,2);
+  tft.setTextSize(2);
+  tft.drawString(sendspinDigits,160,132,4);
+  tft.setTextSize(1);
+  tft.setTextColor(TFT_CYAN,bg);
+  tft.drawString("Only if you requested pairing",160,187,2);
+  return true;
+}
+
 // A physical power cycle is a user action. Never reset or pause audio here.
 static bool serviceAmpNotice(bool available)
 {
@@ -7144,7 +7199,7 @@ void loop() {
 #endif
   // Nothing else (clock, portal, setup, USB display) covers the screen.
   const bool screenFree = !clockShown && !captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy;
-  bool ampCard=false;
+  bool ampCard=false, pairingCard=false;
 #if ENABLE_MUSE_LMS
   ampCard=serviceAmpNotice(screenFree && !modSta && !emptyPresetAt && !lmsBrowserIsOpen() &&
                            !alarmSounding && !MuseHA::active() && !audioInfoVisible
@@ -7152,6 +7207,9 @@ void loop() {
                            && !museUpdateOwnsDial()
 #endif
                            );
+  pairingCard=serviceSendspinCode(screenFree && !ampCard && !settingsMenuOpen.load() &&
+                                 !modSta && !emptyPresetAt && !lmsBrowserIsOpen() &&
+                                 !alarmSounding && !MuseHA::active() && !audioInfoVisible);
 #endif
   if (screenFree && !ampCard && settingsMenuOpen.load()) drawSettingsMenu();
   if (screenFree && !(localUiDisplayOverrideMask & LOCAL_UI_CAPTIVE_PORTAL)) {
@@ -7169,7 +7227,7 @@ void loop() {
     statusBarDirty = true;   // another screen covers them: redraw on return
     footerDirty = true;
   }
-  servicePlaybackDisplay(screenFree && !ampCard && !settingsMenuOpen.load() && !modSta && !emptyPresetAt
+  servicePlaybackDisplay(screenFree && !ampCard && !pairingCard && !settingsMenuOpen.load() && !modSta && !emptyPresetAt
 #if ENABLE_MUSE_LMS
                          && !lmsBrowserIsOpen()
 #endif

@@ -1,9 +1,29 @@
 // g++ -std=c++17 -I RadioV01 multiroom_test.cpp RadioV01/{SettingsMenu,UiTheme}.cpp
 #include "SettingsMenu.h"
+#include "MusePairing.h"
 #include <cassert>
 #include <cstdio>
 
 int main() {
+  // An external Sendspin prompt never needs a local group invitation.
+  MusePairing::Prompt prompt;
+  char out[7]{};
+  constexpr uint32_t first=0xfffffabcU;
+  const char* invalid[]={"","123","1234567","12 456","A45678",nullptr};
+  for (const char* input:invalid) {
+    prompt.show(input,first);
+    assert(!prompt.read(out,first));
+  }
+  prompt.show("001023",first);
+  assert(prompt.read(out,first+119999U) && !strcmp(out,"001023"));
+  assert(!prompt.read(out,first+120000U) && !out[0]);
+  prompt.show("123456",11);
+  prompt.show("987654",444);
+  assert(prompt.read(out,445) && !strcmp(out,"987654"));
+  prompt.clear();
+  assert(!prompt.read(out,445) && !out[0]);
+  puts("PASS Sendspin PIN validation, leading zeros, replacement, expiry across rollover and clear");
+
   using namespace Multiroom;
   SettingsMenu menu;
   ListView screen;

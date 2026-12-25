@@ -111,7 +111,7 @@ The first connection is enough to ask for the time. Set up both to play music. *
 ## 2. Test the music connection
 
 1. Under **System → Services**, check **Enable Sendspin**, name the player and click **Save Sendspin settings**. Restart after changing these settings.
-2. In Music Assistant, enable the [Sendspin provider](https://www.music-assistant.io/player-support/sendspin/) and select the Muse. If prompted for a **Pairing token**, click **Show pairing token** in the radio’s Sendspin settings and enter it in Music Assistant. Keep existing pairings if already connected.
+2. In Music Assistant, open **Settings → Players** and select the Muse. For a new [Sendspin pairing](../../README.md#set-up-airplay-and-sendspin), choose **Pair device**. When asked for a code, type the six digits shown on the radio. Use **Show pairing token** only when asked for a token. Keep existing pairings.
 3. In Music Assistant, find **FIP** on Radio Browser. Add the main station to your library and play it on the Muse. Check that the display says **Sendspin**. Stop the test stream.
 4. In Home Assistant, go to **Settings → Devices & services → Entities** and filter by **Music Assistant**. Copy the Muse player entity ID. Yours may differ from `media_player.muse_radio_sendspin`. Avoid selecting the LMS player or the Assist satellite.
 

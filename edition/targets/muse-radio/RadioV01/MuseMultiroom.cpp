@@ -2,6 +2,7 @@
 #include "MuseMultiroom.h"
 #include "MuseGroup.h"
 #include "MuseGroupLink.h"
+#include "MusePairing.h"
 #include <WiFi.h>
 #include <lwip/sockets.h>
 #include <esp_random.h>
@@ -11,6 +12,7 @@
 namespace {
 std::mutex linkMutex;
 char identity[44]{}, expected[20]{}, displayPin[7]{};
+MusePairing::Prompt external;
 std::atomic<bool> watch{}, receiving{}, cancelWindow{};
 bool leaving{};
 
@@ -30,12 +32,21 @@ void ready(const char* clientId) {
   snprintf(identity,sizeof identity,"%s",clientId);
   receiving=watch=leaving=false;
   displayPin[0]=expected[0]=0;
+  external.clear();
 }
 void code(const char* digits) {
   std::lock_guard<std::mutex> lock(linkMutex);
-  if(watch && !receiving && strlen(digits)==6 && strspn(digits,"0123456789")==6)
-    memcpy(displayPin,digits,7);
-  else displayPin[0]=0;
+  // Keep the existing Join group screen in charge of a pending invitation.
+  // All other requests (including Music Assistant) go to the local UI only.
+  external.clear();
+  memset(displayPin,0,sizeof displayPin);
+  if(!MusePairing::valid(digits)) return;
+  if(watch && !receiving) memcpy(displayPin,digits,7);
+  else external.show(digits,millis());
+}
+bool externalCode(char (&digits)[7]) {
+  std::lock_guard<std::mutex> lock(linkMutex);
+  return external.read(digits,millis());
 }
 bool watching() { return watch; }
 bool takeCancel() { return cancelWindow.exchange(false); }
