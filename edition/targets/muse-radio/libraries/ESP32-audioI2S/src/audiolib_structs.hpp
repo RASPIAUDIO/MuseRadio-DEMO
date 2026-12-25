@@ -208,6 +208,9 @@ typedef struct _tspp { // used in ts_parsePacket
 
 struct pwst_t { // used in processWebStream
     uint16_t maxFrameSize;
+#if ENABLE_MUSE_LMS
+    uint32_t firstPayloadMs = 0;
+#endif
     uint32_t chunkSize = 0;
     bool     f_skipCRLF = false;
     uint32_t availableBytes;

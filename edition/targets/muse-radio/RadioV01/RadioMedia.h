@@ -5,6 +5,7 @@
 #include "esp_http_client.h"
 #include "cJSON.h"
 #include "RadioFrance.h"
+#include <MuseStreamStart.h>
 
 namespace radioMedia {
 static bool radioMediaReady() {
@@ -16,6 +17,8 @@ static const char* pullId;
 static std::atomic<const char*> stationBadge{nullptr};
 static String origin, imageUrl, programmeImage, currentTitle, currentArtist;
 static uint32_t nextPoll,validUntil;
+static uint32_t stationOpened, firstPcm;
+static bool mediaPending;
 static TaskHandle_t task;
 static uint8_t* airBytes;
 static size_t airSize;
@@ -117,12 +120,18 @@ static void worker(void*) {
       epoch=stationEpoch;
       if (airBytes) {
         bytes=airBytes; airBytes=nullptr; size=airSize; token=airEpoch;
-      } else if (pullId && radioMediaReady()) {
+      } else if (radioMediaReady()) {
         auto now=millis();
-        if (currentTitle.length() && (int32_t)(now-validUntil)>=0) clearMetadata();
-        if ((int32_t)(now-nextPoll)>=0) {
-          station=pullId;
-          nextPoll=now+20000;
+        if (mediaPending) {
+          if (!MuseStreamStart::mediaReady(now,stationOpened,museRadioLastWriteMs(),firstPcm)) continue;
+          mediaPending=false;
+        }
+        if (pullId) {
+          if (currentTitle.length() && (int32_t)(now-validUntil)>=0) clearMetadata();
+          if ((int32_t)(now-nextPoll)>=0) {
+            station=pullId;
+            nextPoll=now+20000;
+          }
         }
       }
     }
@@ -209,7 +218,10 @@ static void stationStart(const char* link) {
   pullId=rf.id;
   stationBadge.store(rf.badge);
   ++stationEpoch;
-  nextPoll=millis()+1200;
+  stationOpened=millis();
+  firstPcm=0;
+  mediaPending=true;
+  nextPoll=stationOpened+1200;
   clearMetadata();
   if (pullId) wake();
 }

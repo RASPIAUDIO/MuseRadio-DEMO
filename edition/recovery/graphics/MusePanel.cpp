@@ -23,6 +23,9 @@ using Composite=void (*)(void *,const lv_area_t &,uint16_t *);
 Composite composite;
 Painter callback;
 void* context;
+// Set by the OTA painter and consumed by the synchronous flush under lock.
+bool *promptSent;
+bool promptVisible;
 unsigned peakUse, stack;
 unsigned frameCounter, drawingUs, slowestUs, missed;
 unsigned fftCounter, spectrumCounter;
@@ -32,8 +35,16 @@ void onDraw(lv_event_t *event) {
 }
 void send(lv_display_t *screen,const lv_area_t *a,uint8_t *pixels) {
   if(composite)composite(context,*a,reinterpret_cast<uint16_t*>(pixels));
+  // The entire 22-row prompt fits in a single 24-row strip. Reject partial
+  // transfers and revoke the prompt when another owner replaces its footer.
+  const bool prompt=promptSent && a->x1==0 && a->x2==319 && a->y1<=218 && a->y2==239;
+  if(a->y2>=218 && !prompt)__atomic_store_n(&promptVisible,false,__ATOMIC_RELEASE);
   bus->pushImage(a->x1,a->y1,a->x2-a->x1+1,a->y2-a->y1+1,reinterpret_cast<uint16_t*>(pixels));
   lv_display_flush_ready(screen);
+  if(prompt){
+    *promptSent=true;
+    __atomic_store_n(&promptVisible,true,__ATOMIC_RELEASE);
+  }
 }
 Color rgb(uint16_t c){return (c&0xf800)<<8|(c&0x07e0)<<5|(c&31)<<3;}
 Color accent(){return uiTheme()==0?aqua:rgb(uiAccent());}
@@ -48,6 +59,7 @@ void sampled(){__atomic_add_fetch(&fftCounter,1,__ATOMIC_RELAXED);}
 unsigned busyUs(){return __atomic_load_n(&drawingUs,__ATOMIC_RELAXED);}
 unsigned maxUs(){return __atomic_load_n(&slowestUs,__ATOMIC_RELAXED);}
 unsigned misses(){return __atomic_load_n(&missed,__ATOMIC_RELAXED);}
+bool updateVisible(){return __atomic_load_n(&promptVisible,__ATOMIC_ACQUIRE);}
 bool begin(TFT_eSPI& lcd){
   if(out)return true;
   constexpr size_t strip=320*24*2;
@@ -89,7 +101,7 @@ bool render(lv_area_t area,Painter fn,void *ctx,Composite blend=nullptr) {
   lv_tick_inc(20);
   lv_obj_invalidate_area(lv_screen_active(),&area);
   lv_refr_now(out); // synchronous, references to caller-owned data expire here
-  callback=nullptr;context=nullptr;composite=nullptr;
+  callback=nullptr;context=nullptr;composite=nullptr;promptSent=nullptr;
   bus->setSwapBytes(swapped);
   // Both APIs scan memory for a historical watermark. Sampling on every
   // bar transfer needlessly walks PSRAM while the decoder is running.
@@ -106,8 +118,8 @@ bool render(lv_area_t area,Painter fn,void *ctx,Composite blend=nullptr) {
   xSemaphoreGive(lock);
   return true;
 }
-template<class F> void paint(int x,int y,int w,int h,F fn){
-  render({x,y,x+w-1,y+h-1},[](void *c,Draw& d){(*static_cast<F*>(c))(d);},&fn);
+template<class F> bool paint(int x,int y,int w,int h,F fn){
+  return render({x,y,x+w-1,y+h-1},[](void *c,Draw& d){(*static_cast<F*>(c))(d);},&fn);
 }
 }
 void logo(const char *version){
@@ -198,8 +210,9 @@ void clock(const char *text,const char *date,const char *source){
     d.mid(160,174,source,15,accent());
   });
 }
-void update(bool review,unsigned version,unsigned seconds,bool lit){
-  paint(0,218,320,22,[&](Draw& d){
+bool update(bool review,unsigned version,unsigned seconds,bool lit){
+  bool sent=false;
+  const bool rendered=paint(0,218,320,22,[&](Draw& d){
     char label[70];
     if(review)snprintf(label,sizeof label,"B%u  Lower: install   Upper: later   %us",version,seconds);
     else snprintf(label,sizeof label,"B%u  Lower: review   Upper: later",version);
@@ -207,7 +220,10 @@ void update(bool review,unsigned version,unsigned seconds,bool lit){
     d.box(0,218,320,22,c);d.txt(7,221,label,12,dark,283);
     d.dot(305,223,4,dark);d.dot(305,223,2,c);d.dot(305,234,4,dark);
     if(lit)d.chevron(295,233,dark);
+    promptSent=&sent;
   });
+  if(rendered && !sent)__atomic_add_fetch(&missed,1,__ATOMIC_RELAXED);
+  return rendered && sent && updateVisible();
 }
 void guide(int step,int frame,bool full){
   const auto &v=MuseTour::cards[step];
@@ -519,10 +535,10 @@ void playback(const PlaybackDisplayData& p,uint32_t now,bool full,bool art,const
     // Leave the native decoder's 148-pixel square and byte order untouched.
     paint(PLAYBACK_ART_X,PLAYBACK_ART_Y,PLAYBACK_ART_SIZE,PLAYBACK_ART_SIZE,[&](Draw&d){
       const int x=PLAYBACK_ART_X,y=PLAYBACK_ART_Y,mid=x+PLAYBACK_ART_SIZE/2;
-      d.box(x,y,PLAYBACK_ART_SIZE,PLAYBACK_ART_SIZE,mix(bg,c,60),10,card);
+      d.box(x,y,PLAYBACK_ART_SIZE,PLAYBACK_ART_SIZE,mix(artBase,c,60),10,card);
       if(usb)d.wave(x+13,y+66,c,18,7,35,4);
       else {
-        for(int r=50;r>18;r-=5)d.arc(mid,y+63,r,0,360,mix(bg,c,95),1);
+        for(int r=50;r>18;r-=5)d.arc(mid,y+63,r,0,360,mix(artBase,c,95),1);
         d.dot(mid,y+63,19,c);d.dot(mid,y+63,5,dark);
       }
       d.mid(mid,y+118,p.stationBadge?p.stationBadge:radio?"RADIO":usb?"USB":playbackSourceLabel(p.mode),12,c,138);

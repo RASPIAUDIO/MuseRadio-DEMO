@@ -3,20 +3,22 @@
 **Play a station with one button. Use the same radio as your USB speaker, your multiroom player or the voice of Home Assistant.** Internet radio, USB audio and AirPlay work without Lyrion Music Server (LMS). Share a station with a second Muse over Wi-Fi, or add LMS for a shared library.
 
 <p align="center">
-  <a href="edition/docs/guide/b62/"><img src="edition/docs/guide/b62/fip.png" width="31%" alt="FIP with the new spectrum display"></a>
-  <a href="edition/docs/guide/b62/"><img src="edition/docs/guide/b62/vu.png" width="31%" alt="FIP with the analog VU meter"></a>
-  <a href="edition/docs/guide/b62/"><img src="edition/docs/guide/b62/clock.png" width="31%" alt="The dim clock in Smart Idle"></a>
+  <a href="edition/recovery/B63.md"><img src="edition/docs/guide/b63/fip.png" width="31%" alt="FIP with the spectrum display"></a>
+  <a href="edition/recovery/B63.md"><img src="edition/docs/guide/b63/vu.png" width="31%" alt="FIP with the analog VU meter"></a>
+  <a href="edition/recovery/B63.md"><img src="edition/docs/guide/b63/clock.png" width="31%" alt="The dim clock in Smart Idle"></a>
   <br>
-  <em>Live radio, analog meter and clock · B62 simulator captures</em>
+  <em>Live radio, analog meter and clock · B63 simulator captures on pure black</em>
 </p>
 
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Muse Radio unified firmware or open its USB settings"></a>
   <br>
-  <strong>B62</strong> · <a href="edition/docs/guide/b62/"><strong>Illustrated user guide</strong></a> · <a href="#install-b62">Installation</a> · <a href="edition/recovery/B62.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Simulator</a>
+  <strong>B63</strong> · <a href="edition/docs/guide/b62/"><strong>Illustrated user guide</strong></a> · <a href="#install-b63">Installation</a> · <a href="edition/recovery/B63.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Simulator</a>
 </p>
 
-**New in B62** · Pick the spectrum or analog meter on the new LVGL display. The spectrum averaged **14.75 updates per second** in a five-minute FIP test with local wake detection active. [See the results and limits](edition/recovery/B62.md#optimized-spectrum-on-the-muse).
+**New in B63** · The display background is pure black (`#000000`). The artwork on the right keeps its original gradient. When you tune to a live MP3 or AAC station, the Muse briefly buffers audio before playback. Radio France titles and covers may appear a few seconds later while the sound settles.
+
+For future Wi-Fi updates, B63 checks that the orange prompt is still on screen before accepting confirmation. It also frees flash space by compressing the System page and sharing Opus decoder tables. [Read the B63 notes](edition/recovery/B63.md).
 
 **Learn the controls on your Muse** · Hold **✓ for 1.2 seconds**, turn the lower dial to **Button guide** and press it. Six short tips walk you through tuning, volume, favourites, settings and updates. [See the buttons](edition/docs/guide/b62/#controls) · [Watch the Wi-Fi update steps](https://apps.raspiaudio.com/MuseRadio/SqueezeliteEdition/buttons/index.html#update)
 
@@ -52,7 +54,7 @@
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b62) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b63) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
@@ -66,7 +68,7 @@
 
 **Since B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
 
-> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B62. Confirm a wake word saved before B37 once on the radio.
+> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B63. Confirm a wake word saved before B37 once on the radio.
 
 ## What you can play
 
@@ -128,11 +130,13 @@ Use your own logo or photo for the first two seconds after power-on.
 
 <a id="install-b60"></a>
 
-## Install B62
+<a id="install-b62"></a>
+
+## Install B63
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B62** above **Muse Radio unified firmware**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B63** above **Muse Radio unified firmware**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Muse Radio unified firmware** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
@@ -354,7 +358,7 @@ To play on two speakers directly, use [Multiroom](#play-on-two-muse-radios). For
 
 **Experimental since B60** · Share an internet station or USB speaker audio over the same trusted Wi-Fi. Only the sender needs the station URL or a connection to the computer. Each Muse starts independently.
 
-1. Update both radios to B62 and turn both volumes down. Start playback on the first Muse.
+1. Update both radios to B63 and turn both volumes down. Start playback on the first Muse.
 2. Hold **✓** on the first Muse until Settings opens. Use the lower dial to open **Multiroom → Share with...** and choose the other Muse. The listener joins without a code or a click. If you have several speakers, match the short name at the top of the other Muse’s Multiroom menu.
 3. Tap **✓** to leave the menu. To end playback together, open **Multiroom** and choose **Stop sharing** or **Leave group**. **Each volume is independent. Muting the sender can leave the other speaker playing.**
 
@@ -623,11 +627,13 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**B62 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-62). On an older layout, [install B62 over USB](#install-b62). Leave **Erase all** off to preserve compatible settings.
+**Install B63 over Wi-Fi or USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-63). On an older layout, [install B63 over USB](#install-b63). Leave **Erase all** off to preserve compatible settings.
 
 **Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
 **With B38 or later installed**, tap the lower dial when the blue offer appears. Read the orange prompt, then tap the lower dial again to install or the upper dial to postpone. The radio waits 45 seconds. Doing nothing postpones the update. The original remote uses two separate **OK** taps or **Back** to postpone. [B38 test notes](edition/recovery/B38.md)
+
+If the orange prompt disappears or the screen stays blank, wait and check again later. Once B63 is installed, the player postpones an update if it cannot draw or refresh the confirmation prompt.
 
 #### Which button do I press?
 
@@ -713,16 +719,17 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/muse62 62
+python recovery/prepare.py F:/muse63 63
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B60 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-62) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B63 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-63) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B63 · Black background, radio startup and update confirmation](edition/recovery/B63.md)
 - [B62 · New display, spectrum measurements and button guide](edition/recovery/B62.md) · [B61 guide development](edition/recovery/B61.md)
 - [B60 · Quick Multiroom and stereo placement](edition/recovery/B60.md)
 - [B59 · On-screen Sendspin code](edition/recovery/B59.md) · [Tests](edition/recovery/B59-TESTS.md)

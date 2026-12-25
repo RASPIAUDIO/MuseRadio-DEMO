@@ -14,7 +14,9 @@ LV_FONT_DECLARE(muse54)
 
 namespace display {
 using Color=uint32_t;
-constexpr Color bg=0x071019, paper=0xF5F9FF, muted=0xA8BDC9, faint=0x778F9F, line=0x213341,
+// Unpainted pixels on every screen clear to RGB565 zero. Keep the original
+// colour mix on the right-hand artwork tile, independent of the canvas.
+constexpr Color bg=0x000000, artBase=0x071019, paper=0xF5F9FF, muted=0xA8BDC9, faint=0x778F9F, line=0x213341,
                 card=0x132331, chip=0x203648, aqua=0x53F0C1, blue=0x69BBFF, rose=0xFF706D,
                 pink=0xFF78AD, gold=0xFFBE60, lilac=0xB296FF, dark=0x05151B;
 inline Color mix(Color a,Color b,int amount) {

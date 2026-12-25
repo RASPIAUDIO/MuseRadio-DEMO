@@ -63,7 +63,7 @@ def apply(root,app,number,fixture):
     }''')
     s=replace(s,"true /* wake update gate */","!museUpdateOwnsDial()")
     s=replace(s,'  duplexFooter(!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);','''  const bool sharing=duplexFooter(!settingsMenuOpen.load() && !captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);
-  museUpdateService(tft,!settingsMenuOpen.load() && !sharing && !captivePortalApReady && !BSettings && !Bdonate &&
+  museUpdateService(tft,screenLit() && !clockShown && !settingsMenuOpen.load() && !sharing && !captivePortalApReady && !BSettings && !Bdonate &&
                      !modSta && !usbDisplayBusy && !emptyPresetAt && !lmsBrowserIsOpen() &&
                      !audioInfoVisible);''')
     p.write_text(s,encoding='utf8')

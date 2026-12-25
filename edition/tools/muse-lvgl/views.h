@@ -47,14 +47,14 @@ struct Views : Draw {
     mid(x+19,y+34,"VU",12,0x433522);
   }
   void sleeve(int x,int y,Color c,const char* name,bool usb){
-    box(x,y,144,144,mix(bg,c,60),10,card);
+    box(x,y,144,144,mix(artBase,c,60),10,card);
     if(usb){
       for(int i=0;i<18;i++){
         int h=6+int(30*std::abs(std::sin(i*.46))*std::sin((i+1)*.164));
         box(x+11+7*i,y+65-h,4,h*2,mix(blue,lilac,i*14),2);
       }
     } else {
-      for(int r=50;r>18;r-=5)arc(x+72,y+61,r,0,360,mix(bg,c,90),1);
+      for(int r=50;r>18;r-=5)arc(x+72,y+61,r,0,360,mix(artBase,c,90),1);
       dot(x+72,y+61,19,c);dot(x+72,y+61,5,dark);
     }
     mid(x+72,y+115,name,12,c,132);

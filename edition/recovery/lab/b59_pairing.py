@@ -1,7 +1,7 @@
 """Read the PIN from emulated LCD pixels on a stock player. No firmware test hooks.
 
 Run in an empty directory inside unshare -Urn, with the b41_sim.py prerequisites
-plus Pillow. Arguments: LAB WEB BUILD SEED 20 LAB_MP3 [--cancel] [--clock | --menu] [--b58 | --b60 | --b62].
+plus Pillow. Arguments: LAB WEB BUILD SEED 20 LAB_MP3 [--cancel] [--clock | --menu] [--b58 | --b60 | --b62 | --b63].
 Use a local synthetic speech fixture. Only the disposable lab radio sees the
 server. The PIN is never printed. Any screenshots stay in the lab directory.
 """
@@ -26,6 +26,7 @@ from cosim_tcp.devices.lcd_view import LcdView, Panel
 
 hold = threading.Event()
 menu = "--menu" in sys.argv
+lvgl = "--b62" in sys.argv or "--b63" in sys.argv
 
 
 class Buttons(Device):
@@ -66,7 +67,7 @@ class Display(LcdView):
 
 
 def digit_shapes():
-    if "--b62" in sys.argv:
+    if lvgl:
         # Compare the LCD to the exact two-bit glyphs of the LVGL PIN card.
         name = "muse15.c" if menu else "muse54.c"
         font = (Path(__file__).resolve().parents[1] / "graphics/fonts" / name).read_text()
@@ -111,7 +112,7 @@ def digit_shapes():
 def read_pin(image, shapes):
     # All six cells must match in full. A partially painted code is ignored.
     red = image.getchannel("R").point(lambda x: 255 if x > 235 else 0)
-    if "--b62" in sys.argv and menu:
+    if lvgl and menu:
         # Header keeps the menu visible. Read proportional digits after "PIN ".
         x = 70
         digits = ""
@@ -124,7 +125,7 @@ def read_pin(image, shapes):
             else:
                 return ""
         return digits
-    if "--b62" in sys.argv and not menu:
+    if lvgl and not menu:
         band = red.crop((0,103,320,165))
         cols = list(band.getprojection()[0]) + [0]
         start = None
@@ -165,7 +166,8 @@ def listen(lcd):
 
 async def run(lcd):
     state = await b.wait(lambda s: s["lms"]["uptime"] >= 12 and s["audio"]["source"] == "radio", 120)
-    assert state["firmware"] == ("2.0-squeezelite-b62" if "--b62" in sys.argv else
+    assert state["firmware"] == ("2.0-squeezelite-b63" if "--b63" in sys.argv else
+                                  "2.0-squeezelite-b62" if "--b62" in sys.argv else
                                   "2.0-squeezelite-b58" if "--b58" in sys.argv else
                                   "2.0-squeezelite-b60" if "--b60" in sys.argv else "2.0-squeezelite-b59")
     print("Booted", state["firmware"], "LCD transfers", lcd.transfers)

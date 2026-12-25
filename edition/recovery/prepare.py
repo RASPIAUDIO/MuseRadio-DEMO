@@ -58,7 +58,10 @@ ident=stage.apply(root,app,number,fixture)
 if number >= 62:
     from graphics.build import build
     from share_tables import share
-    share(app)
+    share(app, number)
+    if number >= 63:
+        from pack_page import pack
+        pack(app)
     build(app)
     for fn in ('MusePanel.h','MusePanel.cpp'):
         shutil.copyfile(root/'graphics'/fn,app/'RadioV01'/fn)

@@ -26,7 +26,15 @@
 #include "AudioPlaybackMonitor.h"
 #include "AirPlayService.h"
 #include "MuseEqualizer.h"
+#ifdef MUSE_PACKED_SYSTEM_PAGE
+#if !ENABLE_MUSE_LMS
+#error The packed System page requires the Squeezelite build
+#endif
+#include "miniz.h"
+#include "MusePackedPage.h"
+#else
 #include "MuseSystemPage.h"
+#endif
 #include "NetworkAudioService.h"
 #include "UsbAudioService.h"
 #include "cJSON.h"
@@ -447,6 +455,31 @@ bool museAllowPresetChange() { return allow(true); }
 void museSystemWebPage() {
   if (!allow()) return;
   if (web.arg("presets") == "1") return serveRadioPresets();
+#ifdef MUSE_PACKED_SYSTEM_PAGE
+  // Both HTTP and the USB settings bridge expect plain HTML. Keep the S3
+  // ROM inflater and its complete output off the stack and out of DMA RAM.
+  struct Page {
+    tinfl_decompressor inflater;
+    mz_uint8 html[musePageBytes];
+  };
+  const std::unique_ptr<Page, decltype(&heap_caps_free)> page(
+      static_cast<Page*>(heap_caps_malloc(sizeof(Page), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
+      &heap_caps_free);
+  if (!page) {
+    web.send(503, "text/plain", "Settings are temporarily unavailable.");
+    return;
+  }
+  tinfl_init(&page->inflater);
+  size_t in = sizeof(musePageZ), out = sizeof(page->html);
+  const auto status = tinfl_decompress(&page->inflater, musePageZ, &in, page->html, page->html,
+      &out, TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+  if (status != TINFL_STATUS_DONE || in != sizeof(musePageZ) || out != musePageBytes ||
+      page->html[musePageBytes - 1] != 0) {
+    web.send(500, "text/plain", "Could not load settings.");
+    return;
+  }
+  const char* museSystemPage = reinterpret_cast<const char*>(page->html);
+#endif
   web.send_P(200, PSTR("text/html; charset=utf-8"), museSystemPage);
 }
 

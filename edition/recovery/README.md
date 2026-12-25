@@ -1,5 +1,9 @@
 # Muse Radio S3 · Recovery B
 
+**[B63 release notes](B63.md)** · [Illustrated controls](../docs/guide/b62/) · [Install or update](../../README.md#install-b63)
+
+Build the B63 player from `edition/` with `python recovery/prepare.py F:/muse63 63` in a fresh directory. This build compresses the System page and shares Opus tables within the existing 5 MiB player slot. B63 checks the display state before accepting an update and postpones installation if the orange confirmation cannot be drawn or refreshed.
+
 **[Publish a signed OTA release](PUBLISH-OTA.md)** · [B50 Smart Idle and tests](B50.md) · [B49 artwork and station refresh](B49.md) · [B48 calibration and measurements](B48.md) · [B47 release notes and tests](B47.md) · [Sound profile controls](B46.md)
 
 See [GitHub OTA, signing and radio controls](OTA.md) and [B25 release verification](B25-TESTS.md). The [first migration results](RESULTS.md) describe the B23 prototype.

@@ -11,6 +11,14 @@ def write(path, data):
     if not path.exists() or path.read_bytes() != data:
         path.write_bytes(data)
 
+def xtensa_gcc():
+    packages=Path(os.environ.get('PLATFORMIO_PACKAGES_DIR', Path(os.environ.get('PLATFORMIO_CORE_DIR',Path.home()/'.platformio'))/'packages'))
+    bin_dir=packages/'toolchain-xtensa-esp-elf'/'bin'
+    cc=os.environ.get('MUSE_XTENSA_GCC') or shutil.which('xtensa-esp32s3-elf-gcc',path=str(bin_dir)) or shutil.which('xtensa-esp32s3-elf-gcc')
+    if not cc:
+        raise RuntimeError('Install the PlatformIO ESP32-S3 toolchain first or set MUSE_XTENSA_GCC')
+    return cc
+
 def build(app):
     gui = app / 'muse_gui'
     gui.mkdir(exist_ok=True)
@@ -25,11 +33,7 @@ def build(app):
         sp.run(['git','checkout',REV,'--','src','include','lvgl.h','lvgl_private.h',
                 'lv_version.h','LICENCE.txt'],cwd=lib,check=True)
         marker.write_text(REV)
-    packages=Path(os.environ.get('PLATFORMIO_PACKAGES_DIR', Path(os.environ.get('PLATFORMIO_CORE_DIR',Path.home()/'.platformio'))/'packages'))
-    bin_dir=packages/'toolchain-xtensa-esp-elf'/'bin'
-    cc=os.environ.get('MUSE_XTENSA_GCC') or shutil.which('xtensa-esp32s3-elf-gcc',path=str(bin_dir)) or shutil.which('xtensa-esp32s3-elf-gcc')
-    if not cc:
-        raise RuntimeError('Install the PlatformIO ESP32-S3 toolchain first or set MUSE_XTENSA_GCC')
+    cc=xtensa_gcc()
     build_dir=gui/'objects'
     sp.run(['cmake','-S',str(here),'-B',str(build_dir),'-G','Ninja','-DROOT='+gui.as_posix(),
             '-DCMAKE_SYSTEM_NAME=Generic','-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY',

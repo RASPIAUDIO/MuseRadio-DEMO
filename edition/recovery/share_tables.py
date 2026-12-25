@@ -1,12 +1,33 @@
-"""Coalesce the two copies of the Vorbis windows only in a staged B62 build.
+"""Coalesce identical read-only decoder tables in staged builds only.
 
-The decoders retain their implementations. Each C array becomes a declaration
-of the same-sized read-only array in audioI2S, after checking every value.
+For B62 each Tremor array becomes a declaration of the same-sized array in
+audioI2S after checking every value. B63 also shares Opus header constants.
 """
 import re
 from pathlib import Path
 
-def share(app: Path):
+
+def share_opus(app: Path):
+    # Audio.cpp and LmsOgg.cpp both instantiate these same header definitions.
+    # C++17 inline variables give each array one address across both users.
+    opus = app / 'libraries/ESP32-audioI2S/src/opus_decoder'
+    for file, names, expected in (
+        ('celt_tables.h', r'mdct_twiddles960|fft_twiddles48000_960|fft_bitrev\d+', 6),
+        ('silk_tables.h', r'silk_NLSF_(?:CB[12]|PRED|DELTA_MIN)_\w+|silk_LTP_gain_vq_[012]', 19),
+    ):
+        path = opus / file
+        text = path.read_text(encoding='utf8')
+        pattern = rf'^(?:static|inline)(?= const (?:int16_t|u?int8_t|kiss_twiddle_cpx) (?:{names})\[)'
+        updated, count = re.subn(pattern, 'inline', text, flags=re.MULTILINE)
+        if count != expected:
+            raise ValueError(f'Unexpected Opus table set in {file}')
+        if updated != text:
+            path.write_text(updated, encoding='utf8')
+
+
+def share(app: Path, number=62):
+    if number >= 63:
+        share_opus(app)
     decoder = app / 'libraries/ESP32-audioI2S/src/vorbis_decoder/lookup.h'
     tremor = app / 'third_party/cspot/cspot/bell/external/tremor'
     owner = decoder.read_text(encoding='utf8')

@@ -3671,12 +3671,11 @@ static void servicePlaybackDisplay(bool canDraw)
 #if MUSE_LVGL
   animateSpectrum = screenLit() && !audioInfoVisible && output.receivingPcm && !MuseMix::analog;
 #if ENABLE_MUSE_LMS
-  // A healthy 48 kHz AAC stream writes roughly every 21 ms. Yield the next
-  // spectrum update if the radio writer has fallen more than two blocks behind.
+  // Eight 192-frame descriptors cover just 32 ms at 48 kHz. Defer a bar
+  // refresh before that queue empties. Retry on the next display tick.
   if (animateSpectrum && !repaint && source == AudioMode::Radio && output.outputRate >= 44100 &&
       !MuseRadioTransport::state.stopped &&
-      int32_t(now - museRadioLastWriteMs()) > 52) {
-    animateSpectrum = false;
+      int32_t(now - museRadioLastWriteMs()) > 28) {
     return;
   }
 #endif

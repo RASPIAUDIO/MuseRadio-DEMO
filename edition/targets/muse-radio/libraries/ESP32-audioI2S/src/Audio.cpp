@@ -26,6 +26,7 @@ char audioI2SVers[] = "\
 
 #if ENABLE_MUSE_LMS
 #include <atomic>
+#include "MuseStreamStart.h"
 // IDF drops a returned DMA descriptor when every reusable slot is still
 // waiting for the writer. With auto_clear enabled it will play zeroes.
 // Count only between consecutive radio writes, never during source handover.
@@ -4403,6 +4404,9 @@ void Audio::processWebStream() {
         m_f_firstCall = false;
         m_f_stream = false;
         m_pwst.chunkSize = 0;
+#if ENABLE_MUSE_LMS
+        m_pwst.firstPayloadMs = 0;
+#endif
         m_metacount = m_metaint;
         m_f_allDataReceived = false;
         readMetadata(0, &readedBytes, true);
@@ -4470,8 +4474,14 @@ void Audio::processWebStream() {
     }
 
     // start audio decoding - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    if (InBuff.bufferFilled() * 2 > m_pwst.maxFrameSize && !m_f_stream) { // waiting for buffer filled
+    const auto buffered = InBuff.bufferFilled();
+    if (buffered * 2 > m_pwst.maxFrameSize && !m_f_stream) {
 #if ENABLE_MUSE_LMS
+        const uint32_t now = millis();
+        if (!m_pwst.firstPayloadMs) m_pwst.firstPayloadMs = now;
+        const bool prime = !m_f_tts && !m_f_allDataReceived && m_pwst.f_clientIsConnected &&
+            m_streamType == ST_WEBSTREAM && (m_codec == CODEC_MP3 || m_codec == CODEC_AAC);
+        if (!MuseStreamStart::ready(now, m_pwst.firstPayloadMs, buffered, prime)) return;
         radioEpoch.fetch_add(1);
 #endif
         info(*this, evt_info, "stream ready");
