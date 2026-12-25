@@ -263,7 +263,7 @@ def test():
                     assert not group["wake_paused"]
                     assert bool(a["ha"]["detecting"]) == b.jarvis
                     assert a["firmware"] == c["firmware"] and a["firmware"] in (
-                        "2.0-squeezelite-b56", "2.0-squeezelite-b57"
+                        "2.0-squeezelite-b56", "2.0-squeezelite-b57", "2.0-squeezelite-b58"
                     )
                     page = b.api("/system")
                     assert all(

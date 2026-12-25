@@ -22,6 +22,7 @@ std::atomic<bool> running{}, quit{}, feeding{};
 std::atomic<const char*> state{"Off"};
 std::atomic<uint32_t> rateSeen{}, lastBlock{}, framesSent{}, delayMs{}, slips{}, failures{};
 std::atomic<int> error{-1};
+std::atomic<unsigned> retries{};
 // One outstanding first-use pairing at a time. Never include the digits in
 // status, persistent settings, discovery packets or logs.
 constexpr int noCode=-1, awaitingCode=-2;
@@ -55,14 +56,60 @@ class Store final : public ss::PersistenceProvider {
 };
 
 struct Watch final : ss::ServerListener {
-  void on_error(const ss::ServerError& e) override { error=int(e.kind); }
+  explicit Watch(bool nearby): opening(nearby), retryBeforeCode(nearby) {}
+  // Only retry the initial dial. An active session, refusal, wrong code or
+  // explicit cancel must never trigger another pairing prompt.
+  std::atomic<bool> opening;
+  std::atomic<bool> retryBeforeCode, redialPairing{};
+  std::atomic<const char*> reason{};
+  void on_client_connected(const ss::ClientInfo&) override { opening=false; }
+  void on_error(const ss::ServerError& e) override {
+    using E=ss::ErrorKind;
+    if (quit || error>=0) return;
+    if (opening && retries<2 && (e.kind==E::DIAL_FAILED || e.kind==E::HANDSHAKE_FAILED)) {
+      ++retries;
+      return; // ConnectOptions schedules the next dial with Sendspin's backoff.
+    }
+    switch(e.kind) {
+      case E::DIAL_FAILED: reason="Cannot reach player"; break;
+      case E::HANDSHAKE_FAILED: reason="Player handshake failed"; break;
+      case E::GOODBYE_BEFORE_ACTIVATION:
+        reason=e.goodbye_reason==ss::GoodbyeReason::CONCURRENT_ATTEMPT ||
+               e.goodbye_reason==ss::GoodbyeReason::ANOTHER_SERVER ?
+               "Player busy" : "Player refused";
+        break;
+      case E::NO_PLAYABLE_FORMAT: reason="Unsupported format"; break;
+      case E::PERSISTENCE_FAILED: reason="Cannot save pairing"; break;
+      case E::PIPELINE_FAILED: reason="Audio setup failed"; break;
+      default: reason="Sendspin unavailable"; break;
+    }
+    error=int(e.kind);
+  }
   void on_pairing_code_needed(const ss::ClientInfo&,ss::PairMethod method,ss::CodeFormat fmt) override {
-    if (method==ss::PairMethod::DYNAMIC_PAIRING_CODE && fmt==ss::CodeFormat::DIGITS)
+    if (method==ss::PairMethod::DYNAMIC_PAIRING_CODE && fmt==ss::CodeFormat::DIGITS) {
+      retryBeforeCode=false;
       pendingCode=awaitingCode;
+    }
   }
   void on_pairing_result(const ss::ClientInfo&,ss::PairingResult r) override {
     pendingCode=noCode;
-    if (r!=ss::PairingResult::PAIRED) { error=100+int(r); quit=true; }
+    using P=ss::PairingResult;
+    if (quit || error>=0 || r==P::PAIRED) return;
+    if (r==P::CONNECTION_LOST && retryBeforeCode.exchange(false)) {
+      redialPairing=true;
+      return;
+    }
+    switch(r) {
+      case P::CODE_MISMATCH: reason="Incorrect code"; break;
+      case P::TOKEN_MISMATCH: reason="Check pairing token"; break;
+      case P::CLIENT_TIMED_OUT: case P::TIMED_OUT: reason="Pairing expired"; break;
+      case P::CONCURRENT_ATTEMPT: reason="Player busy"; break;
+      case P::PERSISTENCE_FAILED: reason="Cannot save pairing"; break;
+      case P::CONNECTION_LOST: reason="Player disconnected"; break;
+      case P::CLIENT_CANCELLED: case P::CANCELLED: reason="Pairing cancelled"; break;
+      default: reason="Pairing failed"; break;
+    }
+    error=100+int(r); quit=true;
   }
 };
 struct Session {
@@ -152,7 +199,8 @@ struct Session {
     if (nvs_open("muse_leader",NVS_READWRITE,&store.handle)!=ESP_OK) { state="Storage unavailable"; return; }
     samples=(int16_t*)heap_caps_malloc(capacity*4,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     if (!samples) { state="No delay memory"; return; }
-    Watch watch;
+    const bool nearby=!playerId.empty();
+    Watch watch(nearby);
     ss::SendspinServer engine;
     server=&engine;
     ss::ServerConfig cfg;
@@ -161,25 +209,42 @@ struct Session {
     cfg.listen_port=0;
     auto rc=engine.start(cfg,&store,&watch);
     if (rc!=ss::StartResult::OK) { error=200+int(rc); state="Server start failed"; return; }
-    if (!engine.connect_url(url)) { state="Cannot dial"; engine.stop(); return; }
+    ss::ConnectOptions dial;
+    dial.retry_until_connected=nearby;
+    if (!engine.connect_url(url,dial)) { state="Cannot dial"; engine.stop(); return; }
     state="Connecting";
     const uint32_t began=millis();
     bool pairing=false, approved=false, connected=false;
-    const bool nearby=!playerId.empty();
     uint32_t firstPaired=0;
     while (!quit) {
       vTaskDelay(pdMS_TO_TICKS(100));
       if (WiFi.status()!=WL_CONNECTED) { state="Wi-Fi disconnected"; break; }
       if (!input && millis()-began>(nearby?100000U:30000U)) { state="Connection timeout"; break; }
-      if (error>=0) { state="Connection failed"; break; }
+      if (error>=0) break;
+      if (watch.redialPairing.exchange(false)) {
+        pairing=false;
+        state="Retrying pairing";
+      }
       auto clients=engine.clients();
-      if (clients.empty() || !clients.front().connected) {
+      if (clients.empty()) {
         if (connected) { state="Player disconnected"; break; }
+        if (watch.opening && retries) state=retries==1?"Retrying 2/3":"Retrying 3/3";
         continue;
       }
       const auto& c=clients.front();
       if (clients.size()!=1 || c.accepted || c.credential_mismatch) { state="Check pairing"; break; }
       if (nearby && c.client_id!=playerId) { state="Different player"; break; }
+      // Another idle server can win arbitration before our first pairing
+      // request. Once the discovered ID matches a known player, begin_pairing
+      // can dial it directly with pairing in the very first activation.
+      if (!c.connected) {
+        if (connected) { state="Player disconnected"; break; }
+        if (!nearby || c.paired || c.pairing || pairing) continue;
+        watch.retryBeforeCode=false;
+        if (!engine.begin_pairing(c.client_id,ss::PairingOptions{})) continue;
+        pairing=true; state="Pairing";
+        continue;
+      }
       if (!c.paired) {
         if (nearby) {
           if (!pairing && !c.pairing) {
@@ -232,7 +297,7 @@ struct Session {
     { std::lock_guard<std::mutex> lock(gate); if (input) input->stop(); input.reset(); }
     engine.stop();
     if (failures) state=error==401?"Server queue full":"Timing or buffer error";
-    else if (error>=0) state="Connection failed";
+    else if (watch.reason.load()) state=watch.reason.load();
     else if (quit) state="Off";
   }
 };
@@ -266,7 +331,7 @@ static bool launch(const char* ip,const char* token,const char* playerId,const c
   s->token=token;
   s->playerId=playerId;
   s->groupName=groupName;
-  quit=false; rateSeen=0; sourceSeen=255; failures=0; slips=0; framesSent=0; delayMs=0; error=-1;
+  quit=false; rateSeen=0; sourceSeen=255; failures=0; slips=0; framesSent=0; delayMs=0; error=-1; retries=0;
   phaseUs=0; lateBlocks=0; peakWriteUs=0;
   active=s; running=true; state="Starting";
   if (xTaskCreate(task,"muse-leader",8192,s,3,nullptr)!=pdPASS) {
@@ -304,6 +369,7 @@ void status(cJSON* root) {
   cJSON_AddStringToObject(g,"state",state.load());
   cJSON_AddBoolToObject(g,"active",running);
   cJSON_AddNumberToObject(g,"error",error);
+  cJSON_AddNumberToObject(g,"retries",retries);
   cJSON_AddBoolToObject(g,"wake_paused",wakePaused());
   cJSON_AddNumberToObject(g,"rate",rateSeen);
   cJSON_AddNumberToObject(g,"frames",framesSent);
