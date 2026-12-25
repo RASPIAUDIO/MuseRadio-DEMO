@@ -1,4 +1,4 @@
-# Muse Radio B50 front panel
+# Muse Radio front panel
 
 Choose **Fast UI** to try menus with normal button timing. Choose **esp-emu** to exercise the compiled player, its GPIO/ADC inputs and ST7789 output.
 
@@ -12,6 +12,8 @@ From `edition/` on Linux or WSL2, use a graphical session with Tk, g++ (C++17) a
 python -m pip install "Pillow>=10"
 python firmware.py menu
 ~~~
+
+For the first-use tour, run `python firmware.py menu --guide`. Press the lower dial to advance through six examples, turn it to browse or use the numbered buttons. The blue and orange samples cannot start an update. Reopen **Button guide** at the bottom of Settings.
 
 Hold **✓** or the **C** key for 1.2 seconds. Scroll over the LCD or the lower dial. Click that dial or press Enter to select. Use 1 to exit, 2 to select and 3 to go back in Settings. A short tap on ✓ cycles radio, USB and the sample LMS library. Add `--scale 1` for a smaller view or `--settings` to open Settings directly.
 

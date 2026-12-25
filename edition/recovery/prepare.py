@@ -55,6 +55,18 @@ fixture='--fixture' in sys.argv
 number=23 if fixture else (int(sys.argv[2]) if len(sys.argv)>2 else 24)
 if not fixture and not 24<=number<=999999:raise ValueError('bad revision')
 ident=stage.apply(root,app,number,fixture)
+if number >= 62:
+    from graphics.build import build
+    from share_tables import share
+    share(app)
+    build(app)
+    for fn in ('MusePanel.h','MusePanel.cpp'):
+        shutil.copyfile(root/'graphics'/fn,app/'RadioV01'/fn)
+else:
+    for fn in ('MusePanel.h','MusePanel.cpp','MuseDraw.h'):
+        (app/'RadioV01'/fn).unlink(missing_ok=True)
+if previous_units != player_units(app):
+    (app/'RadioV01/CMakeLists.txt').touch()
 env=os.environ.copy()
 env.pop('SPOTIFY_SECRET',None)
 env['PLATFORMIO_BUILD_DIR']=str(lab/'build-b')

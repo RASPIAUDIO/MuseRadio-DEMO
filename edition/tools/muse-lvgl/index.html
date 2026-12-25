@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse Radio · Atelier LVGL</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f4ef;color:#192725;font:15px/1.45 'Segoe UI',system-ui,sans-serif}
+button{color:inherit;cursor:pointer;background:transparent;border:0;font:inherit;touch-action:manipulation;user-select:none}
+button:focus-visible,summary:focus-visible{outline:3px solid #129278;outline-offset:3px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 4vw;border-bottom:1px solid #d5dad4;background:#fafbf8}
+.brand{font-size:23px;font-weight:700;letter-spacing:-.9px;display:flex;align-items:center;gap:13px}
+.brand svg{height:31px;width:33px}header span{font-size:13px;color:#516661;border-left:1px solid #c9d1c9;padding-left:14px;font-weight:500;letter-spacing:0}
+.controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.btn{border:1px solid #c8d1c9;padding:8px 14px;border-radius:8px;font-size:14px;font-weight:600;background:#fff}
+.btn:hover,.tile:hover{background:#e2eee7}.btn[aria-pressed=true],.tile[aria-current=true]{background:#153d35;color:#ebfff7;border-color:#153d35}
+main{width:min(1350px,96%);margin:28px auto;display:grid;grid-template-columns: minmax(0,1fr) clamp(285px,26vw,350px);gap:clamp(20px,4vw,70px);padding:0 2vw}
+section{text-align:center}.heading{display:flex;align-items:center;justify-content:center;gap:18px;margin:6px auto 23px}
+h1{font-size:clamp(25px,2.1vw,36px);line-height:1.2;font-weight:650;letter-spacing:-1px;margin:0 0 4px}
+small,.small{font-size:13px;color:#536861}.arrow{font-size:24px;padding:3px;width:44px;background:white;border-radius:50%;border:1px solid #dae1d9}
+.arrow:hover{color:#168772}
+.stage{display:grid;align-items:center;justify-items:center;min-height:320px}
+.device{width:min(100%,744px);position:relative;aspect-ratio:1.47;container-type:inline-size;border-radius:6% / 8%;
+ background:linear-gradient(148deg,#3b4343 0%,#252929 51%,#141919 100%);box-shadow:0 20px 38px -21px #1e271fcf,0 1px 3px #0007,inset 0 2px 3px #606764,inset 0 -7px 4px #0f1414;border:2px solid #121918;touch-action:manipulation}
+.lcd{width:63%;position:absolute;left:8%;top:7%;border-radius:3%;box-shadow:0 2px 1px #ffffff38,0 -1px 4px #0008;overflow:hidden;padding:1.45%;background:#080b0c}
+canvas{display:block;width:100%;height:auto;image-rendering:auto;aspect-ratio:4/3;background:#071019}
+.grille{position:absolute;top:11%;bottom:11%;left:1.7%;width:4.7%;background:radial-gradient(#080c0ced 27%,transparent 34%) 0 0 / 1.52cqw 1.52cqw}
+.knob{display:flex;position:absolute;justify-content:center;align-items:center;flex-direction:column;right:4.5%;width:20%;color:#e3ddcf;font:650 1.42cqw/1 'Segoe UI',system-ui;letter-spacing:.13em}
+.top{top:9%}.bottom{top:50%}
+.dial{position:relative;width:80%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 30% 25%,#ffe8b9 0%,#d1af7b 48%,#947146 93%);box-shadow:inset 1px 1px 3px #fff7ce,inset -2px -3px 4px #6e5031,0 0 0 .6cqw #9a7e58,0 1cqw 0 .5cqw #493823,0 1.6cqw 1.4cqw 0 #0009;transition:transform 100ms}
+.dial:before{content:'';position:absolute;inset:1.7% 47.8% 78%;border-radius:50px;background:#574631;transform:rotate(var(--deg,0deg));transform-origin:50% 236%}
+.dial:active,.preset:active,.tap:active{transform:translateY(.49cqw)}
+.nudge{display:flex;align-items:center;justify-content:space-between;width:112%;gap:3px;margin-top:1.85cqw}
+.nudge button{font:400 2.6cqw/1.4 system-ui;width:3.9cqw;padding:0;color:white;background:#ffffff0b;border-radius:30px}
+.nudge button:hover{background:#ffffff33}.buttonrow{position:absolute;display:flex;align-items:center;justify-content:center;gap:4.4cqw;width:63%;left:8%}
+.first{top:80.8%}.second{top:89%}
+.preset,.tap,.jack{font:700 2.15cqw/1 'Segoe UI',sans-serif;color:#443824;border-radius:50%;width:4.6cqw;aspect-ratio:1;display:grid;place-items:center;padding:0;background:linear-gradient(135deg,#f6dfb4,#bd9862);box-shadow:0 .4cqw .13cqw #4b3b26,0 .5cqw .5cqw #0008}
+.jack{display:block;background:radial-gradient(#010306 0 30%,#272724 36%,#050706 58%);box-shadow:0 1px .2cqw #fff4}
+.tap.hold{box-shadow:0 0 0 .56cqw #5be3bf}
+.knob .dial:hover,.tap:hover,.preset:hover{filter:brightness(1.11)}.help{margin:26px auto 0;max-width:680px}
+.help p{margin:7px 0}.help b{font-weight:620}.help .small{margin-top:12px}
+#pair{display:flex;align-items:start;gap:16px;width:100%}#pair>div{flex:1;min-width:0}#pair img{width:100%;display:block;image-rendering:auto;background:black;aspect-ratio:4/3;object-fit:contain}
+#pair img,.compare .lcd{border-radius:8px;border:6px solid #0a1116;padding:0}.caption,#pair strong{display:block;font-size:14px;margin:12px 0 5px}
+.compare .device{display:contents}.compare .device>:not(.lcd){display:none}
+.compare .lcd{position:static;width:100%}
+[hidden]{display:none!important}.compare .stage{min-height:0;gap:20px}.compare .stage>.device{display:none}.compare #after{max-width:620px;margin:auto}.compare #pair{justify-content:center}
+.side{background:#fffffc;border:1px solid #dce1db;padding:20px 21px 10px;border-radius:16px;max-height:calc(100vh - 135px);overflow-y:auto;scrollbar-color:#cad4ce transparent;scrollbar-width:thin}
+.side h2{margin:0 0 12px;font-size:21px;letter-spacing:-.5px}
+.group{margin:0 0 17px}.group b{display:block;font-size:12px;letter-spacing:.07em;color:#61756d;text-transform:uppercase;margin-bottom:8px}
+.tile{border:1px solid #dee4df;border-radius:7px;margin:0 5px 5px 0;font-size:14px;padding:6px 9px;background:#fcfdfb}
+#mode{font-size:13px;color:#53716a;margin-top:12px}#tools{margin:18px auto 0;justify-content:center}
+footer{padding:0 4vw 24px;color:#58665f;font-size:13px}footer details{margin-top:6px}pre{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}
+@media(min-width:1000px) and (max-height:805px){.device{max-width:calc((100vh - 330px)*1.47);min-width:min(100%,504px)}.heading{margin-bottom:13px}.help{margin-top:17px}main{margin-top:16px}header{padding-block:12px}.side{max-height:calc(100vh - 96px)}}
+@media(max-width:940px){main{grid-template-columns:1fr;margin:18px auto}header{padding:12px 4%}.brand span{display:none}.stage{min-height:auto}.side{max-height:none}.brand{font-size:19px}.btn{font-size:13px;padding:7px 11px}.heading{margin-bottom:15px}}
+@media(max-width:620px){header{flex-wrap:wrap}.help{font-size:14px}.brand{font-size:17px;gap:6px}.brand svg{width:24px}.controls{gap:4px}.btn{padding:7px 9px}.help .small{display:none}#pair{flex-direction:column;gap:4px}.side{padding:15px}.tile{font-size:14px}.nudge button{width:5cqw}.caption,#pair strong{margin:7px 0}.heading{gap:10px}#tools button{padding:9px 11px}}
+</style>
+<header><div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#153d35"/><path d="M7 16v4m5-9v14m6-19v24m6-17v10m5-7v4" stroke="#62f3bd" stroke-width="2.8" stroke-linecap="round"/></svg>Muse Radio<span>Atelier LVGL</span></div>
+<div class="controls"><button id="compare" class="btn" aria-pressed="false">Comparer</button><button id="motion" class="btn">Pause</button></div></header>
+<main><section id="main">
+<div class="heading"><button class="arrow" id="prev" aria-label="Écran précédent">‹</button><div><h1 id="title">Muse Radio</h1><small id="subtitle">Chargement du moteur LVGL…</small></div><button class="arrow" id="next" aria-label="Écran suivant">›</button></div>
+<div class="stage">
+<div id="pair" hidden><div id="before"><img id="old" alt="Capture de référence"><strong id="refLabel">Interface précédente</strong></div><div id="after"></div></div>
+<div class="device">
+ <div class="grille"></div><div class="lcd"><canvas id="screen" width="320" height="240" aria-label="Affichage simulé de la Muse"></canvas></div>
+ <div class="knob top"><button class="dial" data-k="6" title="Clic pour couper le son" aria-label="Sourdine"></button><div class="nudge"><button data-k="8" aria-label="Baisser le volume">−</button>VOL<button data-k="7" aria-label="Augmenter le volume">+</button></div></div>
+ <div class="knob bottom"><button class="dial" data-k="2" title="Clic pour sélectionner, molette pour tourner" aria-label="Sélectionner"></button><div class="nudge"><button data-k="0" aria-label="Ligne précédente">‹</button>SELECT<button data-k="1" aria-label="Ligne suivante">›</button></div></div>
+ <div class="buttonrow first"><i class="jack"></i><button class="tap" title="Appui court pour la source, long pour les réglages">✓</button><i class="jack"></i></div>
+ <div class="buttonrow second"><button class="preset" data-k="9">1</button><button class="preset" data-k="10">2</button><button class="preset" data-k="11">3</button></div>
+</div></div>
+<div id="tools" class="controls"><button class="btn" data-k="5">Réglages</button><button class="btn" data-k="0" aria-label="Précédent">↑</button><button class="btn" data-k="1" aria-label="Suivant">↓</button><button class="btn" data-k="2">Valider</button><button class="btn" data-k="3">Retour</button><button class="btn" data-k="4">✓</button></div>
+<div class="help"><p id="context" aria-live="polite"></p><p class="small">Flèches pour naviguer, Entrée pour valider, Échap pour revenir.<br>Maintiens ✓ pour les réglages. La molette de la souris fait tourner les boutons.</p></div>
+<div id="mode"></div></section>
+<aside class="side"><h2>Écrans</h2><div id="list"></div></aside></main>
+<footer>Simulation locale · Les données, les connexions et les mises à jour sont fictives. Aucun accès à ta radio.<details><summary>Technologie et licences</summary><pre id="notice"></pre></details></footer>
+<script>/*EMCC*/</script>
+<script>
+const {names,catalog,refs,notice,b61}=/*MODEL*/;
+const $=sel=>document.querySelector(sel);
+const canvas=$('#screen'),ctx=canvas.getContext('2d',{alpha:false}),out=ctx.createImageData(320,240);
+const scenes=catalog.flatMap(([group,items])=>items.map(([id,label])=>({id,label,group})));
+let scene='Radio',frame=0,running=!matchMedia('(prefers-reduced-motion: reduce)').matches,compare=false,m,base,angle=0;
+const label=id=>scenes.find(p=>p.id===id)?.label||id;
+function draw(refresh=true){
+ if(!m)return;
+ m._paint(refresh?0:++frame);
+ const buf=m.HEAPU16,d=out.data;
+ for(let i=0;i<76800;i++){const c=buf[base+i],j=i*4;d[j]=(c>>11)*255/31;d[j+1]=(c>>5&63)*255/63;d[j+2]=(c&31)*255/31;d[j+3]=255}
+ ctx.putImageData(out,0,0);
+}
+function ui(){
+ const id=names[m._page()],t=m._metric(4),guide=(id==='Menu'&&t>=0);
+ const ref=guide?(t===0?'Tour':t===5?'GuideLast':''):scene==='Menu'&&m._metric(6)!==0?'':scene;
+ $('#title').textContent=guide?'Guide des boutons':label(scene);
+ $('#subtitle').textContent='LVGL 9.6.1    /    320 × 240    /    RGB565';
+ $('#mode').textContent=compare?(refs[ref]?'Deux rendus à la même échelle':'Pas de capture de référence pour cet écran'):'Simulation locale   ·   Volume '+m._metric(2)+(m._metric(3)?'   ·   Muet':'');
+ $('#context').textContent=guide?'Tourne la molette du bas pour parcourir les six étapes.':id==='Menu'?'Molette du bas pour choisir, clique pour entrer ou modifier.':id==='Wireless'?'Réseaux fictifs. Valide avec ✓ et utilise 1 pour revenir.':id==='Update'||id==='Confirm'?'Molette du bas pour continuer, molette du haut pour reporter.':id==='Library'||id==='StationList'?'Tourne la molette du bas puis clique sur une entrée.':'Essaie les molettes, les présélections 1 à 3 ou le bouton ✓.';
+ $('#main').classList.toggle('compare',compare);
+ $('#pair').hidden=!compare;
+ $('#compare').setAttribute('aria-pressed',compare);
+ $('#before').hidden=!refs[ref];
+ if(compare&&refs[ref]){
+   if($('#old').src!==refs[ref])$('#old').src=refs[ref];$('#refLabel').textContent=b61.includes(ref)?'B61 · simulateur TFT':'Capture du guide · TFT';
+ }
+ const target=compare?$('#after'):$('.device');
+ if($('.lcd').parentNode!==target)target.prepend($('.lcd'));
+ $('#caption').hidden=!compare;
+ document.querySelectorAll('.tile').forEach(b=>b.setAttribute('aria-current',b.dataset.id===scene));
+ $('.top .dial').style.setProperty('--deg',(-140+2.8*m._metric(2))+'deg');
+ $('.bottom .dial').style.setProperty('--deg',angle+'deg');
+}
+function openScene(id){
+ if(!m)return;
+ scene=id;frame=0;m._show(names.indexOf(id));draw();ui();
+}
+function press(k){
+ if(!m)return;
+ let prev=names[m._page()];m._key(k);let cur=names[m._page()];if(prev!==cur)frame=0;
+ if(k===0||k===1)angle+=(k?18:-18);
+ if(k===5||prev!==cur||cur==='Menu'&&k<=4||cur==='Wireless'&&k<=4){
+   scene=cur;
+   if(cur==='Menu'&&m._metric(4)>=0)scene=m._metric(4)===5?'GuideLast':'Tour';
+   if(cur==='Wireless')scene=['Wireless','WifiScan','WifiNetworks','WifiHidden','WifiPass','WifiJoin','WifiSaved'][m._metric(5)];
+ }
+ if(k>=9&&cur==='Radio'&&k!==9)scene='Radio';
+ draw();ui();
+}
+function cycle(dir){let list=compare?scenes.filter(s=>refs[s.id]):scenes;
+ const at=list.findIndex(s=>s.id===scene);openScene(list[(at+dir+list.length)%list.length].id)}
+function motion(){ $('#motion').textContent=running?'Pause':'Animer';}
+async function start(){
+ $('#notice').textContent='LVGL 9.6.1 · Montserrat · QR Code generator\n\n'+notice;
+ let labs=document.createElement('strong');labs.id='caption';labs.textContent='Proposition · LVGL';$('#after').append(labs);
+ m=await MuseDisplay();base=m._init_demo()>>>1;
+ for(let i=0;i<2;++i){
+   const img=new Image();img.src=refs[i?'Lms':'Radio'];await img.decode();
+   const c=document.createElement('canvas');c.width=c.height=144;
+   const g=c.getContext('2d');g.drawImage(img,188,76,120,120,0,0,144,144);
+   const tex=g.getImageData(0,0,144,144).data,at=m._artbuffer(i)>>>1;
+   for(let j=0;j<20736;j++)m.HEAPU16[at+j]=(tex[j*4]>>3)<<11|(tex[j*4+1]>>2)<<5|(tex[j*4+2]>>3);
+ }
+ for(let [group,items] of catalog){
+   const region=document.createElement('div');region.className='group';
+   let heading=document.createElement('b');heading.textContent=group;region.append(heading);
+   for(let [id,name]of items){
+     let b=document.createElement('button');b.textContent=name;b.dataset.id=id;b.className='tile';
+     b.onclick=()=>{openScene(id);if(innerWidth<941)$('#main').scrollIntoView({block:'start'})};
+     region.append(b);
+   }$('#list').append(region);
+ }
+ document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>press(+b.dataset.k));
+ document.querySelectorAll('.knob').forEach((el,i)=>{
+   let last=0;
+   el.addEventListener('wheel',e=>{e.preventDefault();if(performance.now()-last<65)return;last=performance.now();
+     press(i?(e.deltaY>0?1:0):(e.deltaY>0?8:7));},{passive:false});
+ });
+ $('.lcd').addEventListener('wheel',e=>{e.preventDefault();press(e.deltaY>0?1:0)},{passive:false});
+ const vol=$('.top .dial');
+ vol.onpointerdown=e=>{if(names[m._page()]==='Wireless'){vol.setPointerCapture(e.pointerId);press(12)}};
+ vol.onlostpointercapture=()=>press(13);
+ const check=$('.tap');let timer,held=false;
+ check.onpointerdown=e=>{check.setPointerCapture(e.pointerId);held=false;check.classList.add('hold');timer=setTimeout(()=>{held=true;press(5)},1200)};
+ check.onpointercancel=()=>{clearTimeout(timer);check.classList.remove('hold')};
+ check.onpointerup=check.onpointercancel;
+ check.onclick=()=>{if(!held)press(4);held=false};
+ $('#compare').onclick=()=>{compare=!compare;ui()};
+ $('#motion').onclick=()=>{running=!running;motion()};
+ $('#prev').onclick=()=>cycle(-1);$('#next').onclick=()=>cycle(1);
+ addEventListener('keydown',e=>{
+   if(e.altKey||e.ctrlKey||e.metaKey)return;
+   const k={ArrowRight:1,ArrowDown:1,ArrowUp:0,ArrowLeft:0,Enter:2,Escape:3,'1':9,'2':10,'3':11,'+':7,'-':8,m:6,s:5,' ':4}[e.key];
+   if(k!==undefined){e.preventDefault();press(k)}
+ });
+ motion();openScene('Radio');window.preview={m,names,scenes,openScene,press,draw,refs,stop:()=>{running=false;motion()}};
+ setInterval(()=>{if(!running||document.hidden)return;
+  if(names[m._page()]==='Timer'){
+   frame++;if(frame%10===0){frame--;draw(false)}return;
+  }
+  if(['Radio','Airplay','Spin','Lms','Vu','Usb','Spotify','NoArt','Listen','Thinking','Welcome','Airplay1','LongTitle','Update','Confirm'].includes(names[m._page()])||(names[m._page()]==='Menu'&&m._metric(4)>=0))draw(false)},100);
+}
+start().catch(e=>{console.error(e);$('#subtitle').textContent='Erreur au démarrage de LVGL'});
+</script></html>

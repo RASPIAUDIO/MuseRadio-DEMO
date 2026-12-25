@@ -1,6 +1,7 @@
 #pragma once
 #include "MuseSpeaker.h"
 #include "MuseIdle.h"
+#include "MuseTour.h"
 // The on-device settings menu, drawn as a ListView. Host-portable: the owner
 // stores the values and applies them (tools/lms-view-sim can drive it).
 //
@@ -75,6 +76,7 @@ class SettingsMenu {
  public:
   MuseRoom::Panel room;
   Multiroom::Panel multi;
+  MuseTour::Tour tour;
   void refreshMultiroom() { ++serial_; }
   void roomReport(MuseRoom::Report report) {
     if(report.state==room.report.state && report.progress==room.report.progress) return;

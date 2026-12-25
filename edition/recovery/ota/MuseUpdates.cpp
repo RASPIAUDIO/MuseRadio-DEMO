@@ -1,7 +1,11 @@
 #include "MuseUpdates.h"
+#include "MuseUpdateHint.h"
 #include "MuseVersion.h"
 #include "MuseOta.h"
 #include <TFT_eSPI.h>
+#if __has_include("MusePanel.h")
+#include "MusePanel.h"
+#endif
 #include <WiFi.h>
 #include <atomic>
 #include "esp_heap_caps.h"
@@ -151,22 +155,41 @@ void museUpdateService(TFT_eSPI& tft,bool visible){
     if(f==Later && painted!=Later){nextCheck=now+86400000UL;offered=0;}
     if(!visible){paintedPhase=Idle;painted=Idle;return;}
     bool banner=f==Available || f==Review || f==Failure;
-    if(f==painted && (!banner || now-lastDraw<(f==Review?1000u:2500u)))return;
-    if(banner || painted==Available || painted==Review || painted==Failure){
-        const uint16_t color=banner?(f==Review?0xFD20:0x05FE):TFT_BLACK;
-        tft.fillRect(0,218,320,22,color);
-        tft.setTextDatum(MC_DATUM);
-        tft.setTextColor(banner?TFT_BLACK:TFT_LIGHTGREY,color);
-        char line[70];
-        if(f==Review){
-            const auto left=painted==Review ? reviewMs-(now-drawnAt.load()) : reviewMs;
-            snprintf(line,sizeof(line),"B%u   Lower: install   Upper: later  %us",unsigned(offered.load()),unsigned((left+999)/1000));
+    if(f==painted && (!banner || now-lastDraw<(f==Review?1000u:2500u))){
+        static uint32_t lastPulse=0;
+        if((f==Available || f==Review) && now/500!=lastPulse) {
+            lastPulse=now/500;
+#if __has_include("MusePanel.h")
+            const auto used=now-drawnAt.load();
+            MusePanel::update(f==Review,unsigned(offered.load()),used<reviewMs?(reviewMs-used+999)/1000:0,(lastPulse&1)==0);
+#else
+            MuseHint::pointer(tft,f==Review,(lastPulse&1)==0);
+#endif
         }
-        else if(f==Available)snprintf(line,sizeof(line),"B%u   Lower: review   Upper: later",unsigned(offered.load()));
-        else if(f==Failure)strcpy(line,"Update failed. Check Settings > System");
-        else strcpy(line,"Hold VOL: info    Hold CHECK: setup");
-        tft.drawString(line,160,229,2);
-        tft.setTextDatum(TL_DATUM);
+        return;
+    }
+    if(banner || painted==Available || painted==Review || painted==Failure){
+        if(f==Review || f==Available) {
+            const auto left=painted==Review ? reviewMs-(now-drawnAt.load()) : reviewMs;
+#if __has_include("MusePanel.h")
+            MusePanel::update(f==Review,unsigned(offered.load()),unsigned((left+999)/1000),true);
+#else
+            MuseHint::banner(tft,f==Review,unsigned(offered.load()),unsigned((left+999)/1000));
+#endif
+        } else {
+#if __has_include("MusePanel.h")
+            MusePanel::timer(f==Failure?"Update failed. Check Settings > System":
+                            "Hold VOL: info    Hold CHECK: setup",-1,0x0864,false);
+#else
+            const uint16_t color=banner?MuseHint::blue:TFT_BLACK;
+            tft.fillRect(0,218,320,22,color);
+            tft.setTextDatum(MC_DATUM);
+            tft.setTextColor(banner?TFT_BLACK:TFT_LIGHTGREY,color);
+            tft.drawString(f==Failure?"Update failed. Check Settings > System":
+                           "Hold VOL: info    Hold CHECK: setup",160,229,2);
+            tft.setTextDatum(TL_DATUM);
+#endif
+        }
         if(f!=painted)drawnAt=millis();
         if(f!=painted)Serial.printf("MUSE OTA screen %s\n",museUpdateState());
         lastDraw=now;

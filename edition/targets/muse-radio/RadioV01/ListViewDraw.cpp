@@ -1,3 +1,4 @@
+#if !__has_include("MusePanel.h")
 // Host-portable drawing of a ListView (LMS browser, settings menu). Uses only
 // TFT_eSPI calls that the host simulator implements (tools/lms-view-sim).
 #include <TFT_eSPI.h>
@@ -239,3 +240,5 @@ void drawListMarquee(TFT_eSPI& tft, const ListView& v, uint32_t elapsedMs)
   line.draw(sprite, textW + gap - offset, 0, textFont, uiOnAccent(), accent);
   sprite.pushSprite(x, top + titleH + v.selected * rowH + 4);
 }
+
+#endif

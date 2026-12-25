@@ -7,7 +7,12 @@
 
 namespace {
 constexpr uint32_t DISPLAY_HOLD_MS = 850;
+#if __has_include("MusePanel.h")
+// The consumer frees a single slot at 15 Hz. Allow for block boundaries.
+constexpr uint32_t CAPTURE_INTERVAL_MS = 30;
+#else
 constexpr uint32_t CAPTURE_INTERVAL_MS = 100;
+#endif
 constexpr size_t SOURCE_COUNT = static_cast<size_t>(AudioMode::Count);
 
 struct SourceStatus {

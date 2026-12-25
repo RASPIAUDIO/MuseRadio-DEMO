@@ -1,4 +1,5 @@
 #include "PlaybackDisplay.h"
+#include "MuseGraphics.h"
 #include "MuseText.h"
 #include "UiTheme.h"
 #include "MuseTransition.h"
@@ -45,6 +46,7 @@ const char* label(AudioMode source) {
   return "";
 }
 
+#if !MUSE_LVGL
 void drawLogo(TFT_eSPI& screen, AudioMode mode, const char* badge) {
   if (mode==AudioMode::Radio && badge) {
     // A station card is intentionally distinct from an album or a programme image.
@@ -180,6 +182,10 @@ bool drawControls(TFT_eSPI& screen, const PlaybackDisplayData& data, bool redraw
   return cleared;
 }
 
+#endif
+#if MUSE_LVGL
+void spectrum(const PlaybackDisplayData& data, uint8_t (&heights)[BAND_COUNT]) {
+#else
 void drawSpectrum(TFT_eSPI& screen, const PlaybackDisplayData& data, bool redraw) {
   static bool vuShown=false;
   if (MuseMix::analog) {
@@ -204,6 +210,7 @@ void drawSpectrum(TFT_eSPI& screen, const PlaybackDisplayData& data, bool redraw
     vuShown=false;
   }
   static uint8_t heights[BAND_COUNT] = {};
+#endif
   static AudioMode lastMode = AudioMode::Radio;
   static auto* work = static_cast<SpectrumWork*>(nullptr);
   if (!work && data.output.receivingPcm) {
@@ -222,6 +229,16 @@ void drawSpectrum(TFT_eSPI& screen, const PlaybackDisplayData& data, bool redraw
     for (size_t i = 0; i < AUDIO_SPECTRUM_SAMPLES; ++i) work->bins[2 * i] *= work->window[i];
     if (dsps_fft2r_fc32(work->bins, AUDIO_SPECTRUM_SAMPLES) == ESP_OK &&
         dsps_bit_rev_fc32(work->bins, AUDIO_SPECTRUM_SAMPLES) == ESP_OK) {
+#if MUSE_LVGL
+      MusePanel::sampled();
+      // Decay in wall time, independent of display refresh rate.
+      static uint32_t lastFall;
+      const uint32_t at = millis(), elapsed = at - lastFall;
+      const unsigned fall = std::min(31U, unsigned(elapsed / 50));
+      lastFall = at - elapsed % 50;
+#else
+      constexpr unsigned fall = 4;
+#endif
       float peakPower[BAND_COUNT] = {};
       size_t band = 0;
       for (size_t bin = 1; bin < AUDIO_SPECTRUM_SAMPLES / 2 && band < BAND_COUNT; ++bin) {
@@ -236,11 +253,12 @@ void drawSpectrum(TFT_eSPI& screen, const PlaybackDisplayData& data, bool redraw
         constexpr float SCALE = 4.0f / AUDIO_SPECTRUM_SAMPLES;
         const float db = 10.0f * log10f(peakPower[bandIndex] * SCALE * SCALE + 1e-8f);
         const uint8_t level = static_cast<uint8_t>(std::clamp((db + 65.0f) / 60.0f, 0.0f, 1.0f) * SPECTRUM_UP);
-        heights[bandIndex] = std::max(level, uint8_t(heights[bandIndex] > 4 ? heights[bandIndex] - 4 : 0));
+        heights[bandIndex] = std::max(level, uint8_t(heights[bandIndex] > fall ? heights[bandIndex] - fall : 0));
       }
     }
   }
 
+#if !MUSE_LVGL
   // Thin bars spread over the bands, mirrored below a centre line.
   static uint8_t previous[SPECTRUM_BARS] = {};
   constexpr int centre = SPECTRUM_Y + SPECTRUM_UP;
@@ -258,12 +276,36 @@ void drawSpectrum(TFT_eSPI& screen, const PlaybackDisplayData& data, bool redraw
     screen.fillRect(barX, centre + mirror, 2, SPECTRUM_DOWN - mirror, TFT_BLACK);
     previous[i] = height;
   }
+#endif
 }
 }
 
 const char* playbackSourceLabel(AudioMode source) { return label(source); }
 
 bool drawPlaybackDisplay(TFT_eSPI& screen, const PlaybackDisplayData& data, uint32_t now, bool redraw) {
+#if MUSE_LVGL
+  static auto previous=AudioMode::Count;
+  static bool covered,diag,analog;
+  static const char *badge;
+  static uint32_t last;
+  static int volume=-1;
+  const bool full=redraw||previous!=data.mode||diag!=data.diagnostics||analog!=MuseMix::analog;
+  const bool art=full||covered!=data.hasCover||badge!=data.stationBadge;
+  const bool fast = !data.diagnostics && !MuseMix::analog && data.output.receivingPcm;
+  if(!fast&&!art&&volume==data.volumePercent&&now-last<(data.diagnostics?750U:90U))return false;
+  last=now;volume=data.volumePercent;previous=data.mode;diag=data.diagnostics;
+  covered=data.hasCover;badge=data.stationBadge;analog=MuseMix::analog;
+  static uint8_t levels[BAND_COUNT]{};
+  static float position=0;
+  if(full) {position=0;std::fill_n(levels,BAND_COUNT,0);}
+  if(!diag&&analog){
+    float level=0;
+    if(!data.output.receivingPcm||audioPlaybackReadVu(data.mode,level))
+      position+=(level-position)*(level>position?0.72f:0.33f);
+  } else if(!diag) spectrum(data,levels);
+  MusePanel::playback(data,now,full,art,levels,SPECTRUM_UP,analog?position:-1.f);
+  return art&&!diag;
+#else
   static uint32_t textChangedAt = 0;
   static uint32_t diagnosticsAt = 0;
   static char lastTitle[192];
@@ -353,4 +395,5 @@ bool drawPlaybackDisplay(TFT_eSPI& screen, const PlaybackDisplayData& data, uint
   previousCover = data.hasCover;
   previousBadge = data.stationBadge;
   return repainted;
+#endif
 }

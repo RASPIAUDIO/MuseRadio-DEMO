@@ -4,6 +4,7 @@
 #include "PlaybackLayout.h"
 #include "LmsBrowser.h"
 #include <TFT_eSPI.h>
+#include "MuseTourView.h"
 #include <cstring>
 #define MC_DATUM 4
 #include <algorithm>
@@ -97,7 +98,7 @@ extern "C" void wifi_home() { wifiFromMenu=false; wizard.welcome(); page=Wireles
 extern "C" void open_settings() {
   wizard.welcome();
   settings.open(saved);
-  settings.setAboutLine(0,"Firmware","B49");
+  settings.setAboutLine(0,"Firmware","B61 preview");
   settings.setAboutLine(1,"Mode","PC preview");
   settings.setAboutLine(2,"Network","Offline");
   page = Settings;
@@ -158,6 +159,10 @@ extern "C" void preset(int n) {
 }
 
 extern "C" int get_page() { return page; }
+static unsigned tourFrame;
+extern "C" int tour_page() { return page==Settings ? settings.tour.page : MuseTour::Closed; }
+extern "C" void show_guide() { open_settings(); settings.tour.page=MuseTour::Stations; }
+extern "C" void guide_frame(unsigned n) { tourFrame=n%12; }
 extern "C" int get_source() { return source; }
 extern "C" int get_station() { return station; }
 extern "C" int get_idle_mode() { return saved.idleMode; }
@@ -183,7 +188,10 @@ extern "C" void render(unsigned char* rgb) {
     strcpy(view.message,"Offline menu preview");
     strcpy(view.detail,"Use esp-emu for this action");
   }
-  drawListView(lcd,view,nullptr);
+  if(tour_page()>=0) {
+    strcpy(view.title,"Button guide");
+    MuseTour::View(lcd).draw(tour_page(),tourFrame,true);
+  } else drawListView(lcd,view,nullptr);
   for (int y=STATUS_BAR_H;y<BODY_BOTTOM;y++) {
     for (uint16_t c:lcd.screen[y]) {
       *rgb++ = (c>>11)*255/31;

@@ -31,6 +31,10 @@ struct ListView {
   ListRow row[kListRows] = {};
   int listSize = 0;           // for the scrollbar: all items, 0 = no bar
   int listTop = 0;
+#if __has_include("MusePanel.h")
+  int8_t equalizer[10] = {};
+  int band = -1;
+#endif
   char message[80] = "";      // when set, replaces the list
   char detail[80] = "";
   uint16_t messageColor = 0xFFFF;

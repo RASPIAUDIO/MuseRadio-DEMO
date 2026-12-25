@@ -264,7 +264,8 @@ def test():
                     assert bool(a["ha"]["detecting"]) == b.jarvis
                     assert a["firmware"] == c["firmware"] and a["firmware"] in (
                         "2.0-squeezelite-b56", "2.0-squeezelite-b57", "2.0-squeezelite-b58",
-                        "2.0-squeezelite-b59", "2.0-squeezelite-b60"
+                        "2.0-squeezelite-b59", "2.0-squeezelite-b60", "2.0-squeezelite-b61",
+                        "2.0-squeezelite-b62"
                     )
                     page = b.api("/system")
                     assert all(

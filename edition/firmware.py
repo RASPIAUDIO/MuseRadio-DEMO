@@ -235,8 +235,10 @@ def main():
     commands.add_parser("lab-s3").add_argument("--toolchains", type=Path, default=ROOT / "toolchains.local.json")
     commands.add_parser("verify").add_argument("board", choices=board_choices)
     commands.add_parser("serve").add_argument("--port", type=int, default=8767)
-    ui = commands.add_parser("menu", help="Run the native B35 menu preview on Linux / WSL")
-    ui.add_argument("--settings", action="store_true", help="Start in Settings")
+    ui = commands.add_parser("menu", help="Run the native Muse menu preview on Linux / WSL")
+    entry = ui.add_mutually_exclusive_group()
+    entry.add_argument("--settings", action="store_true", help="Start in Settings")
+    entry.add_argument("--guide", action="store_true", help="Start in the interactive button guide")
     ui.add_argument("--scale", type=int, choices=[1,2,3], default=2)
     sim = commands.add_parser("simulate",help="Run the B35 Muse front panel on Linux / WSL")
     sim.add_argument("--lab",type=Path,required=True,help="esp-emu 1.4 lab")
@@ -251,6 +253,7 @@ def main():
     if args.command=="menu":
         cmd=[sys.executable,str(ROOT/"tools/emulator/fast_panel.py"),"--scale",str(args.scale)]
         if args.settings: cmd.append("--settings")
+        if args.guide: cmd.append("--guide")
         return subprocess.call(cmd)
     if args.command=="simulate":
         if args.lms and args.smoke: parser.error("Use virtual LMS during automated tests")

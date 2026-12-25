@@ -9,6 +9,7 @@
 #include <WebServer.h>
 #include <Wire.h>
 #include <TFT_eSPI.h>
+#include "MuseGraphics.h"
 #include <SPI.h>
 #include "Free_Fonts.h"
 #include <ESP32Encoder.h>
@@ -52,6 +53,7 @@ MuseRadioTransport::State MuseRadioTransport::state;
 #include "PlaybackDisplay.h"
 #include "RadioStationUpdates.h"
 #include "SettingsMenu.h"
+#include "MuseTourView.h"
 #include "MuseIdleSource.h"
 #include "MuseAlarm.h"
 #include "MuseWifiView.h"
@@ -558,6 +560,7 @@ static std::atomic<bool> screenForceIdle{false};    // the sleep timer ran out
 static std::atomic<bool> displayPlaying{false};
 static std::atomic<bool> clockDrawn{false};
 static SettingsValues uiSettings;                    // loaded in setup()
+static bool firstTourPending=false;
 static MuseAlarm alarmClock;
 static std::atomic<int> alarmGain{-1}, storeFavorite{-1};
 static std::atomic<bool> alarmSounding{false};
@@ -1365,6 +1368,9 @@ static void drawUsbDisplayProfileToggleScreen(bool enabled)
   wakeTftBacklight();
   setLocalUiDisplayOverride(LOCAL_UI_CAPTIVE_PORTAL, true);
   tft.setRotation(1);
+#if MUSE_LVGL
+  MusePanel::message("USB display",enabled?"Enabled":"Disabled","Restarting USB profile...");
+#else
   tft.fillScreen(TFT_BLACK);
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(TFT_CYAN, TFT_BLACK);
@@ -1373,6 +1379,7 @@ static void drawUsbDisplayProfileToggleScreen(bool enabled)
   tft.drawString(enabled ? "enabled" : "disabled", 160, 112, 4);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.drawString("Restarting USB profile...", 160, 158, 2);
+#endif
 }
 
 static void toggleUsbDisplayProfileAndRestart()
@@ -1427,7 +1434,7 @@ int32_t V;
 int32_t PV;
 int32_t S;
 int32_t VS;
-int N;
+uint32_t volumeShownAt;
 bool CLICK1E    = false;
 bool CLICK2E    = false;
 bool Mute_keyE    = false;
@@ -1461,10 +1468,14 @@ TFT_eSPI tft = TFT_eSPI();
 
 static void drawRestartingScreen()
 {
+#if MUSE_LVGL
+  MusePanel::message("Muse Radio","Restarting...","Please wait");
+#else
   tft.fillScreen(TFT_BLACK);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(uiAccent(), TFT_BLACK);
   tft.drawString("Restarting...", 160, 120, 4);
+#endif
 }
 
 DNSServer captiveDns;
@@ -2389,12 +2400,21 @@ static void registerSetupRoutes()
   captiveServer.onNotFound(captiveHandleNotFound);
 }
 
+static std::atomic<int> batteryPercent{-1};
+static std::atomic<bool> batteryOnUsb{false};
+static std::atomic<bool> statusBarDirty{true};
+static std::atomic<bool> footerDirty{true};
 static void drawPortalBattery();
 
 static void drawCaptivePortalScreen()
 {
   wakeTftBacklight();
   tft.setRotation(1);
+#if MUSE_LVGL
+  const auto payload=captiveWifiQrPayload();
+  MusePanel::portal(captiveApName.c_str(),CAPTIVE_AP_PASSWORD,wifiFailText,
+                    captiveReturnToRadioEnabled,batteryPercent.load(),batteryOnUsb.load(),payload.c_str());
+#else
   tft.setTextSize(1);
   tft.setTextPadding(0);
   MuseWifi::View<TFT_eSPI> view{tft};
@@ -2407,10 +2427,14 @@ static void drawCaptivePortalScreen()
   for (int y=0;y<code.size;y++)
     for(int x=0;x<code.size;x++)
       if(qrcode_getModule(&code,x,y)) tft.fillRect(21+3*x,45+3*y,3,3,TFT_BLACK);
+#endif
 }
 
 static void drawWifiPage(bool reveal) {
   if (!wifiSetup.active()) { drawCaptivePortalScreen(); return; }
+#if MUSE_LVGL
+  MusePanel::manual(wifiSetup,reveal);
+#else
   // Release the full-screen buffer before station playback starts.
   TFT_eSprite frame(&tft);
   if (psramFound() && frame.createSprite(320,240)) {
@@ -2423,9 +2447,13 @@ static void drawWifiPage(bool reveal) {
     MuseWifi::View<TFT_eSPI> view{tft};
     view.manual(wifiSetup,reveal);
   }
+#endif
 }
 
 static void drawWifiHint(unsigned frame) {
+#if MUSE_LVGL
+  if(!wifiSetup.active())MusePanel::portal(nullptr,nullptr,nullptr,false,0,false,nullptr,frame+1);
+#else
   const bool welcome=!wifiSetup.active();
   if (!welcome && wifiSetup.page!=MuseWifi::Page::List) return;
   TFT_eSprite hint(&tft);
@@ -2434,6 +2462,7 @@ static void drawWifiHint(unsigned frame) {
   view.motion(welcome,frame);
   hint.pushSprite(welcome?257:253,welcome?63:32);
   hint.deleteSprite();
+#endif
 }
 
 static void startWifiCaptivePortal()
@@ -3582,8 +3611,14 @@ static const NetworkAudioHooks networkAudioHooks{
 };
 #endif
 
+#if MUSE_LVGL
+static bool animateSpectrum;
+#endif
 static void servicePlaybackDisplay(bool canDraw)
 {
+#if MUSE_LVGL
+  animateSpectrum = false;
+#endif
   static bool repaint = true;
   const bool infoToggle = audioInfoToggle.exchange(false);
   // Another screen took the body (stations, browser, settings, clock): the
@@ -3604,7 +3639,9 @@ static void servicePlaybackDisplay(bool canDraw)
     // Another screen (station select, browser, info) used the body.
     stationScreenShown = false;
     tft.setRotation(1);
+#if !MUSE_LVGL
     tft.fillRect(0, STATUS_BAR_H, 320, BODY_BOTTOM - STATUS_BAR_H, TFT_BLACK);
+#endif
   }
 
   const uint32_t now = millis();
@@ -3631,6 +3668,19 @@ static void servicePlaybackDisplay(bool canDraw)
   const PlaybackLabels labels = playbackSources[static_cast<size_t>(source)];
   portEXIT_CRITICAL(&playbackLabelsLock);
   const auto output = audioPlaybackSnapshot(source, now);
+#if MUSE_LVGL
+  animateSpectrum = screenLit() && !audioInfoVisible && output.receivingPcm && !MuseMix::analog;
+#if ENABLE_MUSE_LMS
+  // A healthy 48 kHz AAC stream writes roughly every 21 ms. Yield the next
+  // spectrum update if the radio writer has fallen more than two blocks behind.
+  if (animateSpectrum && !repaint && source == AudioMode::Radio && output.outputRate >= 44100 &&
+      !MuseRadioTransport::state.stopped &&
+      int32_t(now - museRadioLastWriteMs()) > 52) {
+    animateSpectrum = false;
+    return;
+  }
+#endif
+#endif
   PlaybackDisplayData data{source, labels.title, labels.subtitle, output.codec, nullptr, nullptr, 0,
                            output, audioInfoVisible, false};
   switch (source) {
@@ -4578,10 +4628,16 @@ static void selectSavedStation(int presetIndex)
   if (!stationSlotHasUrl(presetIndex)) {
     wakeTftBacklight();
     tft.setRotation(1);
+#if MUSE_LVGL
+    MusePanel::message("Favourites",("Preset " + String(presetIndex+1) + " empty").c_str(),"Hold the button to save a station",true);
+    statusBarDirty=true;
+    footerDirty=true;
+#else
     tft.fillRect(80, 90, 240, 60, TFT_BLACK);
     tft.setTextDatum(TC_DATUM);
     tft.setTextColor(TFT_RED, TFT_BLACK);
     tft.drawString(("Preset " + String(presetIndex + 1) + " empty").c_str(), 180, 105, 4);
+#endif
     emptyPresetAt = millis();
     printf("ADC preset %d ignored: empty\n", presetIndex + 1);
     return;
@@ -4623,6 +4679,9 @@ static void drawStationSelectScreen()
   toDisplay = 0;
   jaugeB = false;   // toDisplay no longer counts the volume bar down: hide it now
   wakeTftBacklight();
+#if MUSE_LVGL
+  stationScreenShown=true;
+#else
   // A vertical scroller: the choice in the middle between accent lines, two
   // stations on each side, smaller and dimmer the further they are.
   const uint16_t azure = uiAccent();
@@ -4642,6 +4701,7 @@ static void drawStationSelectScreen()
     tft.drawString("Turn: choose   Press: play", 160, BODY_BOTTOM - 18, 2);
     stationScreenShown = true;
   }
+#endif
   const int slot = S / 2;
   // The slots at ranks -2..2, nearest first; -1 once a side runs into a
   // station already shown (fewer than five stations).
@@ -4657,6 +4717,16 @@ static void drawStationSelectScreen()
       else ranks[2 + side * k] = at[s];
     }
   }
+#if MUSE_LVGL
+  char titles[5][RADIO_NAME_MAX]{};
+  const char* names[5]{};
+  for(int j=0;j<5;j++){
+    names[j]=titles[j];
+    if(j==2&&!stationSlotHasUrl(slot))snprintf(titles[j],sizeof titles[j],"Preset %d empty",slot+1);
+    else if(ranks[j]>=0&&stationSlotHasUrl(ranks[j]))snprintf(titles[j],sizeof titles[j],"%s",Rname(ranks[j]));
+  }
+  MusePanel::station(names,slot,MS+1);
+#else
   // Each name is drawn over the old one with a padded background: no flash.
   tft.setTextPadding(296);
   for (int r = 0; r < 5; r++) {
@@ -4672,6 +4742,7 @@ static void drawStationSelectScreen()
     }
   }
   tft.setTextPadding(0);
+#endif
 }
 
 /////////////////////////////////////////////////////////////////////
@@ -4843,10 +4914,6 @@ static void jack(void* data)
 // Status bar (Wi-Fi strength, firmware version, battery) and button hints.
 // Drawn by loop() only; the battery task just measures.
 ////////////////////////////////////////////////////////////////////
-static std::atomic<int> batteryPercent{-1};
-static std::atomic<bool> batteryOnUsb{false};
-static std::atomic<bool> statusBarDirty{true};
-static std::atomic<bool> footerDirty{true};
 
 static int wifiBars()
 {
@@ -4927,6 +4994,28 @@ static void drawStatusSource(int source)
 
 static void drawStatusBar(bool force)
 {
+#if MUSE_LVGL
+  static int lastVol=-1,lastSource=-1;
+  static auto lastMic=MuseMicIcon::State::Off;
+  static uint32_t checkedAt=0;
+  static int lastLevel=-2,lastBars=-3;
+  static bool lastUsb=false;
+  const auto& duplex=MuseDuplex::control;
+  const auto mic=MuseMicIcon::select(MuseHA::wakeListening(),duplex.mode==MuseDuplex::Mode::Mic,
+        duplex.streaming,duplex.frames.load(),MuseHA::micSending(),usbMicInUse());
+  const int source=statusSource.load(), percent=batteryPercent.load(), volume=vol;
+  const bool usb=batteryOnUsb.load();
+  if(!force && source==lastSource && mic==lastMic && volume==lastVol && millis()-checkedAt<2000)return;
+  checkedAt=millis();
+  const int bars=mode=='0'?-2:wifiBars();
+  if(!force && source==lastSource && mic==lastMic && volume==lastVol &&
+       bars==lastBars && percent==lastLevel && usb==lastUsb)return;
+  char pin[28]{};
+  if(sendspinCompact)snprintf(pin,sizeof pin,"Sendspin PIN %s",sendspinDigits);
+  const char* label=sendspinCompact?pin:source<0?"":playbackSourceLabel(static_cast<AudioMode>(source));
+  MusePanel::bar(bars,percent,usb,int(mic),label,(volume*100+maxVol/2)/maxVol);
+  lastMic=mic;lastVol=volume;lastSource=source;lastBars=bars;lastLevel=percent;lastUsb=usb;
+#else
   static uint32_t checkedAt = 0;
   static int shownBars = -2, shownBattery = -2, shownSource = -2;
   const int source = statusSource.load();
@@ -4958,6 +5047,7 @@ static void drawStatusBar(bool force)
   if (force || battery != shownBattery) drawBatteryIcon(percent, usb);
   shownBars = bars;
   shownBattery = battery;
+#endif
 }
 
 // What buttons 1, 2, 3 do, above each of them: the presets they play, or
@@ -4967,6 +5057,11 @@ static void drawFooterHints(int mode)
 {
   static const char* const labels[][3] = {{"", "", ""}, {"Home", "Playing", "Back"}, {"Exit", "Select", "Back"},
                                           {"Menu", "Previous", "Next"}};
+#if MUSE_LVGL
+  char items[3][RADIO_NAME_MAX]{};
+  for(int i=0;i<3;i++)snprintf(items[i],sizeof items[i],"%s",mode==HINTS_PRESETS?Rname(i):labels[mode][i]);
+  MusePanel::hints(items[0],items[1],items[2],mode==HINTS_PRESETS&&statusSource==int(AudioMode::Radio)?station:-1);
+#else
   tft.setRotation(1);
   tft.fillRect(0, BODY_BOTTOM, 320, 240 - BODY_BOTTOM, TFT_BLACK);
   tft.setTextDatum(TC_DATUM);
@@ -4976,6 +5071,7 @@ static void drawFooterHints(int mode)
     if (name.length() > 16) name = name.substring(0, 15) + ".";
     tft.drawString(name.length() ? name : String("Preset ") + (i + 1), 63 + i * 97, FOOTER_Y + 6, 1);
   }
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -5113,10 +5209,14 @@ void retrieveDisplay(void)
   startPeripheralTask(displayONOFF, "displayONOFF", displayONOFFH);
   // write station name
   tft.setRotation(1);
+#if MUSE_LVGL
+  MusePanel::message("Radio",Rname(station),"Connecting...");
+#else
   tft.fillRect(80, 90, 240, 60, TFT_BLACK);
   tft.setTextColor(TFT_STATION);
   tft.setTextDatum(TC_DATUM);
   tft.drawString(Rname(station), 180, 105, 4);
+#endif
   jaugeB = false; // The playback renderer restores all controls together.
 
 }
@@ -5341,6 +5441,14 @@ void setup() {
   debugPrintf("screen init...\n");
   //  tft.init();
   tft.setRotation(1);
+#if MUSE_LVGL
+  if (!MusePanel::begin(tft)) {
+    debugPrintf("LVGL allocation failed\n");
+    tft.fillScreen(TFT_BLACK);
+    tft.setTextColor(TFT_WHITE,TFT_BLACK);
+    tft.drawString("Display unavailable. Restart Muse.",8,100,2);
+  }
+#endif
 #if ENABLE_MUSE_LMS
   if (auto* startup = MuseStartup::load()) {
     const bool swap = tft.getSwapBytes();
@@ -5352,10 +5460,14 @@ void setup() {
   } else
 #endif
   {
+#if MUSE_LVGL
+    MusePanel::logo(version);
+#else
     tft.fillScreen(TFT_WHITE);
     drawImage("/Raspiaudio.png", 0, 0);
     tft.setTextColor(TFT_WHITE);
     tft.drawString(version, 308 - tft.textWidth(version, 2), 220, 2);
+#endif
   }
   backlightOn();
   delay(2000);
@@ -5410,6 +5522,12 @@ void setup() {
   wifiJoinReport.start();
   const bool wifiJoined = !wifiSetupPortalNeeded && MuseJoin::join(bootJoin,wifiList,wifiCount);
   const int joinReason=wifiJoinReport.finish();
+  // Arm before provisioning and consume only after Wi-Fi actually joins.
+  // Existing owners with saved networks can replay the guide from Settings.
+  const int tourMarker=loadStoredInt("/btnGuide",-1,1,2);
+  const int nextTourMarker=MuseTour::nextMarker(tourMarker,wifiCount==0,wifiJoined);
+  if(nextTourMarker!=tourMarker && saveStoredInt("/btnGuide",nextTourMarker))
+    firstTourPending=nextTourMarker==MuseTour::Seen;
   if (!wifiSetupPortalNeeded && !wifiJoined) {
     MuseJoin::format(wifiFailText,sizeof wifiFailText,joinReason);
     debugPrintf("WiFi failed: %s\n", wifiFailText);
@@ -5678,6 +5796,9 @@ static bool serviceSendspinCode(bool roomForCard)
   if (card && !changed) return true;
   card=true;
   const uint16_t bg=0x10E4;
+#if MUSE_LVGL
+  MusePanel::pin(sendspinDigits);
+#else
   tft.setRotation(1);
   tft.fillRect(0,STATUS_BAR_H,320,218-STATUS_BAR_H,TFT_BLACK);
   tft.fillRoundRect(7,30,306,182,12,bg);
@@ -5692,6 +5813,7 @@ static bool serviceSendspinCode(bool roomForCard)
   tft.setTextSize(1);
   tft.setTextColor(TFT_CYAN,bg);
   tft.drawString("Only if you requested pairing",160,187,2);
+#endif
   return true;
 }
 
@@ -5722,6 +5844,9 @@ static bool serviceAmpNotice(bool available)
   displayON();
   settingsRepaint=true;
   const uint16_t bg=0x10E4;
+#if MUSE_LVGL
+  MusePanel::notice(MuseSpeaker::label(mode),mode==MuseSpeaker::ClassD?"Default":"Experimental");
+#else
   tft.setRotation(1);
   tft.fillRect(0,STATUS_BAR_H,320,218-STATUS_BAR_H,TFT_BLACK);
   tft.fillRoundRect(7,30,306,182,12,bg);
@@ -5738,6 +5863,7 @@ static bool serviceAmpNotice(bool available)
   tft.setTextColor(TFT_WHITE,bg);
   tft.drawString("Switch back ON",160,193,4);
   tft.setTextDatum(TL_DATUM);
+#endif
   return true;
 }
 #endif
@@ -5820,6 +5946,16 @@ void museUiStatus(cJSON* obj)
 {
   if (!obj) return;
   cJSON_AddBoolToObject(obj,"menu",museUiBusy());
+#if MUSE_LVGL
+  cJSON_AddNumberToObject(obj,"lvgl_peak",MusePanel::peak());
+  cJSON_AddNumberToObject(obj,"lvgl_stack",MusePanel::stackFree());
+  cJSON_AddNumberToObject(obj,"lvgl_frames",MusePanel::frames());
+  cJSON_AddNumberToObject(obj,"lvgl_fft",MusePanel::fftFrames());
+  cJSON_AddNumberToObject(obj,"lvgl_spectrum",MusePanel::spectrumFrames());
+  cJSON_AddNumberToObject(obj,"lvgl_busy_us",MusePanel::busyUs());
+  cJSON_AddNumberToObject(obj,"lvgl_max_us",MusePanel::maxUs());
+  cJSON_AddNumberToObject(obj,"lvgl_misses",MusePanel::misses());
+#endif
   const int screen = screenState.load();
   cJSON_AddStringToObject(obj,"screen",screen == SCREEN_ON ? "on" : screen == SCREEN_CLOCK ? "clock" : "off");
   cJSON_AddBoolToObject(obj,"playing",displayPlaying.load());
@@ -5909,6 +6045,10 @@ static void settingsMenuKey(ListKey key)
 {
   settingsInputMs = millis();
   displayON();
+  if(settingsMenu.tour.active()) {
+    if(settingsMenu.key(key)==SettingsResult::Close) closeSettingsMenu();
+    return;
+  }
 #if ENABLE_MUSE_LMS
   if (ampNoticeVisible.exchange(false) && key==ListKey::Select) return;
   const bool wasMulti=settingsMenu.multi.open();
@@ -5916,6 +6056,7 @@ static void settingsMenuKey(ListKey key)
   const bool confirmWord = key==ListKey::Select && settingsMenu.editingWakeWord();
 #endif
   const SettingsResult result = settingsMenu.key(key);
+  if(settingsMenu.tour.active()) { settingsRepaint=true; return; }
 #if ENABLE_MUSE_LMS
   if (wasMulti || settingsMenu.multi.open()) {
     Multiroom::service(settingsMenu.multi,millis());
@@ -6045,7 +6186,8 @@ static bool serviceSettingsMenuInput(int remoteStep)
     settingsMenuOpen.store(false);
     return false;
   }
-  if (millis() - settingsInputMs >= (settingsMenu.multi.pending()?120000U:kSettingsIdleCloseMs)) {
+  if (millis() - settingsInputMs >= (settingsMenu.multi.pending()?120000U:
+                                     settingsMenu.tour.active()?60000U:kSettingsIdleCloseMs)) {
     closeSettingsMenu();
     return false;
   }
@@ -6130,21 +6272,30 @@ static bool serviceIdleClock(bool allowed)
   char text[40];
   if (valid) snprintf(text, sizeof text, "%02d:%02d", t.tm_hour, t.tm_min);
   else snprintf(text, sizeof text, "--:--");
+#if MUSE_LVGL
+  char digits[12];snprintf(digits,sizeof digits,"%.10s",text);
+#else
   tft.setTextDatum(MC_DATUM);
   tft.setTextPadding(300);
   tft.setTextColor(uiAccent(), TFT_BLACK);
   tft.drawString(text, 160, 96, 8);
+#endif
   static const char* const days[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
   static const char* const months[] = {"January", "February", "March", "April", "May", "June", "July",
                                        "August", "September", "October", "November", "December"};
   if (valid) snprintf(text, sizeof text, "%s %d %s", days[t.tm_wday], t.tm_mday, months[t.tm_mon]);
   else snprintf(text, sizeof text, "Waiting for the time");
+#if MUSE_LVGL
+  const int source=statusSource.load();
+  MusePanel::clock(digits,text,source>=0?playbackSourceLabel(static_cast<AudioMode>(source)):"");
+#else
   tft.setTextColor(0x8410, TFT_BLACK);
   tft.drawString(text, 160, 160, 4);
   const int source = statusSource.load();
   tft.setTextColor(0x4208, TFT_BLACK);
   tft.drawString(source >= 0 ? playbackSourceLabel(static_cast<AudioMode>(source)) : "", 160, 208, 2);
   tft.setTextPadding(0);
+#endif
   return true;
 }
 
@@ -6197,6 +6348,22 @@ static void sleepTimerExpired()
 
 static void drawSettingsMenu()
 {
+  if(settingsMenu.tour.active()) {
+    static int lastPage=MuseTour::Closed;
+    static uint32_t lastFrame=0;
+    const uint32_t frame=millis()/300;
+    const int page=settingsMenu.tour.page;
+    const bool full=settingsRepaint || lastPage!=page;
+#if MUSE_LVGL
+    if(full||frame!=lastFrame)MusePanel::guide(page,frame%12,full);
+#else
+    if(full || frame!=lastFrame) MuseTour::View(tft).draw(page,frame%12,full);
+#endif
+    lastFrame=frame;
+    lastPage=page;
+    settingsRepaint=false;
+    return;
+  }
   static ListView shown;
   static uint32_t aboutAt = 0;
   // Live readings, once a second: often enough, and calm to look at.
@@ -6393,11 +6560,15 @@ static bool duplexFooter(bool visible) {
       const auto seconds=(alarmClock.deadline-millis()+999)/1000;
       snprintf(text,sizeof text,"Snooze %02u:%02u    3 Stop",unsigned(seconds/60),unsigned(seconds%60));
     }
+#if MUSE_LVGL
+    MusePanel::timer(text,-1,0xFCE0,false);
+#else
     tft.fillRect(0,218,320,22,0xFCE0);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(TFT_BLACK,0xFCE0);
     tft.drawString(text,160,229,2);
     tft.setTextDatum(TL_DATUM);
+#endif
     previous=bannerId;
     lastDraw=millis();
     return true;
@@ -6410,11 +6581,15 @@ static bool duplexFooter(bool visible) {
       ) {
     const int id=30+int(hint);
     if (previous!=id || millis()-lastDraw>=350) {
+#if MUSE_LVGL
+      MusePanel::timer(MuseGestures::text(hint),-1,0x0864,false);
+#else
       tft.fillRect(0,218,320,22,0x0864);
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(TFT_WHITE,0x0864);
       tft.drawString(MuseGestures::text(hint),160,229,2);
       tft.setTextDatum(TL_DATUM);
+#endif
       previous=id;
       lastDraw=millis();
     }
@@ -6434,6 +6609,10 @@ static bool duplexFooter(bool visible) {
       if (previous<10) displayON();
       uint16_t color=listening ? TFT_RED : TFT_NAVY;
       using Gauge = MuseHA::TimerGauge;
+#if MUSE_LVGL
+      const uint16_t ink=gauge.state==Gauge::Finished?0x370F:gauge.state==Gauge::Paused?0xFDC6:0x2E9F;
+      MusePanel::timer(line,gauge.state==Gauge::Hidden?-1:int(gauge.permille),ink,listening);
+#else
       // Compose each timer frame before sending it to the LCD. If the
       // small sprite cannot be allocated, keep the ordinary text banner.
       static TFT_eSprite timerStrip(&tft);
@@ -6456,6 +6635,7 @@ static bool duplexFooter(bool visible) {
         tft.drawString(line,160,229,2);
         tft.setTextDatum(TL_DATUM);
       }
+#endif
       previous=10+int(listening);
       lastDraw=millis();
     }
@@ -6473,15 +6653,21 @@ static bool duplexFooter(bool visible) {
   if (state && (state!=previous || millis()-lastDraw>=500)) {
     const bool menu=m==Mode::Menu;
     const uint16_t bg=m==Mode::Off ? TFT_BLACK : (live ? TFT_RED : TFT_ORANGE);
+#if !MUSE_LVGL
     tft.fillRect(0,218,320,22,bg);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(live?TFT_WHITE:(state?TFT_BLACK:TFT_LIGHTGREY),bg);
+#endif
     const char* text=menu ? "Share: 1 USB PC   2 MIC   3 Cancel" :
         m==Mode::Usb ? (live ? "LIVE USB to MA   CHECK: stop" : "USB armed   CHECK: stop") :
         m==Mode::Mic ? (live ? "LIVE MIC to MA   CHECK: stop" : "MIC armed   CHECK: stop") :
         "Hold CHECK for Settings";
+#if MUSE_LVGL
+    MusePanel::timer(text,-1,bg,live);
+#else
     tft.drawString(text,160,229,2);
     tft.setTextDatum(TL_DATUM);
+#endif
     lastDraw=millis();
     previous=state;
   }
@@ -6641,6 +6827,9 @@ void startOnlineServices() {
 }
 
 void loop() {
+#if MUSE_LVGL
+  const uint32_t cycleBegan = micros();
+#endif
 
   debugLogService();
 #if ENABLE_MUSE_NETWORK_AUDIO
@@ -6738,6 +6927,14 @@ void loop() {
   if (sleepAtMs && (int32_t)(millis() - sleepAtMs) >= 0) {
     sleepAtMs = 0;
     sleepTimerExpired();
+  }
+  if(firstTourPending && !clockShown && !captivePortalApReady && !BSettings && !Bdonate &&
+     !usbDisplayPlaybackActive && !usbDisplayActive()) {
+    firstTourPending=false;
+    if(!alarmSounding && !settingsMenuOpen.load() && !audioInfoVisible && !modSta) {
+      openSettingsMenu();
+      settingsMenu.tour.page=MuseTour::Stations;
+    }
   }
   const bool settingsPage = serviceSettingsMenuInput(remoteStep);
   // Audio diagnostics: any button closes it, and the press does nothing else.
@@ -7048,7 +7245,7 @@ void loop() {
     //  station search via encoder
     ////////////////////////////////////////////////////////////////////////
     S = staEncoder.getCount();
-    delay(50);
+    if (S != VS) delay(50);
     if ((S != VS) && (S == staEncoder.getCount()))
     {
       printf(">>>> %d\n", S);
@@ -7151,13 +7348,12 @@ void loop() {
         break;
       case 3:
         jaugeB = true;
-        N = 0;
+        volumeShownAt = millis();
         toDisplay = 4;
         break;
       case 4 :
         //
-        N++;
-        if (N > 20)toDisplay = 2;
+        if (uint32_t(millis() - volumeShownAt) >= 3200) toDisplay = 2;
         break;
     }
 
@@ -7237,6 +7433,24 @@ void loop() {
                          );
 #if ENABLE_MUSE_LMS
   duplexFooter(!captivePortalApReady && !BSettings && !Bdonate && !usbDisplayBusy);
+#endif
+#if MUSE_LVGL
+  // Pace the visible spectrum from a fixed clock. Include the drawing time
+  // in the budget and never busy-wait or catch up a backlog after a stall.
+  static uint32_t deadlineUs;
+  static bool pacing;
+  if (animateSpectrum) {
+    constexpr int32_t period = 66667;
+    if (!pacing) deadlineUs = cycleBegan;
+    pacing = true;
+    deadlineUs += period;
+    const uint32_t nowUs = micros();
+    int32_t left = int32_t(deadlineUs - nowUs);
+    if (left < -period / 2) { deadlineUs = nowUs; left = 0; }
+    delay(left > 8000 ? (left + 500) / 1000 : 8);
+    return;
+  }
+  pacing = false;
 #endif
   delay(100);
 }

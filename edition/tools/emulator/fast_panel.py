@@ -26,9 +26,10 @@ def compile_ui():
                                     ("SettingsMenu", "ListViewDraw", "UiTheme", "LmsBrowser")]
     cache = Path.home() / ".cache/muse-radio"
     cache.mkdir(parents=True, exist_ok=True, mode=0o700)
-    lib = cache / "b50-menu.so"
+    lib = cache / "b61-menu.so"
     deps = code + [HERE/"wifi_canvas.h",libs/"QRCode/src/qrcodeR.c",libs/"QRCode/src/qrcodeR.h",include[0]/"TFT_eSPI.h", libs/"TFT_eSPI/Fonts/Font16.c"]
     deps += [src/(name+".h") for name in ("MuseEqualizer","MuseRoom","MuseRoomPanel","MuseCalibration","MuseIdle","SettingsMenu","UiTheme","LmsBrowser","ListView","PlaybackLayout","MuseVu","MuseWifiSetup","MuseWifiView")]
+    deps += [src/"MuseTour.h",src/"MuseTourView.h",src/"MuseMultiroom.h"]
     if not lib.exists() or any(p.stat().st_mtime_ns > lib.stat().st_mtime_ns for p in deps):
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             out = Path(tmp) / lib.name
@@ -39,7 +40,7 @@ def compile_ui():
             os.replace(out, lib)
     ui = ctypes.CDLL(str(lib))
     ui.get_title.restype = ctypes.c_char_p
-    for func in (ui.open_settings, ui.check_tap, ui.input_key, ui.preset, ui.render, ui.wifi_draw, ui.wifi_home, ui.wifi_reset):
+    for func in (ui.open_settings, ui.check_tap, ui.input_key, ui.preset, ui.render, ui.wifi_draw, ui.wifi_home, ui.wifi_reset, ui.show_guide, ui.guide_frame):
         func.restype = None
     return ui
 
@@ -61,7 +62,9 @@ class FastPanel(FrontPanel):
         self.consumed = False
         self.last = time.monotonic()
         self.make_window(args, offline=True)
-        self.root.title("Muse Radio B50  •  Fast UI  •  Offline")
+        self.root.title("Muse Radio B61  •  Fast UI  •  Offline")
+        if getattr(args, "guide", False):
+            self.ui.show_guide()
         self.draw()
 
     def open_settings(self):
@@ -147,6 +150,8 @@ class FastPanel(FrontPanel):
                 self.reveal=False
                 self.last=time.monotonic()
             self.draw()
+        elif self.ui.tour_page()>=0 and time.monotonic()-self.last < 60:
+            self.draw()
         elif self.ui.get_page()!=PLAY and time.monotonic()-self.last >= 30:
             if self.ui.get_page()==SETTINGS:
                 self.ui.input_key(HOME)
@@ -170,6 +175,7 @@ class FastPanel(FrontPanel):
             img=Image.frombytes("RGB",(320,240),self.wifi.raw)
             label="Wi-Fi demo  /  Use sample text only"
         elif page != PLAY:
+            self.ui.guide_frame(int(time.monotonic()/0.3))
             self.ui.render(self.body)
             img.paste(Image.frombytes("RGB",(320,196),self.body.raw),(0,24))
             label = "1 Exit    2 Select    3 Back"
@@ -210,4 +216,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scale",type=int,choices=[1,2,3],default=2)
     parser.add_argument("--settings",action="store_true")
+    parser.add_argument("--guide",action="store_true",help="Preview the first-use button guide")
     FastPanel(parser.parse_args()).root.mainloop()

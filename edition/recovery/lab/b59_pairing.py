@@ -1,7 +1,7 @@
 """Read the PIN from emulated LCD pixels on a stock player. No firmware test hooks.
 
 Run in an empty directory inside unshare -Urn, with the b41_sim.py prerequisites
-plus Pillow. Arguments: LAB WEB BUILD SEED 20 LAB_MP3 [--cancel] [--clock | --menu] [--b58 | --b60].
+plus Pillow. Arguments: LAB WEB BUILD SEED 20 LAB_MP3 [--cancel] [--clock | --menu] [--b58 | --b60 | --b62].
 Use a local synthetic speech fixture. Only the disposable lab radio sees the
 server. The PIN is never printed. Any screenshots stay in the lab directory.
 """
@@ -66,6 +66,24 @@ class Display(LcdView):
 
 
 def digit_shapes():
+    if "--b62" in sys.argv:
+        # Compare the LCD to the exact two-bit glyphs of the LVGL PIN card.
+        name = "muse15.c" if menu else "muse54.c"
+        font = (Path(__file__).resolve().parents[1] / "graphics/fonts" / name).read_text()
+        dims = re.findall(r"\.adv_w = (\d+), \.box_w = (\d+), \.box_h = (\d+)", font)
+        shapes = {}
+        for i in range(10):
+            advance,w,h = map(int,dims[i+(17 if menu else 6)])
+            body = font.split(f"/* U+003{i} ",1)[1].split("*/",1)[1].split("/*",1)[0]
+            pixels = bytes(255 if (int(b,16)>>shift)&3 == 3 else 0
+                           for b in re.findall(r"0x[0-9a-fA-F]+",body) for shift in (6,4,2,0))
+            glyph = Image.frombytes("L",(w,h),pixels[:w*h])
+            if menu:
+                shapes[str(i)] = (glyph.tobytes(), w, (advance+8)//16)
+            else:
+                shapes[glyph.crop(glyph.getbbox()).tobytes()] = str(i)
+        assert len(shapes)==10
+        return shapes
     # Build templates from TFT_eSPI's own font 4. Every digit occupies 14x26.
     src = Path(__file__).resolve().parents[2] / "targets/muse-radio/libraries/TFT_eSPI/Fonts"
     font = (src / "Font32rle.c").read_text()
@@ -93,6 +111,32 @@ def digit_shapes():
 def read_pin(image, shapes):
     # All six cells must match in full. A partially painted code is ignored.
     red = image.getchannel("R").point(lambda x: 255 if x > 235 else 0)
+    if "--b62" in sys.argv and menu:
+        # Header keeps the menu visible. Read proportional digits after "PIN ".
+        x = 70
+        digits = ""
+        for _ in range(6):
+            for char,(bits,w,advance) in shapes.items():
+                if red.crop((x,8,x+w,18)).tobytes() == bits:
+                    digits += char
+                    x += advance
+                    break
+            else:
+                return ""
+        return digits
+    if "--b62" in sys.argv and not menu:
+        band = red.crop((0,103,320,165))
+        cols = list(band.getprojection()[0]) + [0]
+        start = None
+        digits = ""
+        for x,lit in enumerate(cols):
+            if lit and start is None:
+                start = x
+            if not lit and start is not None:
+                cell = band.crop((start,0,x,band.height))
+                digits += shapes.get(cell.crop(cell.getbbox()).tobytes(),"?")
+                start = None
+        return digits if len(digits)==6 and digits.isdigit() else ""
     if menu:
         for start in range(170, 200):
             digits = "".join(shapes.get(red.crop((x, 4, x+8, 20)).tobytes(), "")
@@ -121,7 +165,8 @@ def listen(lcd):
 
 async def run(lcd):
     state = await b.wait(lambda s: s["lms"]["uptime"] >= 12 and s["audio"]["source"] == "radio", 120)
-    assert state["firmware"] == ("2.0-squeezelite-b58" if "--b58" in sys.argv else
+    assert state["firmware"] == ("2.0-squeezelite-b62" if "--b62" in sys.argv else
+                                  "2.0-squeezelite-b58" if "--b58" in sys.argv else
                                   "2.0-squeezelite-b60" if "--b60" in sys.argv else "2.0-squeezelite-b59")
     print("Booted", state["firmware"], "LCD transfers", lcd.transfers)
     assert not state["display"]["menu"] and not state["sendspin"]["pairings"]
