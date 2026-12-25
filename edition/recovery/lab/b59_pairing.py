@@ -1,7 +1,7 @@
 """Read the PIN from emulated LCD pixels on a stock player. No firmware test hooks.
 
 Run in an empty directory inside unshare -Urn, with the b41_sim.py prerequisites
-plus Pillow. Arguments: LAB WEB BUILD SEED 20 LAB_MP3 [--cancel] [--clock | --menu] [--b58].
+plus Pillow. Arguments: LAB WEB BUILD SEED 20 LAB_MP3 [--cancel] [--clock | --menu] [--b58 | --b60].
 Use a local synthetic speech fixture. Only the disposable lab radio sees the
 server. The PIN is never printed. Any screenshots stay in the lab directory.
 """
@@ -121,7 +121,8 @@ def listen(lcd):
 
 async def run(lcd):
     state = await b.wait(lambda s: s["lms"]["uptime"] >= 12 and s["audio"]["source"] == "radio", 120)
-    assert state["firmware"] == ("2.0-squeezelite-b58" if "--b58" in sys.argv else "2.0-squeezelite-b59")
+    assert state["firmware"] == ("2.0-squeezelite-b58" if "--b58" in sys.argv else
+                                  "2.0-squeezelite-b60" if "--b60" in sys.argv else "2.0-squeezelite-b59")
     print("Booted", state["firmware"], "LCD transfers", lcd.transfers)
     assert not state["display"]["menu"] and not state["sendspin"]["pairings"]
     if menu:

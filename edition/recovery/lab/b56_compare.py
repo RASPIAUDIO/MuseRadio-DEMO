@@ -63,9 +63,11 @@ def report(path):
             and s["group"]["state"] == "Sharing"
             and s["sink"].get("playing")
             and s["sink"]["time_synced"]
-            and s["sink"]["paired_connection"]
+            and s["group"].get("channels","Mono / Mono") == "Mono / Mono"
+            and (s["sink"]["paired_connection"] or "auto_discovery" in s["group"])
         ]
-        assert playing and rows[-1]["group"]["state"] == "Off"
+        final = rows[-1]["group"]
+        assert playing and not final["active"] and final["state"] in ("Off", "Player disconnected")
         assert all(
             not r["group"]["failures"] and not r["sink"]["diagLosses"] for r in playing
         )

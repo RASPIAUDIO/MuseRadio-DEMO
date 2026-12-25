@@ -1,5 +1,6 @@
 #if ENABLE_MUSE_LMS
 #include "MuseGroup.h"
+#include "MuseGroupLink.h"
 #include <sendspin/server/server.h>
 #include <atomic>
 #include <mutex>
@@ -11,7 +12,8 @@
 #include "AudioModeController.h"
 #include <WiFi.h>
 
-// An outbound-only server. Only a paired player can receive the program.
+// An outbound-only server. The single destination is a paired player or
+// the nearby player selected on the sending radio.
 // Nothing from the microphone, Assist, alarms or another Sendspin server is tapped.
 namespace MuseGroup {
 namespace {
@@ -19,6 +21,7 @@ namespace ss = sendspin::server;
 constexpr size_t capacity = 86400; // 1.8 s at 48 kHz, stereo S16 in PSRAM
 std::mutex gate;
 std::atomic<bool> running{}, quit{}, feeding{};
+std::atomic<MuseNearby::Route> channels{};
 std::atomic<const char*> state{"Off"};
 std::atomic<uint32_t> rateSeen{}, lastBlock{}, framesSent{}, delayMs{}, slips{}, failures{};
 std::atomic<int> error{-1};
@@ -114,6 +117,7 @@ struct Watch final : ss::ServerListener {
 };
 struct Session {
   std::string url, token, playerId, groupName;
+  uint32_t ticket{}, address{};
   std::shared_ptr<ss::GroupInput> input;
   ss::SendspinServer* server{};
   int16_t* samples{};
@@ -131,11 +135,8 @@ struct Session {
   void write(int32_t* pcm,size_t n,size_t queued) {
     if (!n || n>=capacity/2) return;
     const size_t start=head%capacity;
-    for (size_t i=0,pos=start; i<n; ++i) {
-      samples[pos*2]=int16_t(pcm[i*2]>>16);
-      samples[pos*2+1]=int16_t(pcm[i*2+1]>>16);
-      if (++pos==capacity) pos=0;
-    }
+    const auto routing=channels.load();
+    MuseNearby::pack(samples,capacity,start,pcm,n,routing,true);
     const size_t first=std::min(n,capacity-start);
     const int limit=int(rate*256/1000); // 1 ms dead band
     const int trim=phase>limit ? -1 : (phase<-limit ? 1 : 0);
@@ -164,6 +165,8 @@ struct Session {
       ++failures; quit=true; return false;
     };
     if (!ok(w,before) || (after && !ok(input->write(samples+2*((start+from)%capacity),after),after))) return;
+    if(routing!=MuseNearby::Route::Both)
+      MuseNearby::pack(samples,capacity,start,pcm,n,routing,false);
     const int64_t playAt=input->time_of(published);
     const int64_t ahead=playAt-server->now_us();
     const auto elapsed=uint32_t(esp_timer_get_time()-began);
@@ -207,8 +210,18 @@ struct Session {
     cfg.name=groupName;
     cfg.advertise=cfg.browse=false;
     cfg.listen_port=0;
+    // Exactly one outbound URL, no listener or browser. Temporary playback
+    // approval avoids an idle MA connection winning the first activation.
+    cfg.approve_all_clients=ticket!=0;
     auto rc=engine.start(cfg,&store,&watch);
     if (rc!=ss::StartResult::OK) { error=200+int(rc); state="Server start failed"; return; }
+    if(ticket) {
+      state="Contacting Muse";
+      if(!MuseGroupLink::invitePlayer(address,ticket,
+                                     playerId.c_str(),engine.server_id().c_str()) || quit) {
+        state=quit?"Off":"Speaker unavailable"; engine.stop(); return;
+      }
+    }
     ss::ConnectOptions dial;
     dial.retry_until_connected=nearby;
     if (!engine.connect_url(url,dial)) { state="Cannot dial"; engine.stop(); return; }
@@ -219,7 +232,7 @@ struct Session {
     while (!quit) {
       vTaskDelay(pdMS_TO_TICKS(100));
       if (WiFi.status()!=WL_CONNECTED) { state="Wi-Fi disconnected"; break; }
-      if (!input && millis()-began>(nearby?100000U:30000U)) { state="Connection timeout"; break; }
+      if (!input && millis()-began>(ticket?20000U:nearby?100000U:30000U)) { state="Connection timeout"; break; }
       if (error>=0) break;
       if (watch.redialPairing.exchange(false)) {
         pairing=false;
@@ -239,13 +252,14 @@ struct Session {
       // can dial it directly with pairing in the very first activation.
       if (!c.connected) {
         if (connected) { state="Player disconnected"; break; }
-        if (!nearby || c.paired || c.pairing || pairing) continue;
+        if (ticket || !nearby || c.paired || c.pairing || pairing) continue;
         watch.retryBeforeCode=false;
         if (!engine.begin_pairing(c.client_id,ss::PairingOptions{})) continue;
         pairing=true; state="Pairing";
         continue;
       }
-      if (!c.paired) {
+      if (ticket && !c.paired && !c.unpaired_access) { state="Check Auto discovery"; break; }
+      if (!ticket && !c.paired) {
         if (nearby) {
           if (!pairing && !c.pairing) {
             if(!engine.begin_pairing(c.client_id,ss::PairingOptions{})) { state="Check player version"; break; }
@@ -316,7 +330,7 @@ void task(void* ptr) {
 // Only the leader needs the CPU budget. Pairing never touches wake settings.
 // All stop and failure paths clear feeding before tearing down the server.
 bool wakePaused() { return feeding.load(); }
-static bool launch(const char* ip,const char* token,const char* playerId,const char* groupName) {
+static bool launch(const char* ip,const char* token,const char* playerId,const char* groupName,uint32_t ticket=0) {
   IPAddress dest;
   const auto local=WiFi.localIP(), mask=WiFi.subnetMask();
   if (WiFi.status()!=WL_CONNECTED || !dest.fromString(ip) || !uint32_t(mask) ||
@@ -324,13 +338,15 @@ static bool launch(const char* ip,const char* token,const char* playerId,const c
       dest[0]==127 || !dest[0] || !(uint32_t(dest)&~uint32_t(mask)) ||
       !(~uint32_t(dest)&~uint32_t(mask)) || strlen(token)>180) return false;
   std::lock_guard<std::mutex> lock(gate);
-  if (running || heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<60*1024 ||
+  if (running || MuseGroupLink::watching() || heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<60*1024 ||
       heap_caps_get_free_size(MALLOC_CAP_SPIRAM)<1750*1024) return false;
   auto s=new Session;
   s->url="ws://"+std::string(dest.toString().c_str())+":8928/sendspin";
   s->token=token;
   s->playerId=playerId;
   s->groupName=groupName;
+  s->ticket=ticket;
+  s->address=uint32_t(dest);
   quit=false; rateSeen=0; sourceSeen=255; failures=0; slips=0; framesSent=0; delayMs=0; error=-1; retries=0;
   phaseUs=0; lateBlocks=0; peakWriteUs=0;
   active=s; running=true; state="Starting";
@@ -340,9 +356,11 @@ static bool launch(const char* ip,const char* token,const char* playerId,const c
   return true;
 }
 bool start(const char* ip,const char* token) { return launch(ip,token,"","Muse Radio"); }
-bool startNearby(const char* ip,const char* playerId,const char* name) {
-  return strlen(playerId)==43 && launch(ip,"",playerId,name);
+bool startNearby(const char* ip,const char* playerId,const char* name,uint32_t ticket) {
+  return MuseNearby::validId(playerId) && launch(ip,"",playerId,name,ticket);
 }
+void setRoute(MuseNearby::Route r) { channels=r; }
+MuseNearby::Route route() { return channels.load(); }
 bool needsCode() { return pendingCode==awaitingCode; }
 bool enterCode(const char* pin) {
   if(strlen(pin)!=6 || strspn(pin,"0123456789")!=6) return false;
@@ -368,6 +386,9 @@ void status(cJSON* root) {
   auto g=cJSON_AddObjectToObject(root,"group");
   cJSON_AddStringToObject(g,"state",state.load());
   cJSON_AddBoolToObject(g,"active",running);
+  cJSON_AddBoolToObject(g,"listening",MuseGroupLink::listening());
+  cJSON_AddBoolToObject(g,"auto_discovery",MuseGroupLink::discoverable());
+  cJSON_AddStringToObject(g,"channels",MuseNearby::label(route()));
   cJSON_AddNumberToObject(g,"error",error);
   cJSON_AddNumberToObject(g,"retries",retries);
   cJSON_AddBoolToObject(g,"wake_paused",wakePaused());

@@ -1,13 +1,15 @@
 #pragma once
 #include "ListView.h"
+#include "MuseNearby.h"
 #include <stdio.h>
 #include <string.h>
 
 // The front panel never handles a persistent Sendspin credential. The only
 // text entered with the knob is the one-time code on the second screen.
 namespace Multiroom {
-enum class Page : uint8_t { Closed, Main, Create, Find, Request, Connect, Digits, Active, Notice };
-enum class Action : uint8_t { None, Host, Search, Ask, Accept, Submit, Cancel, Stop, Leave };
+enum class Page : uint8_t { Closed, Main, Create, Find, Request, Connect, Digits, Active, Notice, Nearby, Manual };
+enum class Action : uint8_t { None, Host, Search, Ask, Accept, Submit, Cancel, Stop, Leave,
+                              Scan, Share, Toggle, Channels };
 struct Peer {
   uint32_t ip{}, invite{}, seen{};
   char id[44]{}; // public client ID, unicast by the requesting player only
@@ -17,10 +19,11 @@ struct Panel {
   Action action{};
   Peer list[5]{}, chosen{};
   int count{}, index{}, cursor{};
-  bool player{};
+  bool player{}, discovery{true};
+  MuseNearby::Route route{};
   char pin[7]{}, label[16]{}, note[36]{};
   bool open() const { return page!=Page::Closed; }
-  bool browsing() const { return page==Page::Find || page==Page::Create; }
+  bool browsing() const { return page==Page::Find || page==Page::Create || page==Page::Nearby; }
   bool pending() const { return browsing() || page==Page::Request || page==Page::Digits || page==Page::Connect; }
   void set(Page p,const char* text="") {
     page=p; index=cursor=0;
@@ -65,8 +68,8 @@ struct Panel {
     if(k==ListKey::Down || k==ListKey::Up) {
       const int step=k==ListKey::Down?1:-1;
       if(page==Page::Digits) pin[cursor]='0'+(pin[cursor]-'0'+step+10)%10;
-      else if(page==Page::Main || browsing()) {
-        const int n=page==Page::Main?2:count;
+      else if(page==Page::Main || page==Page::Manual || page==Page::Active || browsing()) {
+        const int n=page==Page::Main?4:page==Page::Manual?2:page==Page::Active?(player?1:2):count;
         if(index<0 && n) index=0;
         else if(index+step>=0 && index+step<n) index+=step;
       }
@@ -74,16 +77,23 @@ struct Panel {
     }
     if(k!=ListKey::Select) return;
     if(page==Page::Main) {
+      if(index==0) { action=Action::Scan; set(Page::Nearby); }
+      else if(index==1) action=Action::Channels;
+      else if(index==2) action=Action::Toggle;
+      else set(Page::Manual);
+    } else if(page==Page::Manual) {
       action=index?Action::Search:Action::Host;
       set(index?Page::Find:Page::Create);
     } else if(browsing() && index>=0 && index<count) {
       chosen=list[index];
+      if(page==Page::Nearby) { action=Action::Share; set(Page::Connect); return; }
       action=page==Page::Find?Action::Ask:Action::Accept;
       set(page==Page::Find?Page::Request:Page::Connect);
     } else if(page==Page::Digits) {
       if(cursor<5) ++cursor;
       else action=Action::Submit;
     } else if(page==Page::Active) {
+      if(!player && index==1) { action=Action::Channels; return; }
       action=player?Action::Leave:Action::Stop;
       set(Page::Notice,"Disconnecting...");
     } else if(page==Page::Notice) set(Page::Main);
@@ -99,8 +109,23 @@ struct Panel {
     v.positionAccent=true;
     switch(page) {
       case Page::Main:
+        add("Share with..."); add("This / other",MuseNearby::label(route));
+        add("Auto discovery",discovery?"On":"Off");
+        add("Manual pairing"); v.selected=index;
+        add(!discovery?"Hidden from quick share":label[0]?"Visible on this Wi-Fi":"Enable Sendspin to listen");
+        break;
+      case Page::Manual:
         add("Create group","Send"); add("Join group","Listen"); v.selected=index;
-        add("Experimental"); add("Two Muse on one Wi-Fi"); break;
+        add("For older Muse radios"); break;
+      case Page::Nearby:
+        add("Choose a speaker");
+        if(!count) { add("Searching..."); add("Check Auto discovery"); }
+        for(int i=0;i<count;i++) {
+          char name[24]; snprintf(name,sizeof name,"Muse-%.5s",list[i].id);
+          add(name,"Share");
+        }
+        if(count && index>=0) v.selected=index+1;
+        break;
       case Page::Create:
       case Page::Find: {
         const bool host=page==Page::Create;
@@ -129,7 +154,8 @@ struct Panel {
         break;
       }
       case Page::Active:
-        add(player?"Leave group":"Stop sharing"); v.selected=0;
+        add(player?"Leave group":"Stop sharing"); v.selected=index;
+        if(!player) add("This / other",MuseNearby::label(route));
         add(player?"Listening": "Sharing"); add("Check to exit menu"); break;
       case Page::Notice: add(note); add("Click to return"); break;
       default: break;
@@ -137,5 +163,6 @@ struct Panel {
   }
 };
 bool service(Panel& panel,uint32_t now);
+void background(bool online,uint32_t now);
 void close(Panel& panel);
 } // namespace Multiroom

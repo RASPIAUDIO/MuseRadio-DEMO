@@ -1402,7 +1402,7 @@ void SendspinClient::cleanup_connection_state(uint16_t teardown_roles) {
 #endif
 }
 
-std::string SendspinClient::build_hello_message() {
+std::string SendspinClient::build_hello_message(const char* server_id) {
     // Reached only from ConnectionManager::send_hello_message(), so only for a connection, so
     // only after a successful start(): record_store_ exists and is dereferenced unguarded below.
     ClientHelloMessage msg;
@@ -1447,7 +1447,7 @@ std::string SendspinClient::build_hello_message() {
         msg.supported_pair_methods.push_back(std::move(static_desc));
     }
 
-    msg.unpaired_access_enabled = this->unpaired_access_enabled_.load(std::memory_order_acquire);
+    msg.unpaired_access_enabled = this->allows_unpaired(server_id);
 
     // Let each role add its fields to the hello message
 #ifdef SENDSPIN_ENABLE_PLAYER

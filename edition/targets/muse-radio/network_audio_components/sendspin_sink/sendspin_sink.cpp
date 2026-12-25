@@ -430,6 +430,7 @@ static void run_client() {
 #if ENABLE_MUSE_LMS
     cfg.pairing_code_out_channels={SendspinPairingCodeChannel::DISPLAY};
     cfg.pairing_code_formats={SendspinPairingCodeFormat::DIGITS};
+    cfg.guest_playback=MuseGroupLink::guest;
 #endif
     // Squeezelite already runs its configuration HTTP server.
     cfg.httpd_ctrl_port=32769;
@@ -504,7 +505,7 @@ static void run_client() {
     listener.artwork->set_listener(&listener);
     client.set_network_provider(&network);
     client.set_persistence_provider(&store);
-    // Paired-only by default. Provisioning UI/token is a subsequent integration step.
+    // Global guest access stays off. A local speaker invitation is playback only.
     if (client.start()) {
         // The library persists pairing/output delay, but not volume or mute.
         // Match the user's selected 100% initially, then restore Sendspin's own
@@ -557,7 +558,8 @@ static void run_client() {
             if (MuseGroupLink::watching()) {
                 const auto server=client.get_server_information();
                 if (MuseGroupLink::tick(server?server->name.c_str():"",
-                       listener.paired_connection && listener.active.load() && output.owns(listener.epoch.load())))
+                       server?server->server_id.c_str():"", listener.paired_connection,
+                       listener.active.load() && output.owns(listener.epoch.load())))
                     client.disconnect(SendspinGoodbyeReason::USER_REQUEST);
             }
 #endif

@@ -10,12 +10,12 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Muse Radio unified firmware or open its USB settings"></a>
   <br>
-  <strong>B59</strong> · <a href="#install-b59">Installation</a> · <a href="edition/recovery/B59.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
+  <strong>B60</strong> · <a href="#install-b60">Installation</a> · <a href="edition/recovery/B60.md">Release notes</a> · <a href="edition/tools/emulator/README.md">Try the simulator</a>
 </p>
 
-*The two playback screens above are emulator captures with fictional stations and artwork. [B59](edition/recovery/B59.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
+*The two playback screens above are emulator captures with fictional stations and artwork. [B60](edition/recovery/B60.md) runs on Muse Radio ESP32-S3 with 8 MiB flash and 8 MiB PSRAM.*
 
-> **B59 · [Pair Sendspin with Music Assistant](#set-up-airplay-and-sendspin)** · When Music Assistant asks for a code, read the six digits on your Muse. You can stay on the playback screen or keep Settings open.
+> **B60 · [Play on two Muse Radios](#play-on-two-muse-radios)** · Choose a second speaker on the playing Muse. Share the full mix or split left and right without a PIN or external server.
 
 > **Amp mode reminder** · **After changing Amp mode**, use the **rear ON/OFF switch** to turn the Muse **OFF**, wait **5 seconds**, then turn it **ON** again. The screen shows this reminder for 12 seconds. The radio will not restart automatically. [Compare the three modes](#speaker-amplifier)
 
@@ -45,7 +45,7 @@
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b59) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b60) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
@@ -59,7 +59,7 @@
 
 **Since B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
 
-> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B59. Confirm a wake word saved before B37 once on the radio.
+> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B60. Confirm a wake word saved before B37 once on the radio.
 
 ## What you can play
 
@@ -68,7 +68,7 @@
 | **Internet radio** | 2.4 GHz Wi-Fi and Internet access | Press **1** for RFI, **2** for France Culture or **3** for FIP with factory presets. Turn the lower dial for more stations. |
 | **USB Audio 2.0** | Computer and USB data cable | Choose **Muse Radio** as your output. The microphone and serial settings can work at the same time. |
 | **AirPlay 1 or 2** | Compatible sender on the same network | Select the Muse in the sender’s audio output menu. Choose the receiver version in **Services**. |
-| **Two Muse Radios** (experimental) | Two B59 radios on the same Wi-Fi | [Share a station or USB audio](#play-on-two-muse-radios) from the first radio using **Settings → Multiroom**. |
+| **Two Muse Radios** (experimental) | Two B60 radios on the same Wi-Fi | [Share a station or USB audio](#play-on-two-muse-radios) from the first radio using **Settings → Multiroom**. |
 | **Sendspin** | Music Assistant or another compatible Sendspin server | [Pair the Muse](#set-up-airplay-and-sendspin), select it as the destination and play a track or join a group. |
 | **Squeezelite** | Lyrion Music Server on your network | Play a library track, playlist, podcast or radio service from LMS or the Muse browser. |
 | **Spotify Connect** | Experimental cspot integration | Playback can fail at audio-key authentication. On a compatible Apple device, use Spotify with AirPlay instead. |
@@ -119,11 +119,11 @@ Use your own logo or photo for the first two seconds after power-on.
 
 <a id="install-b43"></a>
 
-## Install B59
+## Install B60
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B59** above **Muse Radio unified firmware**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B60** above **Muse Radio unified firmware**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Muse Radio unified firmware** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
@@ -324,7 +324,7 @@ Tap **CHECK** to select USB even when the computer is quiet. Press a preset to h
 
 **If asked for a token**, choose **Show pairing token** in Sendspin settings. Keep it private. **Forget pairings** removes authorizations on restart. Leave existing pairings intact when updating.
 
-To pair two speakers directly, use [Multiroom](#play-on-two-muse-radios). For an Assist voice satellite, use the [ESPHome key](#connect-home-assistant). [Sendspin setup](https://www.music-assistant.io/player-support/sendspin/) · [B59 test report](edition/recovery/B59-TESTS.md)
+To play on two speakers directly, use [Multiroom](#play-on-two-muse-radios). For an Assist voice satellite, use the [ESPHome key](#connect-home-assistant). [Sendspin setup](https://www.music-assistant.io/player-support/sendspin/) · [B59 test report](edition/recovery/B59-TESTS.md)
 
 <details>
 <summary>Show the AirPlay and Sendspin controls</summary>
@@ -335,24 +335,25 @@ To pair two speakers directly, use [Multiroom](#play-on-two-muse-radios). For an
 
 ### Play on two Muse Radios
 
-**Experimental · B59** — Share an internet station or the sound from a USB-connected computer. One Muse sends the audio directly to the other. Only the sender needs access to the station or computer.
+**B60 · Experimental** · Share an internet station or USB speaker audio over the same trusted Wi-Fi. Only the sender needs the station URL or a connection to the computer. Each Muse starts independently.
 
-Install B59 on both radios, connect them to the same trusted Wi-Fi and turn both volumes down. On each radio, **hold ✓ until Settings opens**. Turn the lower dial to **Multiroom** at the bottom of the list and click the dial.
+1. Update both radios to B60 and turn both volumes down. Start playback on the first Muse.
+2. Hold **✓** on the first Muse until Settings opens. Use the lower dial to open **Multiroom → Share with...** and choose the other Muse. The listener joins without a code or a click. If you have several speakers, match the short name at the top of the other Muse’s Multiroom menu.
+3. Tap **✓** to leave the menu. To end playback together, open **Multiroom** and choose **Stop sharing** or **Leave group**. **Each volume is independent. Muting the sender can leave the other speaker playing.**
 
-| Step | Sending Muse | Receiving Muse |
+Click **This / other** on the sender before or during sharing to switch between these settings.
+
+| Setting | This Muse | Other Muse |
 | --- | --- | --- |
-| 1 · Create | Start playback first. Choose **Create group** and leave the group name on screen. | Choose **Join group**. When the matching name appears, click it. |
-| 2 · Accept | Match the requesting radio to the name on the other screen. Click **Accept**. | Keep this screen open. |
-| 3 · First pairing | Turn the lower dial to each digit and click to advance. Press **3** to go back one digit. | Read the six-digit code from this screen. A remembered pair skips this step. |
-| 4 · Listen | Look for **Sharing**. Tap **✓** to close the menu. | Look for **Listening**. Tap **✓** to close the menu. |
+| Mono / Mono (default) | Full mix | Full mix |
+| Left / Right | Left channel | Right channel |
+| Right / Left | Right channel | Left channel |
 
-**To finish**, return to **Settings → Multiroom** and click **Stop sharing** on the sender or **Leave group** on the receiver. Each radio has its own volume. **Muting the sender can leave the other speaker playing.**
+**Auto discovery is on by default.** A compatible sender on the same local network can request playback. To opt out, end any session and set **Settings → Multiroom → Auto discovery → Off** on the receiving Muse. The discovery and stereo choices survive a restart. Solo playback keeps the usual mix.
 
-**Group visible but no code?** If B57 showed **Connection failed** after **Accept**, update the sending Muse first. B58 handles the case where the receiving radio already has an idle connection to Music Assistant. Leave Music Assistant running and pause any active playback on the receiver. Reopen **Multiroom** on both radios and try again. A saved pair skips the code. If **Listening** appears but you hear nothing, check the volume on the second radio.
+**Speaker missing?** Check Sendspin under **System → Services** on the receiver, pause active Sendspin playback and check that Wi-Fi client isolation is off. Music Assistant can stay connected while idle. Its own [pairing code](#set-up-airplay-and-sendspin) still works. For an older radio, open **Multiroom → Manual pairing** on B60, then follow the [Create group and Join group guide](edition/recovery/B57-MULTIROOM.md).
 
-If the group is missing, keep both menus open and check that Sendspin is enabled on the receiving Muse under **System → Services** over Wi-Fi or USB. Guest networks can block discovery. If the invitation expires, choose **Create group** again.
-
-Wake word detection pauses on the sender during sharing and resumes afterwards if enabled. The receiver keeps its own voice settings. Sharing adds about 1.2 seconds of buffering and carries stereo PCM at 44.1 or 48 kHz. Changing the source or sample rate can end a session.
+The wake word pauses on the sender and resumes afterwards if enabled. Microphone and Assist audio stay out of the group. Sharing buffers about 1.2 seconds of stereo PCM at 44.1 or 48 kHz. Changing sources or sample rates can end the session. See the [B60 guide and tests](edition/recovery/B60.md).
 
 <details>
 <summary>Pair manually from USB or the local web interface</summary>
@@ -605,7 +606,7 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**B59 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-59). On an older layout, [install B59 over USB](#install-b59). Leave **Erase all** off to preserve compatible settings.
+**B60 is available over Wi-Fi and USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-60). On an older layout, [install B60 over USB](#install-b60). Leave **Erase all** off to preserve compatible settings.
 
 **Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
@@ -677,16 +678,17 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/muse59 59
+python recovery/prepare.py F:/muse60 60
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B59 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-59) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B60 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-60) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B60 · Quick Multiroom and stereo placement](edition/recovery/B60.md)
 - [B59 · On-screen Sendspin code](edition/recovery/B59.md) · [Tests](edition/recovery/B59-TESTS.md)
 - [B58 · Pairing with an idle Music Assistant connection](edition/recovery/B58.md)
 - [B57 · Create and join a Multiroom group from the radio](edition/recovery/B57.md)

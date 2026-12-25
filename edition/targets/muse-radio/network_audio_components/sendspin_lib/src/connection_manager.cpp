@@ -627,8 +627,7 @@ void ConnectionManager::on_server_activate(SendspinConnection* conn, ServerActiv
         return;
     }
 
-    const bool unpaired_access =
-        this->client_->unpaired_access_enabled_.load(std::memory_order_relaxed);
+    const bool unpaired_access = this->client_->allows_unpaired(conn->get_server_id().c_str());
 
     // Compute the effective active_roles (sticky: nullopt keeps the prior set), except
     // when this activate omits active_roles and its activities are no longer
@@ -1546,7 +1545,7 @@ bool ConnectionManager::send_hello_message(SendspinConnection* conn) {
         return true;
     }
 
-    std::string hello_message = this->client_->build_hello_message();
+    std::string hello_message = this->client_->build_hello_message(conn->get_server_id().c_str());
 
     // send_app_json (not send_text_message): client/hello is encrypted like every other
     // post-handshake message. The hello is only sent once server/hello arrives, so

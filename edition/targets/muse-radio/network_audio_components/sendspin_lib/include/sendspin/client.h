@@ -854,7 +854,11 @@ private:
     void process_inbound(SendspinConnection& conn, InboundMessage& message);
 
     /// @brief Builds the formatted client hello message from config. Protocol task.
-    std::string build_hello_message();
+    std::string build_hello_message(const char* server_id = "");
+    bool allows_unpaired(const char* server_id) const {
+        return is_unpaired_access_enabled() ||
+               (config_.guest_playback && *server_id && config_.guest_playback(server_id));
+    }
 
     /// @brief Builds the client/state snapshot publish_state() hands the protocol task: the
     /// availability and every role's state object. Main loop only, where that state lives.

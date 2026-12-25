@@ -6022,6 +6022,9 @@ static void settingsMenuKey(ListKey key)
 // Called early in loop(): takes the knob and the buttons while the menu is open.
 static bool serviceSettingsMenuInput(int remoteStep)
 {
+#if ENABLE_MUSE_LMS
+  Multiroom::background(!BSettings && !captivePortalApReady,millis());
+#endif
   if (!settingsMenuOpen.load()) return false;
 #if ENABLE_MUSE_LMS
   if (soundPending && (BSettings || captivePortalApReady || millis() - soundChangedAt >= 750))

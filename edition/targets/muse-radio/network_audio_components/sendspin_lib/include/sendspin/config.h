@@ -351,6 +351,9 @@ struct SendspinClientConfig {
     /// @brief Opt-in plaintext trace of every protocol message; empty for none
     SendspinMessageTraceFn message_trace;
 #endif
+    // Optional per-server guest playback policy. Evaluated on the protocol
+    // task after the handshake, for both hello and activation.
+    bool (*guest_playback)(const char* server_id){nullptr};
 };
 
 // ============================================================================
