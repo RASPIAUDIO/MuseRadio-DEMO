@@ -208,6 +208,8 @@ void SettingsMenu::change(int step)
       break;
     case I_STARTUP:
       values_.startup = clampIndex(values_.startup + step, kStartupSourceCount);
+      if (!usbConnected_ && values_.startup == STARTUP_USB && step != 0)
+        values_.startup = step > 0 ? STARTUP_SQUEEZELITE : STARTUP_RADIO;
       break;
     case I_TIME_ZONE:
       values_.timeZone = clampIndex(values_.timeZone + step, kTimeZoneCount);
@@ -401,7 +403,8 @@ void SettingsMenu::snapshot(ListView& out) const
         break;
       case I_STARTUP:
         name = "Start-up source";
-        setValue(row, startupSourceName(values_.startup));
+        setValue(row, startupSourceName(!usbConnected_ && values_.startup == STARTUP_USB
+                                       ? STARTUP_RADIO : values_.startup));
         break;
       case I_SCREEN:
         name = "Screen";

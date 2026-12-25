@@ -581,6 +581,9 @@ class Audio {
     //----------------------------------------------------------------------------------------------------------------------
 
     template <typename... Args> static void AUDIO_LOG_IMPL(uint8_t level, const char* path, int line, const char* fmt, Args&&... args) {
+        // Avoid allocating and formatting file names on every decoded frame
+        // when logging is disabled. Verbose messages share debug level 4.
+        if (level > CORE_DEBUG_LEVEL && CORE_DEBUG_LEVEL < 4) return;
 
 #define ANSI_ESC_RESET   "\033[0m"
 #define ANSI_ESC_BLACK   "\033[30m"

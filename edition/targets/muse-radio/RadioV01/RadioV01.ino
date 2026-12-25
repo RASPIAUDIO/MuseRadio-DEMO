@@ -73,7 +73,7 @@ MuseRadioTransport::State MuseRadioTransport::state;
 #include "cJSON.h"
 #include "LmsBrowserService.h"
 #include "MuseGroupLink.h"
-// The Squeezelite page, third in the CHECK cycle (Radio -> USB -> Squeezelite).
+// CHECK cycles through Radio, USB (if connected) and Squeezelite (if available).
 // It shows the LMS playback screen; the lower knob opens the browser over it.
 static std::atomic<bool> lmsPageSelected{false};
 static std::atomic<int> statusSource{-1};   // the AudioMode named in the status bar
@@ -87,11 +87,8 @@ static bool stationScreenShown = false;   // the station list frame is on screen
 #include "esp_heap_caps.h"
 #include "esp_system.h"
 #include "MuseVolume.h"
-#if ENABLE_SPOTIFY_CONNECT
-#include "freertos/queue.h"
 #if ENABLE_MUSE_NETWORK_AUDIO
 #include "freertos/idf_additions.h"
-#endif
 #endif
 
 #ifndef ENABLE_LEGACY_FACTORY_I2S
@@ -1407,10 +1404,12 @@ static bool localUiDisplayOverrideActive()
 {
   return localUiDisplayOverrideMask != 0;
 }
+#if ENABLE_SPOTIFY_CONNECT || ENABLE_MUSE_NETWORK_AUDIO
+static const int SPOTIFY_COVER_SIZE = PLAYBACK_ART_SIZE;
+#endif
 #if ENABLE_SPOTIFY_CONNECT
 static const int SPOTIFY_COVER_X = PLAYBACK_ART_X;
 static const int SPOTIFY_COVER_Y = PLAYBACK_ART_Y;
-static const int SPOTIFY_COVER_SIZE = PLAYBACK_ART_SIZE;
 static const size_t SPOTIFY_COVER_JPEG_MAX = 64 * 1024;
 static const uint32_t SPOTIFY_COVER_DELAY_MS = 8000;
 struct SpotifyCoverRequest {
@@ -2981,6 +2980,10 @@ static bool downloadSpotifyCoverJpeg(const char* url, uint8_t** outData, size_t*
   return true;
 }
 
+#endif
+
+// AirPlay, LMS and Sendspin also use this decoder.
+#if ENABLE_SPOTIFY_CONNECT || ENABLE_MUSE_NETWORK_AUDIO
 struct SpotifyJpegDecodeContext
 {
   const uint8_t* data;
@@ -3146,6 +3149,9 @@ static bool decodeSpotifyCoverJpeg(const uint8_t* jpegData, size_t jpegLen, uint
   return true;
 }
 
+#endif
+
+#if ENABLE_SPOTIFY_CONNECT
 static void spotifyCoverTask(void*)
 {
   SpotifyCoverRequest req = {};
@@ -5893,6 +5899,9 @@ static void openSettingsMenu()
 #endif
   settingsMenu.open(uiSettings);
 #if ENABLE_MUSE_LMS
+  settingsMenu.setUsbConnected(muse_usb_host_connected());
+#endif
+#if ENABLE_MUSE_LMS
   settingsMenu.room.kept=MuseRoom::saved();
 #endif
   settingsInputMs = millis();
@@ -5945,6 +5954,7 @@ void museUiStatus(cJSON* obj)
 {
   if (!obj) return;
   cJSON_AddBoolToObject(obj,"menu",museUiBusy());
+  cJSON_AddBoolToObject(obj,"usb_host",muse_usb_host_connected());
 #if MUSE_LVGL
   cJSON_AddNumberToObject(obj,"lvgl_peak",MusePanel::peak());
   cJSON_AddNumberToObject(obj,"lvgl_stack",MusePanel::stackFree());
@@ -6167,6 +6177,7 @@ static bool serviceSettingsMenuInput(int remoteStep)
 #endif
   if (!settingsMenuOpen.load()) return false;
 #if ENABLE_MUSE_LMS
+  settingsMenu.setUsbConnected(muse_usb_host_connected());
   if (soundPending && (BSettings || captivePortalApReady || millis() - soundChangedAt >= 750))
     saveMenuSound();
   if(settingsMenu.room.report.state==MuseRoom::Status::Running) {
@@ -6313,7 +6324,12 @@ static void serviceStartupSource()
   }
   if (pending == STARTUP_USB) {
 #if ENABLE_USB_AUDIO
+#if ENABLE_MUSE_LMS
+    // Keep /startup and /lastsrc intact when booting on battery or a charger.
+    if (muse_usb_host_connected()) selectUsbOrRadio(false);
+#else
     selectUsbOrRadio(false);
+#endif
 #endif
   } else if (pending == STARTUP_SQUEEZELITE) {
 #if ENABLE_MUSE_LMS
@@ -6811,7 +6827,9 @@ static void serviceAlarmClock() {
 #endif
 
 void startOnlineServices() {
+#if ENABLE_SPOTIFY_CONNECT
     spotifyConnectBegin(audio, handleSpotifyConnectEvent);
+#endif
 #if ENABLE_MUSE_NETWORK_AUDIO
     networkAudioBegin(audio, airPlayDeviceName(), networkAudioHooks);
 #if ENABLE_MUSE_LMS
@@ -6986,6 +7004,7 @@ void loop() {
     // underlying source, so do not toggle the local source on the same tap.
     const auto selected = audioModeCurrent();
 #if ENABLE_MUSE_LMS
+    const bool usbSelectable = muse_usb_host_connected();
     if (selected == AudioMode::Lms && !lmsPageSelected && !lmsBrowserIsOpen()) {
       // Unsolicited LMS playback still restores the interrupted local source.
       networkAudioCancelPlayback(selected);
@@ -7005,9 +7024,13 @@ void loop() {
         selectUsbOrRadio(true);
       }
       toDisplay = 2;
-    } else if (selected == AudioMode::UsbAudio && lmsBrowserAvailable()) {
+    } else if ((selected == AudioMode::UsbAudio ||
+                (selected == AudioMode::Radio && !usbSelectable)) && lmsBrowserAvailable()) {
       modSta = false;
-      lmsPageSelected = true;   // USB -> Squeezelite page; the knob opens the browser
+      lmsPageSelected = true;
+      // The LMS browser uses a silent local standby under its page, even
+      // without a PC. Only remember the source that the listener selected.
+      if (selected == AudioMode::Radio) selectUsbOrRadio(false);
       rememberSource(STARTUP_SQUEEZELITE);
       if (lmsResumeValid) {
         lmsResumeValid = false;
@@ -7015,6 +7038,8 @@ void loop() {
       }
       displayON();
     } else
+#else
+    const bool usbSelectable = true;
 #endif
     if (selected == AudioMode::AirPlay || selected == AudioMode::Sendspin) {
 #if ENABLE_MUSE_NETWORK_AUDIO
@@ -7030,7 +7055,7 @@ void loop() {
         selectUsbOrRadio(true);
         rememberSource(STARTUP_RADIO);
       }
-    } else if (selected == AudioMode::Radio) {
+    } else if (selected == AudioMode::Radio && usbSelectable) {
       selectUsbOrRadio(false);
       rememberSource(STARTUP_USB);
     }

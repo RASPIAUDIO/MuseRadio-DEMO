@@ -1,8 +1,8 @@
 # Muse Radio S3 · Recovery B
 
-**[B63 release notes](B63.md)** · [Illustrated controls](../docs/guide/b62/) · [Install or update](../../README.md#install-b63)
+**[B64 release notes and test results](B64.md)** · [Illustrated controls](../docs/guide/b62/) · [Install or update](../../README.md#install-b64)
 
-Build the B63 player from `edition/` with `python recovery/prepare.py F:/muse63 63` in a fresh directory. This build compresses the System page and shares Opus tables within the existing 5 MiB player slot. B63 checks the display state before accepting an update and postpones installation if the orange confirmation cannot be drawn or refreshed.
+From `edition/`, run `python recovery/prepare.py F:/muse64 64` in a fresh directory. B64 disables native Spotify Connect in the unified target and makes USB source selection follow the USB host state. The signed layout and 5 MiB player slot are unchanged. [B63 display and OTA checks](B63.md) still apply.
 
 **[Publish a signed OTA release](PUBLISH-OTA.md)** · [B50 Smart Idle and tests](B50.md) · [B49 artwork and station refresh](B49.md) · [B48 calibration and measurements](B48.md) · [B47 release notes and tests](B47.md) · [Sound profile controls](B46.md)
 

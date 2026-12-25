@@ -343,6 +343,10 @@ R"HTML( const l=d.lms;
      };
    }
    if(!form.dataset.dirty && !d.display.menu)d.display.choices.forEach((v,j)=>form.elements['s'+j].value=v);
+   // Keep saved numeric IDs, including an unplugged USB preference, intact.
+   const usbChoice=form.elements.s7.options[2];
+   usbChoice.hidden=d.display.usb_host===false;
+   usbChoice.text=usbChoice.hidden?'Radio (USB offline)':'USB audio';
    const ringing=['Radio','Chime','Connecting'].includes(d.display.alarm);
    by('nap').hidden=!ringing;
    by('alarmOff').hidden=!ringing && d.display.alarm!=='Snoozed';

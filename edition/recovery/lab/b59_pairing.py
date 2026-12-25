@@ -1,7 +1,7 @@
 """Read the PIN from emulated LCD pixels on a stock player. No firmware test hooks.
 
 Run in an empty directory inside unshare -Urn, with the b41_sim.py prerequisites
-plus Pillow. Arguments: LAB WEB BUILD SEED 20 LAB_MP3 [--cancel] [--clock | --menu] [--b58 | --b60 | --b62 | --b63].
+plus Pillow. Arguments: LAB WEB BUILD SEED 20 LAB_MP3 [--cancel] [--clock | --menu] [--b58 | --b60 | --b62 | --b63 | --b64].
 Use a local synthetic speech fixture. Only the disposable lab radio sees the
 server. The PIN is never printed. Any screenshots stay in the lab directory.
 """
@@ -26,7 +26,7 @@ from cosim_tcp.devices.lcd_view import LcdView, Panel
 
 hold = threading.Event()
 menu = "--menu" in sys.argv
-lvgl = "--b62" in sys.argv or "--b63" in sys.argv
+lvgl = any(flag in sys.argv for flag in ("--b62", "--b63", "--b64"))
 
 
 class Buttons(Device):
@@ -166,7 +166,8 @@ def listen(lcd):
 
 async def run(lcd):
     state = await b.wait(lambda s: s["lms"]["uptime"] >= 12 and s["audio"]["source"] == "radio", 120)
-    assert state["firmware"] == ("2.0-squeezelite-b63" if "--b63" in sys.argv else
+    assert state["firmware"] == ("2.0-squeezelite-b64" if "--b64" in sys.argv else
+                                  "2.0-squeezelite-b63" if "--b63" in sys.argv else
                                   "2.0-squeezelite-b62" if "--b62" in sys.argv else
                                   "2.0-squeezelite-b58" if "--b58" in sys.argv else
                                   "2.0-squeezelite-b60" if "--b60" in sys.argv else "2.0-squeezelite-b59")

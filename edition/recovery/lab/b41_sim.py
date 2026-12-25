@@ -1,4 +1,4 @@
-"""B41–B63 integrated bench. Run under unshare -Urn, in an empty directory.
+"""B41–B64 integrated bench. Run under unshare -Urn, in an empty directory.
 Usage: b41_sim.py LAB WEB BUILD SEED [seconds] [--jarvis | --jarvis-phrase FILE]
 The optional phrase is synthetic mono PCM at 16 kHz, signed 16-bit little-endian.
 Needs esp-emu, aioesphomeapi, esp-idf-nvs-partition-gen, ffmpeg and aiosendspin.
@@ -31,7 +31,7 @@ starts=ends=sent=covers=queries=0
 peers=[]
 ready=threading.Event()
 
-LAST_BUILD=63
+LAST_BUILD=64
 def releases_from(first):
     return tuple(f'2.0-squeezelite-b{n}' for n in range(first,LAST_BUILD+1))
 

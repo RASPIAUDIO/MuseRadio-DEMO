@@ -121,8 +121,13 @@ def test():
         expect(volume=67)
         send(c,0x12ed,7)
         expect(volume=64)
+        # This fixture has no LMS server and no USB host. B64 skips the
+        # standby page, while earlier builds always offered it.
+        has_usb = system().get('display', {}).get('usb_host', True)
         send(c,0xc03f)
-        expect(source='usb-audio')
+        if not has_usb:
+            time.sleep(1.2)
+        expect(source='usb-audio' if has_usb else 'radio')
         send(c,0xc03f)
         expect(source='radio')
         send(c,0xd02f)

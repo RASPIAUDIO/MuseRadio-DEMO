@@ -10,8 +10,8 @@
 //   Actions         >    Sendspin sharing and Home Assistant shortcuts
 //   Screen          >    Colour, Brightness, Off on battery, Off on USB power,
 //                        Clock when off (dim clock instead of black), Time zone
-//   Sources         >    Start-up source (Radio, USB audio, Squeezelite or the last
-//                        used), Return to radio (when LMS, AirPlay, Spotify or USB stops)
+//   Sources         >    Start-up source (Radio, USB when connected, Squeezelite
+//                        or last used), Return to radio when playback stops
 //   Sleep timer     Off  mutes and turns the screen off
 //   System          >    Update, Restart, Forget Wi-Fi (both press twice)
 //   About           >    version, network, battery, memory
@@ -96,6 +96,9 @@ class SettingsMenu {
     serial_++;
   }
   void setMic(bool armed) { values_.armed=armed; serial_++; }
+  void setUsbConnected(bool connected) {
+    if (usbConnected_ != connected) { usbConnected_ = connected; ++serial_; }
+  }
   bool inAbout() const { return about_; }
   // The About page, filled by the owner while it shows.
   void setAboutLine(int line, const char* name, const char* value);
@@ -107,6 +110,7 @@ class SettingsMenu {
   int count() const;              // rows in the list showing
   int item(int index) const;      // which setting a row is
   SettingsValues values_;
+  bool usbConnected_ = true;
   int selected_ = 0;
   int top_ = 0;
   bool editing_ = false;

@@ -1,6 +1,6 @@
 """Stock S3 player, private TAP and synthetic lab station. Run under unshare
 like b59_pairing.py. Seed the lab filesystem with /btnGuide containing 1
-(post-provisioning) or use the normal lab seed with --upgrade. Add --b63 for B63.
+(post-provisioning) or use the normal lab seed with --upgrade. Add --b63 or --b64 for later builds.
 """
 import asyncio
 import socket
@@ -29,7 +29,8 @@ def check(state):
 
 async def test(keys,lcd):
     state=await b.wait(lambda s:s["lms"]["uptime"]>=11,130)
-    assert state["firmware"]==("2.0-squeezelite-b63" if "--b63" in sys.argv else "2.0-squeezelite-b62")
+    assert state["firmware"] == ("2.0-squeezelite-b64" if "--b64" in sys.argv else
+                                 "2.0-squeezelite-b63" if "--b63" in sys.argv else "2.0-squeezelite-b62")
     assert state["audio"]["source"]=="radio"
     lcd.frame().save("boot.png")
     check(state)

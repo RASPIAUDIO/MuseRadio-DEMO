@@ -60,6 +60,7 @@ esp_err_t uac_device_set_volume_percent(uint32_t volume);
 int muse_usb_host_level(void);
 // Host has selected a nonzero speaker streaming alternate setting.
 bool muse_usb_speaker_open(void);
+bool muse_usb_host_connected(void);
 #endif
 
 /**

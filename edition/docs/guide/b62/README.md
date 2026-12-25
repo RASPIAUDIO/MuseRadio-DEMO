@@ -1,6 +1,6 @@
 # Muse Radio S3 · User guide
 
-**Unified firmware B62** &nbsp; · &nbsp; [First listen](#first-listen) &nbsp; · &nbsp; [Controls](#controls) &nbsp; · &nbsp; [Settings](#settings) &nbsp; · &nbsp; [More ways to listen](#more-ways-to-listen) &nbsp; · &nbsp; [Updates](#updates) &nbsp; · &nbsp; [Help](#help)
+**Unified firmware B64** &nbsp; · &nbsp; [First listen](#first-listen) &nbsp; · &nbsp; [Controls](#controls) &nbsp; · &nbsp; [Settings](#settings) &nbsp; · &nbsp; [More ways to listen](#more-ways-to-listen) &nbsp; · &nbsp; [Updates](#updates) &nbsp; · &nbsp; [Help](#help)
 
 <p align="center">
   <img src="fip.png" width="31%" alt="FIP playing live with a frequency spectrum and preset 3 highlighted">
@@ -68,7 +68,7 @@ Hold **✓** until Settings opens. Turn the **lower dial** to move, press to sel
 | See a bedside clock | In **Screen**, set **Time zone**, then **Idle mode → When playback stops** and **Clock when off → On**. The clock appears after 30 seconds of inactivity once playback stops. |
 | Fall asleep to music | **Sleep timer** mutes playback after 15, 30, 45, 60 or 90 minutes. Choose **Off** to cancel. |
 | Wake up to a station | In **Alarm clock**, set **Hour**, **Minute**, **Repeat**, **Sound** and **Volume**. Turn **Alarm** on. When it rings, **1** snoozes and **3** or **✓** stops it. |
-| Start on a particular source | **Sources → Start-up source** offers **Radio**, **USB audio**, **Squeezelite** and **Last used**. |
+| Start on a particular source | Under **Sources → Start-up source**, choose **Radio**, **Squeezelite**, **Last used** or **USB audio** with a connected computer. |
 
 ### Add a station from your browser
 
@@ -78,7 +78,7 @@ Hold **✓** until Settings opens. Turn the **lower dial** to move, press to sel
 
 ## More ways to listen
 
-**USB speaker and microphone.** Connect a USB data cable, choose **Muse Radio** as your computer’s sound output, tap **✓** to select USB and play audio. Choose the Muse as your input if you need the microphone. Tap a preset to return to radio.
+**USB speaker and microphone.** Connect a USB data cable, choose **Muse Radio** as your computer’s sound output, tap **✓** to select USB and play audio. Choose the Muse as your input if you need the microphone. Tap a preset to return to radio. A silent computer keeps USB available. On a charger or battery alone, **✓** skips USB. A saved USB start-up preference will apply again on your next start with a computer.
 
 **AirPlay.** On the same network, choose the Muse in your sender’s AirPlay output list. Stop streaming on the sender to return to the previous source. In **System → Services**, check **Enable AirPlay 2** for AirPlay 2 or clear it for AirPlay 1. Save and restart after changes.
 
@@ -92,7 +92,7 @@ In the browser, open **System → Services**. Enable **Sendspin**, name the play
 <details>
 <summary><strong>Lyrion Music Server · Browse your library</strong></summary>
 
-Open **System → Squeezelite / LMS** in the browser. Enable Squeezelite and leave the server field blank for discovery. Save and restart. Once connected, tap **✓** twice from radio to reach **Squeezelite** via USB. Turn the lower dial to browse and press to select. In the library, **1** returns home, **2** shows Now Playing and **3** goes back. Tap **✓** to leave Squeezelite.
+Open **System → Squeezelite / LMS** in the browser. Enable Squeezelite and leave the server field blank for discovery. Save and restart. Once connected, tap **✓** from Radio to reach **Squeezelite**. If a computer is connected over USB, the first tap selects USB audio and the second opens Squeezelite. Turn the lower dial to browse and press to select. In the library, **1** returns home, **2** shows Now Playing and **3** goes back. Tap **✓** to leave Squeezelite.
 
 </details>
 

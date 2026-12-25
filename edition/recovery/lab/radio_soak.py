@@ -1,6 +1,7 @@
 """Read-only hardware soak. Start the preset first, then run with the radio's IP.
 
 python radio_soak.py 192.168.1.50 --station FIP --minutes 60 > fip.jsonl
+Add --hey-jarvis --volume 36 for a read-only B64 regression run.
 While running, 'ota check' over the USB console exercises a release lookup.
 Only selected counters are logged. No credentials, track data or sound.
 """
@@ -15,20 +16,31 @@ import urllib.request
 
 
 def sample(status, station):
-    a, net = status["audio"], status["lms"]
+    a, net, ha = status["audio"], status["lms"], status["ha"]
     return dict(up=net["uptime"], rssi=net["rssi"], ram=net["ram"], psram=net["psram"],
                 ram_min=net.get("ram_min"), ram_block=net.get("ram_block"),
                 outside_pct=net.get("ram_outside_pct"), metadata_deferred=net.get("metadata_deferred"),
                 artwork_deferred=net.get("artwork_deferred"), lms=net.get("connected"),
                 sendspin=status.get("sendspin",{}).get("connected"),
-                stopped=a.get("stopped",False), ha=status["ha"]["connected"], ota=status["update"], http=status["update_http"],
+                stopped=a.get("stopped",False), ha=ha["connected"], ota=status["update"], http=status["update_http"],
+                volume=a.get("volume"), word=ha.get("word"), armed=ha.get("armed"),
+                detecting=ha.get("detecting"), wake_drops=ha.get("wakeDrops"),
                 source=a["source"], tuned=a["source"] == "radio" and a.get("station") == station,
                 rate=a["output_rate"], buffer=a.get("radio_buffer_bytes"),
                 missing=a.get("radio_missing_buffers"), short=a["short_writes"],
                 gaps=a["buffer_events"], max_interval=a.get("radio_max_interval_ms"))
 
 
-def issues(row, prev, elapsed):
+def issues(row, prev, elapsed, *, hey_jarvis=False, volume=None):
+    if volume is not None and row["volume"] != volume:
+        yield "volume_changed"
+    if hey_jarvis:
+        if row["word"] != 3 or not row["armed"] or not row["detecting"]:
+            yield "jarvis_inactive"
+        if row["wake_drops"] is None:
+            yield "wake_counter_missing"
+        elif prev and prev["wake_drops"] is not None and row["wake_drops"] > prev["wake_drops"]:
+            yield "wake_drops"
     if not row["tuned"]:
         yield "source_changed"
     elif row.get("stopped"):
@@ -53,6 +65,8 @@ def main():
     parser.add_argument("ip", type=ipaddress.IPv4Address)
     parser.add_argument("--minutes", type=int, default=60)
     parser.add_argument("--station", default="FIP")
+    parser.add_argument("--hey-jarvis", action="store_true", help="Require continuous local Hey Jarvis detection")
+    parser.add_argument("--volume", type=int, help="Check the current volume without changing it")
     args = parser.parse_args()
     if args.minutes < 1:
         parser.error("Choose at least one minute")
@@ -71,7 +85,8 @@ def main():
             with opener.open(url, timeout=2) as response:
                 row = sample(json.load(response), args.station)
             record.update(row)
-            record["issues"] = list(issues(row, previous, now - last))
+            record["issues"] = list(issues(row, previous, now - last,
+                                           hey_jarvis=args.hey_jarvis, volume=args.volume))
             previous, last = row, now
             good += 1
         except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, EOFError) as exc:

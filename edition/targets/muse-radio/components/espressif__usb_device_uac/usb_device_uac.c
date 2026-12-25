@@ -100,6 +100,11 @@ uint32_t muse_usb_status(unsigned field) {
 bool muse_usb_speaker_open(void) {
     return s_uac_device && atomic_load(&s_uac_device->spk_active);
 }
+bool muse_usb_host_connected(void) {
+    // A configured host can be silent and have both audio endpoints closed.
+    // Power from a wall adapter alone does not configure the device.
+    return s_uac_device && tud_mounted() && !tud_suspended();
+}
 int muse_usb_host_level(void) {
     if (!s_uac_device) return -1;
     UAC_ENTER_CRITICAL();
