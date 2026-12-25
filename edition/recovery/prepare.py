@@ -9,9 +9,16 @@ if lab==src or lab.is_relative_to(src) or (lab.exists() and not (lab/'.muse-lab'
 lab.mkdir(parents=True,exist_ok=True)
 (lab/'.muse-lab').touch()
 app=lab/'targets/muse-radio'
+def player_units(tree):
+    return {f.name for f in (tree/'RadioV01').glob('*.cpp')}
+previous_units=player_units(app)
 for part in ['common/serial','targets/squeezelite-s31']:
     shutil.copytree(root.parent/part,lab/part,dirs_exist_ok=True)
 shutil.copytree(src,app,dirs_exist_ok=True,ignore=shutil.ignore_patterns('.pio','managed_components','sdkconfig.muse_radio_squeezelite','build','.git'))
+# PlatformIO caches the ESP-IDF source list. A reused B56 build directory
+# would otherwise omit MuseMultiroom.cpp even after the copy above.
+if previous_units and previous_units!=player_units(app):
+    (app/'RadioV01/CMakeLists.txt').touch()
 shutil.copyfile(root/'layout-b.csv',app/'partitions-network-preview.csv')
 p=app/'RadioV01/RadioV01.ino'
 s=p.read_text(encoding='utf8')

@@ -9,10 +9,14 @@ enum Item : int {
   I_CALIBRATION,
   I_PORTAL, I_STARTUP, I_RADIO_AFTER_LMS, I_SCREEN, I_SOURCES, I_SYSTEM, I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB,
   I_CLOCK, I_TIME_ZONE, I_SLEEP, I_ABOUT, I_RESTART, I_FORGET_WIFI, I_AUDIO, I_VOICE, I_CONNECTIONS, I_DIAG, I_CHECK, I_HA, I_SPIN, I_MIC,
-  I_WORD, I_LEVEL, I_FOLLOW, I_PROFILE, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_ACTIONS, I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK, I_IDLE_MODE, I_SPEAKER, I_COUNT
+  I_WORD, I_LEVEL, I_FOLLOW, I_PROFILE, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_ACTIONS, I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK, I_IDLE_MODE, I_SPEAKER, I_MULTIROOM, I_COUNT
 };
 // The lists: the main menu (what is used often) and its submenus.
-constexpr Item kMainItems[] = {I_CONNECTIONS, I_SCREEN, I_SOURCES, I_SLEEP, I_AUDIO, I_VOICE, I_SYSTEM, I_ABOUT, I_ALARM, I_ACTIONS};
+constexpr Item kMainItems[] = {I_CONNECTIONS, I_SCREEN, I_SOURCES, I_SLEEP, I_AUDIO, I_VOICE, I_SYSTEM, I_ABOUT, I_ALARM, I_ACTIONS
+#if ENABLE_MUSE_LMS || !defined(ARDUINO)
+  , I_MULTIROOM
+#endif
+};
 constexpr Item kActions[] = {I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK};
 constexpr Item kAlarm[] = {I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE};
 constexpr Item kScreenItems[] = {I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB, I_IDLE_MODE, I_CLOCK, I_TIME_ZONE, I_METERS};
@@ -88,6 +92,7 @@ const char* startupSourceName(int index) { return kStartupNames[clampIndex(index
 void SettingsMenu::open(const SettingsValues& values)
 {
   room={};
+  multi={};
   values_ = values;
   if (museProfile(values_.sound) == MuseProfile::Custom) values_.custom = values_.sound;
   values_.speakerMode=MuseSpeaker::normalize(values_.speakerMode);
@@ -211,6 +216,10 @@ void SettingsMenu::change(int step)
 SettingsResult SettingsMenu::key(ListKey key)
 {
   serial_++;
+  if(multi.open()) {
+    multi.key(key);
+    return key==ListKey::Home ? SettingsResult::Close : SettingsResult::None;
+  }
   if(room.open) {
     const auto request=room.key(key);
     if(key==ListKey::Home) return SettingsResult::Close;
@@ -254,6 +263,7 @@ SettingsResult SettingsMenu::key(ListKey key)
       return SettingsResult::None;
     case ListKey::Select: {
       const int it = item(selected_);
+      if (it==I_MULTIROOM) { multi.set(Multiroom::Page::Main); return SettingsResult::None; }
       if (it==I_SHARE) return SettingsResult::Share;
       if (it>=I_HA1 && it<=I_HACHECK) return SettingsResult(int(SettingsResult::Shortcut1)+it-I_HA1);
       if (it==I_CHECK) return SettingsResult::Update;
@@ -308,6 +318,7 @@ void SettingsMenu::snapshot(ListView& out) const
 {
   out = ListView{};
   out.serial = serial_;
+  if(multi.open()) { multi.draw(out); return; }
   if(room.open) { room.draw(out); return; }
   snprintf(out.position, sizeof out.position, "%s", status_);
   out.positionAccent = true;
@@ -350,6 +361,7 @@ void SettingsMenu::snapshot(ListView& out) const
       case I_FADE: name="Source fade"; setValue(row,values_.fade?"On":"Off"); break;
       case I_ALARM: name="Alarm clock"; row.folder=true; break;
       case I_CHECK: name="Check for updates"; break;
+      case I_MULTIROOM: name="Multiroom"; row.folder=true; break;
       case I_ACTIONS: name="Actions"; row.folder=true; break;
       case I_SHARE: name="Sendspin share"; setValue(row,values_.paired?"Choose":"Not paired"); break;
       case I_HA1: case I_HA2: case I_HA3: case I_HACHECK: {

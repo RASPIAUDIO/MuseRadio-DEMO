@@ -22,6 +22,10 @@ std::atomic<bool> running{}, quit{}, feeding{};
 std::atomic<const char*> state{"Off"};
 std::atomic<uint32_t> rateSeen{}, lastBlock{}, framesSent{}, delayMs{}, slips{}, failures{};
 std::atomic<int> error{-1};
+// One outstanding first-use pairing at a time. Never include the digits in
+// status, persistent settings, discovery packets or logs.
+constexpr int noCode=-1, awaitingCode=-2;
+std::atomic<int> pendingCode{noCode};
 std::atomic<int> phaseUs{};
 // Read the producer's timestamp *before* consulting the clock. If another
 // core publishes between the reads, we only overestimate by that interval.
@@ -52,12 +56,17 @@ class Store final : public ss::PersistenceProvider {
 
 struct Watch final : ss::ServerListener {
   void on_error(const ss::ServerError& e) override { error=int(e.kind); }
+  void on_pairing_code_needed(const ss::ClientInfo&,ss::PairMethod method,ss::CodeFormat fmt) override {
+    if (method==ss::PairMethod::DYNAMIC_PAIRING_CODE && fmt==ss::CodeFormat::DIGITS)
+      pendingCode=awaitingCode;
+  }
   void on_pairing_result(const ss::ClientInfo&,ss::PairingResult r) override {
+    pendingCode=noCode;
     if (r!=ss::PairingResult::PAIRED) { error=100+int(r); quit=true; }
   }
 };
 struct Session {
-  std::string url, token;
+  std::string url, token, playerId, groupName;
   std::shared_ptr<ss::GroupInput> input;
   ss::SendspinServer* server{};
   int16_t* samples{};
@@ -147,7 +156,7 @@ struct Session {
     ss::SendspinServer engine;
     server=&engine;
     ss::ServerConfig cfg;
-    cfg.name="Muse Radio";
+    cfg.name=groupName;
     cfg.advertise=cfg.browse=false;
     cfg.listen_port=0;
     auto rc=engine.start(cfg,&store,&watch);
@@ -156,10 +165,12 @@ struct Session {
     state="Connecting";
     const uint32_t began=millis();
     bool pairing=false, approved=false, connected=false;
+    const bool nearby=!playerId.empty();
+    uint32_t firstPaired=0;
     while (!quit) {
       vTaskDelay(pdMS_TO_TICKS(100));
       if (WiFi.status()!=WL_CONNECTED) { state="Wi-Fi disconnected"; break; }
-      if (!input && millis()-began>30000) { state="Connection timeout"; break; }
+      if (!input && millis()-began>(nearby?100000U:30000U)) { state="Connection timeout"; break; }
       if (error>=0) { state="Connection failed"; break; }
       auto clients=engine.clients();
       if (clients.empty() || !clients.front().connected) {
@@ -168,13 +179,28 @@ struct Session {
       }
       const auto& c=clients.front();
       if (clients.size()!=1 || c.accepted || c.credential_mismatch) { state="Check pairing"; break; }
+      if (nearby && c.client_id!=playerId) { state="Different player"; break; }
       if (!c.paired) {
+        if (nearby) {
+          if (!pairing && !c.pairing) {
+            if(!engine.begin_pairing(c.client_id,ss::PairingOptions{})) { state="Check player version"; break; }
+            pairing=true; state="Pairing";
+          }
+          int digits=pendingCode.load();
+          if(digits>=0 && pendingCode.compare_exchange_strong(digits,noCode)) {
+            char pin[7]; snprintf(pin,sizeof pin,"%06u",unsigned(digits)%1000000);
+            if(!engine.submit_pairing_code(c.client_id,pin)) { state="Pairing expired"; break; }
+          }
+          continue;
+        }
         if (pairing || c.pairing) continue;
         if (token.empty() || !engine.submit_pairing_token(c.client_id,token)) { state="Check pairing token"; break; }
         state="Pairing"; pairing=true;
         continue;
       }
       connected=true;
+      if (!firstPaired) firstPaired=millis();
+      if (nearby && !input && millis()-firstPaired>10000) { state="Start radio or USB"; break; }
       if (!c.approval) {
         if (!approved) approved=engine.approve(c.client_id,ss::ApprovalScope::PLAYBACK);
         continue;
@@ -216,6 +242,7 @@ void task(void* ptr) {
   s->run();
   { std::lock_guard<std::mutex> lock(gate); active=nullptr; }
   delete s;
+  pendingCode=noCode;
   running=false;
   vTaskDelete(nullptr);
 }
@@ -224,7 +251,7 @@ void task(void* ptr) {
 // Only the leader needs the CPU budget. Pairing never touches wake settings.
 // All stop and failure paths clear feeding before tearing down the server.
 bool wakePaused() { return feeding.load(); }
-bool start(const char* ip, const char* token) {
+static bool launch(const char* ip,const char* token,const char* playerId,const char* groupName) {
   IPAddress dest;
   const auto local=WiFi.localIP(), mask=WiFi.subnetMask();
   if (WiFi.status()!=WL_CONNECTED || !dest.fromString(ip) || !uint32_t(mask) ||
@@ -237,6 +264,8 @@ bool start(const char* ip, const char* token) {
   auto s=new Session;
   s->url="ws://"+std::string(dest.toString().c_str())+":8928/sendspin";
   s->token=token;
+  s->playerId=playerId;
+  s->groupName=groupName;
   quit=false; rateSeen=0; sourceSeen=255; failures=0; slips=0; framesSent=0; delayMs=0; error=-1;
   phaseUs=0; lateBlocks=0; peakWriteUs=0;
   active=s; running=true; state="Starting";
@@ -245,6 +274,18 @@ bool start(const char* ip, const char* token) {
   }
   return true;
 }
+bool start(const char* ip,const char* token) { return launch(ip,token,"","Muse Radio"); }
+bool startNearby(const char* ip,const char* playerId,const char* name) {
+  return strlen(playerId)==43 && launch(ip,"",playerId,name);
+}
+bool needsCode() { return pendingCode==awaitingCode; }
+bool enterCode(const char* pin) {
+  if(strlen(pin)!=6 || strspn(pin,"0123456789")!=6) return false;
+  int old=awaitingCode;
+  return pendingCode.compare_exchange_strong(old,atoi(pin));
+}
+bool isRunning() { return running; }
+const char* description() { return state.load(); }
 void stop() { quit=true; }
 void process(uint8_t source,uint32_t rate,int32_t* pcm,size_t frames,size_t dma) {
   if (!running || quit) return;

@@ -5725,6 +5725,7 @@ static void openSettingsMenu()
 static void closeSettingsMenu()
 {
 #if ENABLE_MUSE_LMS
+  Multiroom::close(settingsMenu.multi);
   MuseRoom::cancel();
   saveMenuSound();
 #endif
@@ -5855,11 +5856,16 @@ static void settingsMenuKey(ListKey key)
   displayON();
 #if ENABLE_MUSE_LMS
   if (ampNoticeVisible.exchange(false) && key==ListKey::Select) return;
+  const bool wasMulti=settingsMenu.multi.open();
   const bool confirmSpeaker=key==ListKey::Select && settingsMenu.editingSpeaker();
   const bool confirmWord = key==ListKey::Select && settingsMenu.editingWakeWord();
 #endif
   const SettingsResult result = settingsMenu.key(key);
 #if ENABLE_MUSE_LMS
+  if (wasMulti || settingsMenu.multi.open()) {
+    Multiroom::service(settingsMenu.multi,millis());
+    if (result==SettingsResult::None) return;
+  }
   if (confirmSpeaker && result==SettingsResult::Changed &&
       !MuseSpeaker::save(settingsMenu.values().speakerMode)) {
     settingsMenu.restoreSpeaker(MuseSpeaker::mode());
@@ -5970,13 +5976,18 @@ static bool serviceSettingsMenuInput(int remoteStep)
     auto report=MuseRoom::poll(muteON ? 0 : vol);
     settingsMenu.roomReport(report);
   }
-  if(BSettings || captivePortalApReady) MuseRoom::cancel();
+  if(BSettings || captivePortalApReady) {
+    MuseRoom::cancel();
+    Multiroom::close(settingsMenu.multi);
+  } else if(settingsMenu.multi.open() && Multiroom::service(settingsMenu.multi,millis())) {
+    settingsMenu.refreshMultiroom();
+  }
 #endif
   if (BSettings || captivePortalApReady) {
     settingsMenuOpen.store(false);
     return false;
   }
-  if (millis() - settingsInputMs >= kSettingsIdleCloseMs) {
+  if (millis() - settingsInputMs >= (settingsMenu.multi.pending()?120000U:kSettingsIdleCloseMs)) {
     closeSettingsMenu();
     return false;
   }

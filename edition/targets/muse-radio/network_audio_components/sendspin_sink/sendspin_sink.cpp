@@ -1,6 +1,9 @@
 // MnCast Sendspin adapter. MIT; sendspin-cpp retains its Apache-2.0 license.
 #include "sendspin_sink.h"
 #include "../../RadioV01/PlaybackLayout.h"
+#if ENABLE_MUSE_LMS
+#include "../../RadioV01/MuseGroupLink.h"
+#endif
 #include "sendspin/client.h"
 #include "sendspin/player_role.h"
 #if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_CONTROLLER)
@@ -266,6 +269,12 @@ struct Listener : PlayerRoleListener, MetadataRoleListener, ArtworkRoleListener,
     bool controls_dirty=false;
     bool paired_connection=false;
     void on_trust_changed(ConnectionTrust trust) override { paired_connection=trust==ConnectionTrust::USER; }
+#if ENABLE_MUSE_LMS
+    void on_display_pairing_code(const std::string& code,SendspinPairingCodeFormat format) override {
+        if(format==SendspinPairingCodeFormat::DIGITS) MuseGroupLink::code(code.c_str());
+    }
+    void on_clear_pairing_code() override { MuseGroupLink::code(""); }
+#endif
     void on_pairing_succeeded(const std::string &) override { ESP_LOGI(TAG,"Pairing saved"); }
     int64_t controls_changed_at=0;
     int64_t clock_anchor_server=0;
@@ -418,6 +427,10 @@ static void run_client() {
     cfg.name=active_name; cfg.manufacturer="RASPIAUDIO";
     cfg.product_name="Muse Radio S3"; cfg.software_version="muse-radio-network-preview";
     cfg.server_port=8928;
+#if ENABLE_MUSE_LMS
+    cfg.pairing_code_out_channels={SendspinPairingCodeChannel::DISPLAY};
+    cfg.pairing_code_formats={SendspinPairingCodeFormat::DIGITS};
+#endif
     // Squeezelite already runs its configuration HTTP server.
     cfg.httpd_ctrl_port=32769;
 #if ENABLE_MUSE_NETWORK_AUDIO
@@ -511,6 +524,9 @@ static void run_client() {
             voice_controller=&controller;
 #endif
         }
+#if ENABLE_MUSE_LMS
+        MuseGroupLink::ready(client.client_id().c_str());
+#endif
         bool advertised=false;
         int64_t next_snapshot=0;
         unsigned records=0;
@@ -536,6 +552,15 @@ static void run_client() {
             }
             client.set_available(output.available());
             client.loop();
+#if ENABLE_MUSE_LMS
+            if (MuseGroupLink::takeCancel()) client.cancel_pairing_window();
+            if (MuseGroupLink::watching()) {
+                const auto server=client.get_server_information();
+                if (MuseGroupLink::tick(server?server->name.c_str():"",
+                       listener.paired_connection && listener.active.load() && output.owns(listener.epoch.load())))
+                    client.disconnect(SendspinGoodbyeReason::USER_REQUEST);
+            }
+#endif
 #if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_SOURCE)
             MuseDuplex::control.link(client.is_connected() && listener.paired_connection && client.is_available());
             const auto nowMs=uint32_t(esp_timer_get_time()/1000);
@@ -601,6 +626,9 @@ static void run_client() {
         }
         {
             std::lock_guard<std::mutex> lock(feedback_mutex);
+#if ENABLE_MUSE_LMS
+            MuseGroupLink::ready("");
+#endif
             feedback_player=nullptr;
 #if ENABLE_MUSE_LMS && defined(SENDSPIN_ENABLE_CONTROLLER)
             voice_controller=nullptr;

@@ -22,6 +22,7 @@
 #include "ListView.h"
 #include "MuseEqualizer.h"
 #include "MuseRoomPanel.h"
+#include "MuseMultiroom.h"
 
 enum class SettingsResult : uint8_t {
   None,        // redraw
@@ -73,6 +74,8 @@ constexpr int kAboutLines = 7;
 class SettingsMenu {
  public:
   MuseRoom::Panel room;
+  Multiroom::Panel multi;
+  void refreshMultiroom() { ++serial_; }
   void roomReport(MuseRoom::Report report) {
     if(report.state==room.report.state && report.progress==room.report.progress) return;
     room.update(report);
