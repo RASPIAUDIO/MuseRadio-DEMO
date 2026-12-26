@@ -2,7 +2,7 @@
 
 #include "MuseEqualizer.h"
 #include "MuseTransition.h"
-#if defined(ARDUINO_ARCH_ESP32)
+#if defined(ARDUINO_ARCH_ESP32) && !defined(MUSE_WROVER)
 #include "MuseSpeaker.h"
 #if ENABLE_MUSE_LMS
 #include "MuseGroup.h"
@@ -111,7 +111,7 @@ void MuseEqualizer::processChannels(int32_t* stereo, size_t frames) {
   }
 }
 
-#ifndef MUSE_EQ_HOST_TEST
+#if !defined(MUSE_EQ_HOST_TEST) && !defined(MUSE_WROVER)
 #include "AudioModeController.h"
 #if ENABLE_MUSE_LMS
 #include "MuseHA.h"

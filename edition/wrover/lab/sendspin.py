@@ -1,0 +1,141 @@
+"""Exercise the same dynamic PIN exchange and PCM path as a local Sendspin server."""
+import asyncio
+import json
+import math
+import socket
+import struct
+
+from aiosendspin.audio.format import AudioFormat
+from aiosendspin.models.types import PairingCodeFormat, PairMethod
+from aiosendspin.noise.keys import Identity
+from aiosendspin.noise.pairing import PairingAttempt
+from aiosendspin.noise.trust_store import InMemoryServerPairingStore
+from aiosendspin.server.server import SendspinServer
+
+
+async def guest(host, radio, api, wait):
+    """Reserve a temporary speaker using the same MR60 protocol as B64."""
+    for channel in (1, 2, 0):
+        api("/config.json", action="group", command="route", index=channel)
+        assert api()["group"]["route"] == channel
+    print("PASS multiroom routing menu")
+    target = (radio, 48930)
+    identity = Identity.generate()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as ctrl:
+        ctrl.bind((host, 48928))
+        ctrl.settimeout(1.5)
+        api("/config.json", action="group", command="discover", index=0)
+        assert not api()["group"]["enabled"]
+        ctrl.sendto(b"MR60?", target)
+        try:
+            ctrl.recvfrom(100)
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("Visibility off still answered discovery")
+        api("/config.json", action="group", command="discover", index=1)
+        assert api()["group"]["enabled"]
+        for _ in range(8):
+            ctrl.sendto(b"MR60?", target)
+            try:
+                offer, addr = ctrl.recvfrom(100)
+                break
+            except TimeoutError:
+                pass
+        else:
+            raise TimeoutError("No nearby offer")
+        assert addr == target and len(offer) == 56 and offer.startswith(b"MR60+")
+        invitation = b"MR60!" + offer[5:13] + identity.peer_id.encode("ascii")
+        for _ in range(2):
+            ctrl.sendto(invitation, target)
+            answer, addr = ctrl.recvfrom(100)
+            assert addr == target and answer == b"MR60=" + offer[5:]
+    server = SendspinServer(asyncio.get_running_loop(), identity, "Nearby lab",
+                            pairing_store=InMemoryServerPairingStore(), allow_noncompliant_clients=False)
+    try:
+        await server.start_server(host=host, discover_clients=False)
+        await asyncio.wait_for(server.connect_to_client_and_wait(
+            f"ws://{radio}:8928/sendspin", for_playback=False), 35)
+        await asyncio.to_thread(wait, lambda s: s["sendspin"].get("connected", False))
+        client, = server.clients
+        assert client.client_id == offer[13:].decode("ascii")
+        assert client.info.unpaired_access.enabled and not client.is_paired
+    finally:
+        await server.close()
+    await asyncio.to_thread(wait, lambda s: not s["sendspin"]["connected"])
+    assert not api()["sendspin"]["pairings"]
+    print("PASS multiroom visibility, duplicated invite, temporary guest and no saved pairing")
+
+
+async def exercise(host, radio, pins, bridge, api, wait):
+    class LabClock:
+        # A second of guest time can take several seconds of wall time.
+        # Pace the external sender using the emulator's timestamped bus.
+        def now_us(self):
+            return pins.bus.now // 1000
+
+    address = f"ws://{radio}:8928/sendspin"
+    server = SendspinServer(asyncio.get_running_loop(), Identity.generate(), "WROVER Lab",
+                            pairing_store=InMemoryServerPairingStore(), allow_noncompliant_clients=False,
+                            clock=LabClock())
+    frequency = 1770
+
+    async def supply():
+        for _ in range(45):
+            await asyncio.sleep(.2)
+            result = await asyncio.to_thread(bridge.http, "/config.json", status=(200, 409),
+                                             action="pairing")
+            if result is None:
+                continue
+            code = json.loads(result)["pin"]
+            assert len(code) == 6 and code.isdigit()
+            await asyncio.to_thread(api, "/config.json", expected=403, action="pairing")
+            public = await asyncio.to_thread(api)
+            assert code not in json.dumps(public)
+            print("PASS six-digit PIN via UART only, HTTP rejected")
+            return code
+        raise AssertionError("No serial PIN")
+
+    try:
+        await server.start_server(host=host, discover_clients=False)
+        await asyncio.wait_for(server.connect_to_client_and_wait(address, for_playback=False), 35)
+        await asyncio.to_thread(wait, lambda s: s["sendspin"].get("connected", False))
+        client, = server.clients
+        server.register_client_url(client.client_id, address)
+        attempt = PairingAttempt(PairMethod.DYNAMIC_PAIRING_CODE,
+                                 pairing_code_provider=supply, pairing_format=PairingCodeFormat.DIGITS)
+        await asyncio.wait_for(server.initiate_pairing(client.client_id, attempt), 55)
+        await asyncio.to_thread(bridge.http, "/config.json", status=409, action="pairing")
+        for _ in range(75):
+            client, = server.clients
+            if client.is_connected and client.is_paired and client.available:
+                break
+            await asyncio.sleep(.2)
+        else:
+            raise TimeoutError("Sendspin never became available")
+        print("PASS Sendspin paired, PIN expired")
+        start = pins.mark()
+        stream = client.group.start_stream()
+        frame = b"".join(struct.pack("<hh", x, x) for x in
+                         (int(7000*math.sin(2*math.pi*frequency*i/48000)) for i in range(4800)))
+        fmt = AudioFormat(48000, 16, 2)
+
+        async def transmit():
+            while True:
+                stream.prepare_audio(frame, fmt)
+                await asyncio.wait_for(stream.commit_audio(), 6)
+                await stream.sleep_to_limit_buffer(1_500_000)
+
+        sender = asyncio.create_task(transmit())
+        try:
+            await asyncio.to_thread(wait, lambda s: s["audio"]["source"] == "sendspin")
+            if (pins.luxe or pins.mncast) and "led" in (state := await asyncio.to_thread(api)):
+                assert state["led_state"] == "sendspin" and state["led_rgb"] == 0x12001a
+                print("PASS", state["model"], "LED sendspin", hex(state["led_rgb"]))
+            await asyncio.to_thread(pins.check_tone, start, frequency, "sendspin", expected_rate=48000)
+        finally:
+            sender.cancel()
+            await asyncio.gather(sender, return_exceptions=True)
+            client.group.stop_stream()
+    finally:
+        await server.close()

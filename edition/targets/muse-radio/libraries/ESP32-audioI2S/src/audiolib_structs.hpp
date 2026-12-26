@@ -2,6 +2,9 @@
 #include "psram_unique_ptr.hpp"
 #include <cstdint>
 #include <stddef.h>
+#ifdef MUSE_WROVER
+#include "MuseWroverProfile.h"
+#endif
 
 // this file contains definitions of various structs used in Audio lib
 
@@ -357,7 +360,11 @@ struct audioItems_t {
     bool     mute = false;
 };
 
-#if ENABLE_MUSE_NETWORK_AUDIO
+#if defined(MUSE_WROVER) && (MUSE_WROVER_MNCAST || MUSE_WROVER_LUXE)
+// Extra 24 ms at 48 kHz on classic ESP32. Keep FRAME_NUM and the
+// latency reported to the multiroom sync engine in agreement.
+#define DMA_DESC_NUM 14
+#elif ENABLE_MUSE_NETWORK_AUDIO
 // Leave internal DMA memory for Wi-Fi and both network audio tasks.
 #define DMA_DESC_NUM  8
 #else

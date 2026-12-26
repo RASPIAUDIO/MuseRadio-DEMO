@@ -2,7 +2,7 @@
 
 Use Chrome or Edge on a desktop computer. Connect the radio with a USB data cable and open the configurator over HTTPS or localhost.
 
-1. Select **MnCast · Squeezelite ESP32-S31** or **Muse Radio · ESP32-S3**.
+1. Select the matching board. For the original **MnCast · ESP32-WROVER**, boot normally and open settings over USB. Use **Now playing → Status LED** on B66 or later. Set brightness to 0 to disable the light. The ESP32-S31 uses different firmware. The [live B67 installer and USB settings](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover) are maintained in the [Apps repository](https://github.com/RASPIAUDIO/raspiaudio.github.io/tree/main/SerialConfig).
 2. Select **Install firmware** for the USB configurator build. Keep the erase option unchecked to retain the settings on a matching partition layout.
 3. Close the installer, select **Open settings over USB**, then choose the radio's serial port. After reboot, the port may be listed under a different name.
 

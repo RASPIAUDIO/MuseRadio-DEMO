@@ -1,0 +1,7 @@
+# Size probe only. Not an installable layout.
+# Name, Type, SubType, Offset, Size
+nvs,data,nvs,0x9000,0x4000
+otadata,data,ota,0xd000,0x2000
+phy_init,data,phy,0xf000,0x1000
+probe,app,factory,0x10000,0xb0000
+player,app,ota_0,0xc0000,0x340000

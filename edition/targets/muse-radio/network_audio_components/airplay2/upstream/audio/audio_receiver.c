@@ -8,6 +8,9 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#if defined(MUSE_WROVER)
+#include "esp_rom_sys.h"
+#endif
 #include "esp_timer.h"
 
 #include "audio_buffer.h"
@@ -571,7 +574,12 @@ void audio_receiver_stop(void) {
       receiver.stats.pcm_probe_packets, receiver.stats.pcm_probe_bytes,
       receiver.stats.pcm_probe_xor, receiver.stats.pcm_probe_sum,
       receiver.stats.packets_dropped, receiver.stats.decrypt_errors);
+#if defined(MUSE_WROVER)
+  // Keep the digital bench counters even with the smaller warning-only build.
+  esp_rom_printf("AP2 playout totals late=%lu underruns=%lu overruns=%lu gaps=%lu\n",
+#else
   ESP_LOGI(TAG, "AP2 playout totals late=%lu underruns=%lu overruns=%lu gaps=%lu",
+#endif
       receiver.stats.late_frames, receiver.stats.buffer_underruns,
       receiver.stats.buffer_overruns, receiver.timing.gaps);
 

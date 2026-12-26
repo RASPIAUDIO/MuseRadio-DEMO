@@ -425,7 +425,11 @@ static void run_client() {
     if (!store.open()) { ESP_LOGE(TAG,"Cannot open identity store"); return; }
     SendspinClientConfig cfg;
     cfg.name=active_name; cfg.manufacturer="RASPIAUDIO";
+#ifdef MUSE_WROVER
+    cfg.product_name=active_name; cfg.software_version="2.0-squeezelite-b64-wrover";
+#else
     cfg.product_name="Muse Radio S3"; cfg.software_version="muse-radio-network-preview";
+#endif
     cfg.server_port=8928;
 #if ENABLE_MUSE_LMS
     cfg.pairing_code_out_channels={SendspinPairingCodeChannel::DISPLAY};
@@ -468,7 +472,14 @@ static void run_client() {
                       {SendspinCodecFormat::PCM,2,48000,16},
                       {SendspinCodecFormat::FLAC,2,44100,16},
                       {SendspinCodecFormat::PCM,2,44100,16}};
-#if ENABLE_MUSE_LMS && ENABLE_MUSE_NETWORK_AUDIO
+#if defined(MUSE_WROVER)
+    // Reserve room for the outbound group pipeline on 4 MiB boards. The
+    // advertised share still fits a second of 48 kHz stereo 24-bit PCM.
+    constexpr size_t audioQuota=448*1024;
+    static_assert(audioQuota*2/3 >= 48000*2*3);
+    pc.audio_buffer_capacity=audioQuota;
+    pc.min_buffer_ms=850;
+#elif ENABLE_MUSE_LMS && ENABLE_MUSE_NETWORK_AUDIO
     // The inbound ring is in PSRAM. Only 2/3 is advertised, the rest covers
     // per-frame costs. Keep a full 1.5 s of stereo 24-bit PCM at 48 kHz.
     constexpr size_t audioQuota=640*1024;
@@ -492,6 +503,7 @@ static void run_client() {
     client.set_listener(&listener);
     listener.metadata_role=&client.add_metadata();
     listener.metadata_role->set_listener(&listener);
+#if !defined(MUSE_WROVER)
     ArtworkRoleConfig ac;
     ImageSlotPreference slot;
     slot.source=SendspinImageSource::ALBUM; slot.format=SendspinImageFormat::JPEG;
@@ -503,6 +515,7 @@ static void run_client() {
 #endif
     listener.artwork=&client.add_artwork(std::move(ac));
     listener.artwork->set_listener(&listener);
+#endif
     client.set_network_provider(&network);
     client.set_persistence_provider(&store);
     // Global guest access stays off. A local speaker invitation is playback only.

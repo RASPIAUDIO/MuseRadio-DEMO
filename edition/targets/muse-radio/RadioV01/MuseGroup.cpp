@@ -339,7 +339,14 @@ static bool launch(const char* ip,const char* token,const char* playerId,const c
       !(~uint32_t(dest)&~uint32_t(mask)) || strlen(token)>180) return false;
   std::lock_guard<std::mutex> lock(gate);
   if (running || MuseGroupLink::watching() || heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<60*1024 ||
+#ifdef MUSE_WROVER
+      // One local delay + two seconds of staging + 2.5 s of payloads at
+      // 48 kHz stereo S16 take 1,213,440 bytes before transport overhead.
+      heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)<480*1024 ||
+      heap_caps_get_free_size(MALLOC_CAP_SPIRAM)<1472*1024) return false;
+#else
       heap_caps_get_free_size(MALLOC_CAP_SPIRAM)<1750*1024) return false;
+#endif
   auto s=new Session;
   s->url="ws://"+std::string(dest.toString().c_str())+":8928/sendspin";
   s->token=token;

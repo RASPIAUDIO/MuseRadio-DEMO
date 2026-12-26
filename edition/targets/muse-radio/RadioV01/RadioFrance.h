@@ -1,6 +1,8 @@
 // Direct radio only. Keep the metadata policy independent of HTTP and the display.
 #pragma once
+#ifndef RADIOFRANCE_MOUNTS_ONLY
 #include <ArduinoJson.h>
+#endif
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -51,6 +53,7 @@ inline Station identify(View url) {
   return {};
 }
 
+#ifndef RADIOFRANCE_MOUNTS_ONLY
 inline bool uuid(View id) {
   if (id.size()!=36) return false;
   for (unsigned i=0;i<36;++i) {
@@ -119,4 +122,5 @@ inline Selection select(ArduinoJson::JsonObjectConst root, const char* station, 
   if (end>now && end-now<s.ttl) s.ttl=uint32_t(end-now);
   return s;
 }
+#endif
 }

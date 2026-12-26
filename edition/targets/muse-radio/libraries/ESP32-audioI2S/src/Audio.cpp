@@ -16,6 +16,12 @@ char audioI2SVers[] = "\
 *****************************************************************************************************************************************************/
 
 #include "Audio.h"
+#ifdef MUSE_WROVER
+#include "OpticalTx.h"
+#if MUSE_WROVER_MNCAST
+#define MNCAST_OPTICAL_TX 1
+#endif
+#endif
 #include "aac_decoder/aac_decoder.h"
 #include "flac_decoder/flac_decoder.h"
 #include "mp3_decoder/mp3_decoder.h"
@@ -119,7 +125,11 @@ __attribute__((weak)) void audio_process_raw_samples(int32_t* outBuff, int16_t v
 //
 
 AudioBuffer::AudioBuffer() {
+#ifdef MUSE_WROVER
+    m_mainBuffSize = UINT16_MAX * 3;  // ~12 s at 128 kbit/s on a 4 MiB WROVER.
+#else
     m_mainBuffSize = UINT16_MAX * 10;
+#endif
     m_resBuffSize = UINT16_MAX;
 }
 
@@ -509,6 +519,10 @@ esp_err_t Audio::I2Sstop() {
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void Audio::zeroI2Sbuff() {
+#ifdef MNCAST_OPTICAL_TX
+    // A two-byte PCM preload would misalign every subsequent subframe.
+    if (OpticalTx::selected) return;
+#endif
     uint8_t buff[2] = {0, 0}; // From IDF V5 there is no longer the zero_dma_buff() function.
     size_t  bytes_loaded = 0; // As a replacement, we write a small amount of zeros in the buffer and thus reset the entire buffer.
     i2s_channel_preload_data(m_i2s_tx_handle, buff, 2, &bytes_loaded);
@@ -3422,7 +3436,11 @@ size_t Audio::writeRawPCM(const uint8_t* data, size_t len, uint32_t sampleRate, 
 
         size_t bytesWritten = 0;
         const size_t bytesToWrite = framesThisPass * OUT_FRAME_BYTES;
-        esp_err_t err = i2s_channel_write(m_i2s_tx_handle, out, bytesToWrite, &bytesWritten, timeoutMs);
+        esp_err_t err =
+#ifdef MNCAST_OPTICAL_TX
+            OpticalTx::selected ? OpticalTx::write(m_i2s_tx_handle, out, bytesToWrite, &bytesWritten, timeoutMs) :
+#endif
+            i2s_channel_write(m_i2s_tx_handle, out, bytesToWrite, &bytesWritten, timeoutMs);
         if (museAudioWriteObserved) {
             museAudioWriteObserved(source, nullptr, sampleRate, m_i2s_std_cfg.clk_cfg.sample_rate_hz,
                                    out, bytesWritten / OUT_FRAME_BYTES, err != ESP_OK || bytesWritten != bytesToWrite);
@@ -3447,6 +3465,12 @@ size_t Audio::writeRawPCM(const uint8_t* data, size_t len, uint32_t sampleRate, 
 void Audio::museIdleWrite(int32_t* pcm,uint32_t rate) {
     if (!m_i2s_tx_handle || !m_f_i2s_channel_enabled || rate!=museClock()) return;
     size_t written=0;
+#ifdef MNCAST_OPTICAL_TX
+    if (OpticalTx::selected) {
+        OpticalTx::write(m_i2s_tx_handle,pcm,256*8,&written,50);
+        return;
+    }
+#endif
     i2s_channel_write(m_i2s_tx_handle,pcm,256*8,&written,50);
 }
 #endif
@@ -3455,6 +3479,14 @@ void Audio::flushRawPCM() {
     if (!m_f_i2s_channel_enabled || i2s_channel_disable(m_i2s_tx_handle) != ESP_OK) return;
     const int32_t silence[192 * 2] = {};
     size_t remaining = rawPcmDmaFrames() * 2 * sizeof(int32_t);
+#ifdef MNCAST_OPTICAL_TX
+    if (OpticalTx::selected) {
+        size_t loaded=0;
+        OpticalTx::write(m_i2s_tx_handle,nullptr,remaining,&loaded,0,true);
+        i2s_channel_enable(m_i2s_tx_handle);
+        return;
+    }
+#endif
     while (remaining) {
         size_t loaded = 0;
         const size_t request = std::min(remaining, sizeof(silence));
@@ -3498,7 +3530,7 @@ bool Audio::pauseResume() {
         retVal = true;
         if (!m_f_running) {
             m_outBuff.clear();
-            memset(m_samplesBuff48K.get(), 0, m_samplesBuff48KSize * sizeof(int16_t)); // Clear SamplesBuffer
+            if (m_samplesBuff48K.valid()) memset(m_samplesBuff48K.get(), 0, m_samplesBuff48KSize * sizeof(int16_t));
             m_validSamples = 0;
         }
     }
@@ -3641,7 +3673,11 @@ void IRAM_ATTR Audio::playChunk() {
         // on all sources. The library meters read PCM only and have no consumer.
         calculateVUlevel(&m_outBuff[i * 2]);
 #endif
+#if !defined(MNCAST_OPTICAL_TX) && !(defined(MUSE_WROVER) && MUSE_WROVER_LUXE)
+        // The WROVER Luxe and MnCast keep the library controls flat. Each
+        // processes its own profiles in museAudioProcessOutput below.
         IIR_filter(&m_outBuff[i * 2]);
+#endif
         Gain(&m_outBuff[i * 2]);
     }
 #if !ENABLE_MUSE_LMS
@@ -3669,7 +3705,11 @@ i2swrite:
     const bool resampled = m_f_output48KHz && m_i2s_items.sampleRate != 48000;
     const int32_t* pcm = (resampled ? m_samplesBuff48K.get() : m_outBuff.get()) + m_plCh.count;
     const size_t bytesToWrite = m_validSamples * BYTES_PER_FRAME;
-    m_plCh.err = i2s_channel_write(m_i2s_tx_handle, pcm, bytesToWrite, &m_plCh.i2s_bytesConsumed, resampled ? 50 : 20);
+    m_plCh.err =
+#ifdef MNCAST_OPTICAL_TX
+        OpticalTx::selected ? OpticalTx::write(m_i2s_tx_handle, pcm, bytesToWrite, &m_plCh.i2s_bytesConsumed, 20) :
+#endif
+        i2s_channel_write(m_i2s_tx_handle, pcm, bytesToWrite, &m_plCh.i2s_bytesConsumed, resampled ? 50 : 20);
 #if ENABLE_MUSE_LMS
     if (m_streamType == ST_WEBSTREAM && m_plCh.i2s_bytesConsumed) radioWriteStatus(InBuff.bufferFilled());
 #endif
@@ -6068,14 +6108,25 @@ bool Audio::setPinout(uint8_t BCLK, uint8_t LRC, uint8_t DOUT, int8_t MCLK, int8
     }
 
     m_outBuff.alloc_array(m_outbuffSize, "m_outBuff");
+#if defined(MNCAST_VOICE) && ENABLE_MUSE_LMS
+    // Both library meter call sites are excluded on this build. The OLED
+    // uses station metadata. Do not initialize the unused DSP FFT tables.
+    if (!m_outBuff.valid()) return false;
+#else
+#ifndef MUSE_WROVER
     m_samplesBuff48K.alloc_array(m_samplesBuff48KSize, "m_samplesBuff48K");
+#endif
     m_vu_items.delay_l.alloc_array(m_vu_items.DELAY_BUFFER_SIZE, "delay_l");
     m_vu_items.delay_r.alloc_array(m_vu_items.DELAY_BUFFER_SIZE, "delay_r");
     m_fft_items.buffer.alloc_array(m_fft_items.SIZE, "buffer");
     m_fft_items.window.alloc_array(m_fft_items.SIZE, "window");
     m_fft_items.work.alloc_array(m_fft_items.SIZE * 2, "work");
 
-    if (!m_outBuff.valid() || !m_vu_items.delay_l.valid() || !m_vu_items.delay_r.valid() || !m_samplesBuff48K.valid() || !m_fft_items.buffer.valid() || !m_fft_items.buffer.valid() ||
+    if (!m_outBuff.valid() || !m_vu_items.delay_l.valid() || !m_vu_items.delay_r.valid() ||
+#ifndef MUSE_WROVER
+        !m_samplesBuff48K.valid() ||
+#endif
+        !m_fft_items.buffer.valid() || !m_fft_items.window.valid() ||
         !m_fft_items.work.valid()) {
         result = false;
         goto exit;
@@ -6093,12 +6144,29 @@ bool Audio::setPinout(uint8_t BCLK, uint8_t LRC, uint8_t DOUT, int8_t MCLK, int8
         result = false;
         goto exit;
     }
+#endif
     //-----------------------------------------------------------------------------
 
     trim(audioI2SVers);
     info(*this, evt_info, "audioI2S %s", audioI2SVers);
 
     I2Sstop();
+#ifdef MNCAST_OPTICAL_TX
+    if (!OpticalTx::select(m_i2s_tx_handle,tx_gpio_cfg)) return false;
+    if (OpticalTx::selected) {
+#if defined(MNCAST_VOICE) && AUDIO_ENABLE_I2S_RX
+        // Optical output is selected once at boot. Its serializer needs
+        // twice the PCM clock. A duplex RX reconfigure would undo that.
+        if (m_i2s_rx_handle) {
+            if (i2s_del_channel(m_i2s_rx_handle)!=ESP_OK) return false;
+            m_i2s_rx_handle=nullptr;
+            m_rxClockHz.store(0);
+        }
+#endif
+        m_i2s_items.commFMT = true;
+        if (!OpticalTx::clock(m_i2s_tx_handle,m_i2s_std_cfg.clk_cfg,m_i2s_items.FRAME_NUM)) return false;
+    }
+#endif
     if (i2s_channel_reconfig_std_gpio(m_i2s_tx_handle, &tx_gpio_cfg) != ESP_OK) {
         result = false;
         goto exit;
@@ -6480,6 +6548,11 @@ void Audio::reconfigI2S() {
     extern void museCodecSpeed(uint32_t);
     museCodecSpeed(m_i2s_std_cfg.clk_cfg.sample_rate_hz);
 #endif
+#ifdef MNCAST_OPTICAL_TX
+    if (OpticalTx::selected) {
+        OpticalTx::clock(m_i2s_tx_handle,m_i2s_std_cfg.clk_cfg,m_i2s_items.FRAME_NUM);
+    } else
+#endif
     i2s_channel_reconfig_std_clock(m_i2s_tx_handle, &m_i2s_std_cfg.clk_cfg);
 #if AUDIO_ENABLE_I2S_RX
     if (m_i2s_rx_handle) i2s_channel_reconfig_std_clock(m_i2s_rx_handle, &m_i2s_std_cfg.clk_cfg);
@@ -6596,6 +6669,14 @@ void Audio::forceMono(bool m) { // #100 mono option
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void Audio::setOutput48KHz(bool f48) { //
+#ifdef MUSE_WROVER
+    // Both classic boards use native sample rates. Only allocate the 288 KiB
+    // resampling workspace if the application explicitly requests 48 kHz.
+    if (f48 && !m_samplesBuff48K.valid()) {
+        m_samplesBuff48K.alloc_array(m_samplesBuff48KSize, "m_samplesBuff48K");
+        if (!m_samplesBuff48K.valid()) return;
+    }
+#endif
     m_f_output48KHz = f48;             // false f_out is the origin sample rate, true f_out is always 48000 Hz
     reconfigI2S();
 }

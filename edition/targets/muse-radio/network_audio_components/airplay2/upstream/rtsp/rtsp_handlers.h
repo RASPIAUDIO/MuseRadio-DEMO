@@ -27,7 +27,12 @@
 #endif
 
 // Audio buffer size for buffered streams (type 103)
+#ifdef MUSE_WROVER
+// Advertise less than the smaller decoded frame pool on ESP32 classic.
+#define AP2_AUDIO_BUFFER_SIZE (384 * 1024)
+#else
 #define AP2_AUDIO_BUFFER_SIZE (1 * 1024 * 1024)
+#endif
 
 // Include for audio_format_t
 #include "audio_receiver.h"

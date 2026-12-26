@@ -77,7 +77,7 @@
       "settings": {"dac_config": "model=I2S,bck=5,ws=25,do=26,mute=21:0"}
     },
     "mangacast-wrover": {
-      "label": "MangaCast · ESP32-WROVER",
+      "label": "MnCast · ESP32-WROVER",
       "family": "wrover",
       "build_profile": "I2S-4MFlash",
       "audio_depth": 16,
@@ -86,6 +86,7 @@
         "i2c": {"sda": 18, "scl": 23},
         "mute": 33,
         "spdif_out": 4,
+        "status_led": 22,
         "ir": 21,
         "encoder": {"a": 32, "b": 19, "switch": 0},
         "display": {"driver": "SH1106", "width": 128, "height": 64, "address": 60}

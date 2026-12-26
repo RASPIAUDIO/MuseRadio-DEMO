@@ -272,8 +272,13 @@ static void *run(void *unused) {
     if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) return NULL;
     unsigned rates[MAX_SUPPORTED_SAMPLERATES] = {96000, 88200, 48000, 44100};
     // Lyrion can request the full uint8_t input threshold (255 KiB).
+#ifdef MUSE_WROVER
+    stream_init(lWARN, 288 * 1024);
+    output_init_common(lWARN, "muse", 384 * 1024, rates, 0);
+#else
     stream_init(lWARN, 384 * 1024);
     output_init_common(lWARN, "muse", 896 * 1024, rates, 0);
+#endif
     output.write_cb = stage;
     output.start_frames = 512;
     set_volume(FIXED_ONE, FIXED_ONE);
@@ -284,7 +289,11 @@ static void *run(void *unused) {
     snprintf(player_id, sizeof player_id, MACSTR, MAC2STR(mac));
     server_notify = remember_server;
     launch("lms-art", refresh, 10240);
+#ifdef MUSE_WROVER
+    slimproto(lWARN, server[0] ? server : NULL, mac, player_name, NULL, player_name, 96000);
+#else
     slimproto(lWARN, server[0] ? server : NULL, mac, player_name, NULL, "Muse Radio S3", 96000);
+#endif
     muse_lms_connection(false);
     return NULL;
 }
@@ -315,8 +324,13 @@ void muse_lms_start(void) {
     if (!cfg.enabled) return;
     strlcpy(player_name, cfg.name, sizeof player_name);
     strlcpy(server, cfg.server, sizeof server);
+#ifdef MUSE_WROVER
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) < 384 * 1024 ||
+        heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 1184 * 1024) {
+#else
     if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) < 896 * 1024 ||
         heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 1792 * 1024) {
+#endif
         printf("LMS disabled: insufficient PSRAM\n");
         return;
     }

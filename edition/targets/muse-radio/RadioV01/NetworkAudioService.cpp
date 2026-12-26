@@ -193,7 +193,7 @@ class Stream {
         // the end of the DMA ring. Integrating from an empty queue otherwise
         // biases feedback by up to 7 descriptors and drifts at 44.1 kHz.
         if (source == AudioMode::Sendspin) {
-          const int64_t descriptor = DMA_FRAME_NUM * 1000000LL / sampleRate;
+          const int64_t descriptor = (audioOutput->rawPcmDmaFrames() / DMA_DESC_NUM) * 1000000LL / sampleRate;
           finish = std::max(finish, now + capacity - descriptor);
         }
 #endif

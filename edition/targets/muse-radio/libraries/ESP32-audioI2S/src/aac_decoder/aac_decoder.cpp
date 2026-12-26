@@ -6,6 +6,9 @@
  */
 
 #include "aac_decoder.h"
+#if defined(MUSE_WROVER) && (MUSE_WROVER_MNCAST || MUSE_WROVER_LUXE)
+#include "impl/esp_aac_dec.h"
+#endif
 #include "Arduino.h"
 #include "libfaad/neaacdec.h"
 #include <stdbool.h>
@@ -34,6 +37,11 @@ void AACDecoder::clear() {
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void AACDecoder::reset() {
+#if defined(MUSE_WROVER) && (MUSE_WROVER_MNCAST || MUSE_WROVER_LUXE)
+    if (m_adtsDecoder) esp_aac_dec_close(m_adtsDecoder);
+    m_adtsDecoder = nullptr;
+    m_useFaad = false;
+#endif
     m_neaacdec->NeAACDecClose(m_hAac);
     m_hAac = NULL;
     m_f_decoderIsInit = false;
@@ -119,7 +127,61 @@ const char* AACDecoder::getErrorMessage(int8_t err) {
     return m_neaacdec->NeAACDecGetErrorMessage(abs(err));
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+#if defined(MUSE_WROVER) && (MUSE_WROVER_MNCAST || MUSE_WROVER_LUXE)
+// Feed the ESP decoder one complete ADTS access unit. The input belongs
+// to Audio's ring, so commit consumption only after validating the PCM.
+bool AACDecoder::decodeAdts(uint8_t* input, int32_t* remaining, int32_t* pcm) {
+    if (*remaining < 7 || input[0] != 0xff || (input[1] & 0xf6) != 0xf0 ||
+        (input[2] >> 6) != 1 || (input[6] & 3)) return false;
+    const unsigned channels = ((input[2] & 1) << 2) | (input[3] >> 6);
+    const int size = ((input[3] & 3) << 11) | (input[4] << 3) | (input[5] >> 5);
+    if (channels < 1 || channels > 2 || size < 8 || size > *remaining) return false;
+    if (!m_adtsDecoder) {
+        esp_aac_dec_cfg_t cfg = ESP_AAC_DEC_CONFIG_DEFAULT();
+        cfg.aac_plus_enable = true;
+        if (esp_aac_dec_open(&cfg, sizeof cfg, &m_adtsDecoder) != ESP_AUDIO_ERR_OK) return false;
+    }
+    esp_audio_dec_in_raw_t raw{};
+    raw.buffer = input;
+    raw.len = size;
+    esp_audio_dec_out_frame_t frame{};
+    frame.buffer = reinterpret_cast<uint8_t*>(m_out16.get());
+    frame.len = 2048 * 2 * sizeof(int16_t);
+    esp_audio_dec_info_t info{};
+    if (esp_aac_dec_decode(m_adtsDecoder, &raw, &frame, &info) != ESP_AUDIO_ERR_OK ||
+        raw.consumed != raw.len || !frame.decoded_size || frame.decoded_size > frame.len ||
+        info.bits_per_sample != 16 || (info.channel != 1 && info.channel != 2) ||
+        frame.decoded_size % (2 * info.channel) || !info.sample_rate) return false;
+    m_aacChannels = info.channel;
+    m_aacSamplerate = info.sample_rate;
+    m_validSamples = frame.decoded_size / sizeof(int16_t);
+    m_frameInfo = {};
+    m_frameInfo.header_type = 2;
+    m_frameInfo.isPS = channels == 1 && info.channel == 2;
+    m_frameInfo.sbr = m_validSamples / info.channel == 2048;
+    m_compressionRatio = float(frame.decoded_size) / size;
+    const auto* src = m_out16.get();
+    if (info.channel == 2) {
+        for (int i = 0; i < m_validSamples; ++i) pcm[i] = int32_t(src[i]) * 65536;
+    } else {
+        for (int i = 0; i < m_validSamples; ++i) pcm[2*i] = pcm[2*i+1] = int32_t(src[i]) * 65536;
+    }
+    *remaining -= size;
+    return true;
+}
+#endif
+
 int32_t AACDecoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) {
+#if defined(MUSE_WROVER) && (MUSE_WROVER_MNCAST || MUSE_WROVER_LUXE)
+    if (!m_useFaad) {
+        if (!m_f_setRaWBlockParams && decodeAdts(inbuf, bytesLeft, outbuf)) return AAC_NONE;
+        // Keep container/raw AAC, unsupported profiles and legacy error
+        // handling on FAAD. Never alternate decoders frame by frame.
+        if (m_adtsDecoder) esp_aac_dec_close(m_adtsDecoder);
+        m_adtsDecoder = nullptr;
+        m_useFaad = true;
+    }
+#endif
 
     uint8_t* ob = (uint8_t*)m_out16.get();
     if (m_f_firstCall == false) {

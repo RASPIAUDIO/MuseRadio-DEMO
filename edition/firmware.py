@@ -233,6 +233,12 @@ def main():
     compile_parser.add_argument("board", choices=board_choices)
     compile_parser.add_argument("--toolchains", type=Path, default=ROOT / "toolchains.local.json")
     commands.add_parser("lab-s3").add_argument("--toolchains", type=Path, default=ROOT / "toolchains.local.json")
+    classic = commands.add_parser("lab-wrover", help="Build B64 virtual ESP32 images without staging the webloader")
+    classic.add_argument("directory", type=Path, help="Short, separate build directory")
+    classic.add_argument("--board", choices=["muse-luxe", "mangacast-wrover", "muse-proto"])
+    classic.add_argument("--public", type=Path, help="Lab signing public key, DER SPKI")
+    classic.add_argument("--fixture", type=Path, help="Private ESP-EMU HTTPS CA")
+    classic.add_argument("--version", type=int, default=64)
     commands.add_parser("verify").add_argument("board", choices=board_choices)
     commands.add_parser("serve").add_argument("--port", type=int, default=8767)
     ui = commands.add_parser("menu", help="Run the native Muse menu preview on Linux / WSL")
@@ -250,6 +256,14 @@ def main():
     sim.add_argument("--settings", action="store_true", help="Open Settings after the panel boots")
     sim.add_argument("--lms",help="Optional real server HOST:9000 for interactive use")
     args = parser.parse_args()
+    if args.command == "lab-wrover":
+        folder = "wrover"
+        cmd = [sys.executable, "-B", str(ROOT / folder / "build.py"), str(args.directory)]
+        for flag in ("board", "checkout", "toolchains", "version", "public", "fixture"):
+            value = getattr(args, flag, None)
+            if value is not None:
+                cmd.extend(["--" + flag, str(value)])
+        return subprocess.call(cmd)
     if args.command=="menu":
         cmd=[sys.executable,str(ROOT/"tools/emulator/fast_panel.py"),"--scale",str(args.scale)]
         if args.settings: cmd.append("--settings")

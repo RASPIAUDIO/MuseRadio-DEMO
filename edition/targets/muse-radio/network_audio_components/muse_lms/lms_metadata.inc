@@ -110,6 +110,11 @@ void muse_lms_refresh(uint32_t token, uint32_t ip, uint16_t port, const char* ma
     lms.metadata(token,title.c_str(),artist.length()?artist.c_str():album.c_str(),stationName.c_str());
     lms.artwork(token,nullptr);
   }
+#if defined(MUSE_WROVER)
+  // Neither the Luxe nor the monochrome MnCast display consumes cover art.
+  // Keep the text, but skip the 128 KiB JPEG allocation and both requests.
+  return;
+#endif
   // Retry the same cover later without clearing a visible title or
   // counting low memory as a server failure. Always re-check the token.
   if (!muse_lms_memory_ready(true)) {

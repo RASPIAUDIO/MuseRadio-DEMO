@@ -23,7 +23,12 @@ typedef struct __attribute__((packed)) {
   uint8_t reserved;
 } audio_frame_header_t;
 
+#ifdef MUSE_WROVER
+// 352 x 352 stereo samples cover more than 2.5 seconds at 48 kHz.
+#define MAX_RING_BUFFER_FRAMES 352
+#else
 #define MAX_RING_BUFFER_FRAMES 1000
+#endif
 #define BYTES_PER_FRAME                                          \
   ((size_t)sizeof(audio_frame_header_t) +                        \
    ((size_t)AAC_FRAMES_PER_PACKET * (size_t)AUDIO_MAX_CHANNELS * \

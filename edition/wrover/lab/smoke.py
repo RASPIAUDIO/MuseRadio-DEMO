@@ -1,0 +1,628 @@
+"""Exercise a full 4 MiB WROVER image in an isolated ESP-EMU 1.4 namespace.
+
+Run under unshare -Urn. Requires Python 3.11+, esp_idf_nvs_partition_gen,
+NumPy, ffmpeg and the esp-emu co-simulation tools. No physical ports.
+"""
+import argparse
+from hashlib import sha256
+import http.client
+from http.client import HTTPException
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import urlencode
+from bridge import Bridge
+
+HOST, RADIO = "10.89.0.1", "10.89.0.2"
+SSID, PASSWORD = "raspiaudio-lab", "emulation-only"
+RADIO_TONE, LMS_TONE, AAC_TONE = 997, 1543, 1370
+LAB = Path("/mnt/d/muse-s3-emulation")
+
+
+def image(path, board, provision=False):
+    raw = bytearray(path.read_bytes())
+    digest = sha256(raw).hexdigest()
+    receipt = path.with_name("bench.json")
+    if receipt.exists():
+        info = json.loads(receipt.read_text())
+        assert info["emulator_only"] and info["board"] == board and info["chip"] == "esp32"
+        assert info["virtual_flash_sha256"] == digest
+        assert info["application_offset"] == 0x10000
+        assert sha256(raw[0x10000:0x10000+info["application_bytes"]]).hexdigest() == info["application_sha256"]
+    # Never overwrite the input image or bring an existing user's NVS online.
+    assert len(raw) == 0x400000 and raw[0x1000] == raw[0x10000] == 0xe9
+    assert raw[0x1000c:0x1000e] == b"\x00\x00", "not a classic ESP32 application"
+    version=info.get('version',64) if receipt.exists() else 64
+    assert (board + "\0").encode() in raw[0x10000:] and f"2.0-squeezelite-b{version}-wrover".encode() in raw
+    assert raw[0x9000:0xd000] == b"\xff" * 0x4000, "use a lab image with empty NVS"
+    partitions = [struct.unpack_from("<HBBII", raw, 0x8000+n*32) for n in range(3)]
+    assert (0x50aa, 1, 2, 0x9000, 0x4000) in partitions
+    assert (0x50aa, 0, 0, 0x10000, 0x3f0000) in partitions
+    print("Image SHA-256", digest)
+    Path("image.sha256").write_text(digest + "\n")
+    if provision:
+        Path("test.bin").write_bytes(raw)
+        return
+    prefs = dict(ssid=SSID, **{"pass": PASSWORD}, name0="Lab", url0=f"http://{HOST}:9000/lab.mp3")
+    Path("nvs.csv").write_text("key,type,encoding,value\nmw64,namespace,,\n" +
+                               "".join(f"{key},data,string,{val}\n" for key, val in prefs.items()))
+    subprocess.run([sys.executable, "-m", "esp_idf_nvs_partition_gen", "generate",
+                    "nvs.csv", "nvs.bin", "0x4000"], stdout=subprocess.DEVNULL, check=True)
+    seed = Path("nvs.bin").read_bytes()
+    assert len(seed) == 0x4000
+    raw[0x9000:0xd000] = seed
+    Path("test.bin").write_bytes(raw)
+
+
+def api(path="/api/system", expected=200, **form):
+    conn = http.client.HTTPConnection(RADIO, timeout=12)
+    try:
+        conn.request("POST" if form else "GET", path, urlencode(form) if form else None,
+                     {"X-Muse-Settings": "1", "Content-Type": "application/x-www-form-urlencoded"})
+        res = conn.getresponse()
+        payload = res.read()
+        assert res.status == expected, (path, res.status)
+        return json.loads(payload) if path == "/api/system" else payload
+    finally:
+        conn.close()
+
+
+def tone(hz, *, aac=False):
+    codec = ["-c:a", "aac", "-f", "adts"] if aac else ["-write_xing", "0", "-id3v2_version", "0", "-f", "mp3"]
+    return subprocess.check_output([
+        "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+        f"sine=frequency={hz}:sample_rate={48000 if aac else 44100}:duration=5", "-ac", "2",
+        "-b:a", "128k", *codec, "-"
+    ])
+
+
+def receiver_info():
+    """Fetch the actual AirPlay 2 receiver description before streaming."""
+    import plistlib
+    with socket.create_connection((RADIO, 7000), timeout=12) as sock:
+        sock.sendall(f"GET /info RTSP/1.0\r\nHost: {RADIO}\r\nCSeq: 1\r\n\r\n".encode())
+        with sock.makefile("rb") as stream:
+            assert stream.readline().startswith(b"RTSP/1.0 200")
+            headers = http.client.parse_headers(stream)
+            size = int(headers["Content-Length"])
+            assert 0 < size < 4096
+            info = plistlib.loads(stream.read(size))
+            assert isinstance(info, dict) and info
+    print("PASS AirPlay 2 binary receiver description")
+
+
+class LabHTTP(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        path = self.path.partition("?")[0]
+        if path not in self.server.audio:
+            self.send_error(404)
+            return
+        self.server.requests.append(path)
+        mp3 = self.server.audio[path]
+        live = path != "/lms.mp3"
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/aac" if path.endswith(".aac") else "audio/mpeg")
+        # Exercise the on-air title on one endless stream only. Align the
+        # loop to 2 KiB intervals so codec frames can cross an ICY boundary.
+        icy = self.server.icy and path == "/lab.mp3"
+        if icy:
+            self.send_header("icy-metaint", "2048")
+            self.send_header("icy-name", "Local station")
+        if not live:
+            self.send_header("Content-Length", str(len(mp3) * 10))
+        self.end_headers()
+        try:
+            carry = b""
+            for _ in range(1000 if live else 10):
+                if icy:
+                    chunk = carry + mp3
+                    stop = len(chunk) // 2048 * 2048
+                    carry = chunk[stop:]
+                    for i in range(0, stop, 2048):
+                        tag = b"StreamTitle='B64 - Stereo test';" if i == 0 else b""
+                        blocks = (len(tag) + 15) // 16
+                        self.wfile.write(chunk[i:i+2048] + bytes([blocks]) + tag.ljust(16 * blocks, b'\0'))
+                        time.sleep(.025)
+                    continue
+                for i in range(0, len(mp3), 2048):
+                    self.wfile.write(mp3[i:i+2048])
+                    time.sleep(.025)
+        except OSError:
+            pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        data = b'{"id":1,"result":{"current_title":"Lab LMS","playlist_loop":[{"title":"Test"}]}}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def worker(job):
+    thread = threading.Thread(target=job, daemon=True)
+    thread.start()
+    return thread
+
+
+class Slim:
+    peer = None
+
+    def __init__(self):
+        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.udp.bind(("", 3483))
+        self.tcp = socket.create_server((HOST, 3483))
+        worker(self.discover)
+        worker(self.listen)
+
+    def discover(self):
+        while True:
+            data, addr = self.udp.recvfrom(1024)
+            if data.startswith(b"eJSON"):
+                self.udp.sendto(b"EJSON\x049000CLIP\x049090", addr)
+
+    def listen(self):
+        while True:
+            with self.tcp.accept()[0] as player:
+                try:
+                    if player.recv(4, socket.MSG_WAITALL) != b"HELO":
+                        continue
+                    self.peer = player
+                    while player.recv(4096):
+                        pass
+                except OSError:
+                    pass
+                finally:
+                    self.peer = None
+
+    def send(self, packet):
+        self.peer.sendall(struct.pack(">H", len(packet)) + packet)
+
+    def gain(self, q16):
+        self.send(b"audg" + struct.pack(">IIBBII", 0, 0, 1, 0, q16, q16))
+
+    def play(self):
+        self.send(b"aude\x01\x01")
+        # Two Q16 gains, -12 dB. The Muse mixer maps this to level 76.
+        self.gain(16384)
+        self.send(b"strms1m????" + bytes([16, 0, 0, 48, 0, 10, 0]) +
+                  struct.pack(">IHI", 0, 9000, 0) +
+                  b"GET /lms.mp3 HTTP/1.0\r\nHost: lab\r\n\r\n")
+
+
+def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycles, radio_cycles=1,
+          memory_probe_mib=None):
+    def wait(predicate, seconds=35):
+        deadline = time.monotonic() + seconds
+        state = {}
+        while time.monotonic() < deadline:
+            if proc.poll() is not None or pins.failure:
+                raise RuntimeError(("ESP-EMU failed", proc.returncode, pins.failure))
+            try:
+                state = api()
+                if predicate(state):
+                    return state
+            except (OSError, HTTPException):
+                pass
+            time.sleep(.45)
+        raise AssertionError((state.get("audio"), state.get("lms"), http.requests, pins.mark()))
+
+    def radio(state):
+        s = state["audio"]
+        return s["source"] == "radio" and s["station"] == "Lab" and not s["stopped"]
+
+    first = wait(lambda s: radio(s) and "/lab.mp3" in http.requests, 110)
+    assert first["model"] == ("Muse Proto" if pins.proto else "Muse Luxe" if pins.luxe else "MnCast")
+    assert first["network"]["connected"] and first["network"]["ip"] == RADIO
+    assert first["codec_ready"] and first["oled"] == pins.mncast
+    luxe_led = (pins.luxe or pins.mncast) and "led" in first
+    def check_luxe_led(name, rgb):
+        if not luxe_led:
+            return
+        state = wait(lambda s: s["led_state"] == name, 5)
+        assert state["led_ready"] and state["led_rgb"] == rgb, (name, state["led_ready"], state["led_rgb"])
+        print("PASS",first["model"],"LED", name, hex(rgb))
+    assert len(first["presets"]) == 18 and first["audio"]["preset"] == 0
+    Path("system.json").write_text(json.dumps(first, indent=2))
+    if memory_probe_mib is not None:
+        mem = first["memory_probe"]
+        print("Memory probe", mem)
+        assert mem["flash_physical"] == 4 * 1024**2
+        assert mem["psram_physical"] == memory_probe_mib * 1024**2
+        assert mem["reserved_window"] == 32768
+        assert mem["high_pages"] == ("verified" if memory_probe_mib == 8 else "no-extra-pages")
+        assert mem["himem_free"] == (memory_probe_mib - 4) * 1024**2 + 32768
+        for pool in ("psram_heap", "internal", "dma"):
+            p = mem[pool]
+            assert 0 < p["largest"] <= p["free"] <= p["total"]
+            assert 0 <= p["low_water"] <= p["free"]
+        print("PASS MnCast probe", memory_probe_mib, "MiB")
+    print("PASS virtual Wi-Fi, MP3 request, GET /api/system", first["firmware"], first["audio"])
+    pins.check_tone({}, RADIO_TONE, "radio")
+    pins.check_board()
+    rev = re.search(r"-b(\d+)-", first["firmware"])
+    spectrum = pins.mncast and rev and int(rev[1]) >= 67
+    def check_spectrum(playing):
+        # Last three pages of the actual SH1106, below the separator.
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            if any(pins.display[5*128:]) == playing:
+                print("PASS SH1106 spectrum", "visible" if playing else "clear")
+                return
+            time.sleep(.1)
+        raise AssertionError(f"Unexpected spectrum pixels, playing={playing}")
+    if spectrum:
+        check_spectrum(True)
+        if "spectrum_frames" in first:
+            wait(lambda s: s["oled"] and s["spectrum_frames"]>0 and s["spectrum_peak"] in (9,10,11))
+    if http.icy:
+        if spectrum:
+            wait(lambda s: radio(s) and s["audio"]["title"]=="Stereo test" and s["audio"]["artist"]=="B64")
+            time.sleep(.25)
+        else:
+            wait(lambda s: radio(s) and s["audio"]["title"] == "B64 - Stereo test")
+        pins.save_screen("icy")
+        print("PASS separate station and ICY title fields")
+    html = api("/")
+    assert html, "missing setup page"
+    api("/api/sound", volume=36)
+    wait(lambda s: s["audio"]["volume"] == 36)
+    if pins.proto:
+        api("/api/sound", volume=38)
+    else:
+        pins.louder()
+    current = wait(lambda s: s["audio"]["volume"] > 36)
+    level = current["audio"]["volume"]
+    print("PASS HTTP volume" if pins.proto else "PASS HTTP volume and GPIO volume", level)
+    if pins.luxe:
+        pins.jack(True)
+        pins.jack(False)
+        print("PASS jack insert/removal and amp mute/unmute")
+    else:
+        if pins.mncast:
+            pins.commands.put("remote")
+            level = wait(lambda s: s["audio"]["volume"] > level)["audio"]["volume"]
+            print("PASS Squeezebox VOL+ via NEC pulses", level)
+        api("/api/sound", volume=0)
+        wait(lambda s: s["audio"]["volume"] == 0)
+        if pins.proto:
+            pins.check_amp(False)
+        pins.check_mute(pins.mark())
+        if spectrum:
+            check_spectrum(False)
+            pins.save_screen("muted")
+            if "spectrum_frames" in first:
+                silent_frames = wait(lambda s: s["spectrum_peak"] == 0)["spectrum_frames"]
+        api("/api/sound", volume=level)
+        pins.check_tone(pins.mark(), RADIO_TONE, "unmute")
+        if spectrum:
+            check_spectrum(True)
+            if "spectrum_frames" in first:
+                wait(lambda s: s["spectrum_frames"] > silent_frames and s["spectrum_peak"] > 0)
+                print("PASS spectrum telemetry follows OLED output across mute and resume")
+        if pins.proto:
+            pins.check_amp(True)
+    pins.click()
+    wait(lambda s: s["audio"]["stopped"])
+    check_luxe_led("idle", 0)
+    if pins.proto:
+        pins.check_amp(False)
+    starts = len(http.requests)
+    mark = pins.mark()
+    pins.click()
+    wait(lambda s: radio(s) and len(http.requests) > starts)
+    pins.check_tone(mark, RADIO_TONE, "resume")
+    if pins.proto:
+        pins.check_amp(True)
+    print("PASS pause and resume with GPIO", pins.switch)
+    wait(lambda s: s["airplay2_running"])
+    receiver_info()
+    bridge.exercise(html, level)
+    if luxe_led:
+        assert first["led"] == 10
+        check_luxe_led("radio", 0x001a00)
+        api("/api/sound", led=0)
+        wait(lambda s: s["led"] == 0 and s["led_rgb"] == 0)
+        bridge.http("/config.json", action="sound", led=100)
+        wait(lambda s: s["led"] == 100 and s["led_rgb"] == 0x00ff00)
+        api("/api/sound", expected=400, led=101)
+        api("/api/sound", expected=400, led=0, volume=10)
+        assert api()["audio"]["volume"] == level
+        bridge.http("/config.json", action="sound", led=10)
+        wait(lambda s: s["led"] == 10 and s["led_rgb"] == 0x001a00)
+        print("PASS",first["model"],"LED brightness via HTTP and UART, 0/100/10, invalid input rejected")
+    if getattr(pins, "phrases", None) is not None:
+        assert first["voice"]["mode"] == 0 and not first["voice"]["capture"]
+        api("/config.json", expected=403, action="voice", mode=2)
+        def mode(value):
+            bridge.http("/config.json", action="voice", mode=value)
+            return wait(lambda s: s["voice"]["mode"] == value)["voice"]
+        assert not mode(1)["capture"]
+        pins.commands.put([(4, 0, False)])
+        ptt = wait(lambda s: s["voice"]["blocks"] > 4)
+        print("PTT", ptt["voice"], "RX", pins.rx)
+        assert ptt["voice"]["capture"] and ptt["voice"]["slot"] == pins.slot
+        pins.save_screen("push")
+        assert ptt["voice"]["peak"] > 1000 and radio(ptt)
+        pins.commands.put([(4, 0, True)])
+        end = wait(lambda s: not s["voice"]["capture"])
+        assert radio(end)
+        print("PASS push, input slot", pins.slot, "release without pausing")
+        bridge.http("/config.json", status=400, action="voice", mode=3)
+        if "probe" in end["voice"]:
+            api("/config.json", expected=403, action="voice", mode=4)
+            bridge.http("/config.json", action="voice", mode=4)
+            held = wait(lambda s: s["voice"]["blocks"] > end["voice"]["blocks"] + 20)
+            assert held["voice"]["capture"] and held["voice"]["mode"] == 1
+            assert held["voice"]["presses"] == end["voice"]["presses"] + 1
+            released = wait(lambda s: not s["voice"]["capture"])
+            assert radio(released) and released["voice"]["blocks"] > held["voice"]["blocks"]
+            end = wait(lambda s: s["voice"]["mode"] == 0)
+            assert end["voice"]["blocks"] == released["voice"]["blocks"] and radio(end)
+            print("PASS timed USB bench press, release and automatic disarm", end["voice"])
+        pins.silent = True
+        mode(2)
+        quiet = wait(lambda s: s["voice"]["blocks"] > end["voice"]["blocks"] + 110)
+        assert not quiet["voice"]["hits"] and not quiet["voice"]["fault"]
+        if quiet["voice"].get("rev",0) >= 2:
+            assert not quiet["voice"]["inference"] and quiet["voice"]["sent"] == 0
+            assert not quiet["voice"]["drops"]
+            print("PASS silent input skips wake inference",quiet["voice"])
+        pins.silent = False
+        pins.speak = True
+        try:
+            hit = wait(lambda s: s["voice"]["hits"] or s["voice"]["fault"], 65)
+        finally:
+            pins.speak = False
+            print("Wake diagnostics", api()["voice"], "RX", pins.rx)
+        assert hit["voice"]["hits"] and not hit["voice"]["fault"] and radio(hit)
+        assert not hit["voice"]["drops"]
+        time.sleep(.28)
+        pins.save_screen("wake")
+        Path("wake-mp3.json").write_text(json.dumps(hit, indent=2))
+        print("PASS synthetic Hey Jarvis", hit["voice"], "RAM", hit["lms"]["ram"], "PSRAM", hit["lms"]["psram"])
+    elif getattr(pins, "mncast", False) and first.get("optical_active") and "voice" in first:
+        bridge.http("/config.json", status=400, action="voice", mode=2)
+        assert not api()["voice"]["capture"]
+        print("PASS microphone opt-in rejected during optical output")
+    if hasattr(pins, "check_settings"):
+        pins.check_settings(api, bridge)
+    api("/config.json", expected=403, action="pairing")
+    api("/radio/save", preset=1, name="Lab AAC", url=f"http://{HOST}:9000/second.aac")
+    for cycle in range(radio_cycles):
+        mark = pins.mark()
+        starts = http.requests.count("/second.aac")
+        if pins.proto:
+            pins.next_preset()
+        else:
+            api("/radio/pick", preset=1)
+        wait(lambda s: s["audio"]["station"] == "Lab AAC" and http.requests.count("/second.aac") > starts)
+        suffix = f"-{cycle+1}" if cycle else ""
+        pins.check_tone(mark, AAC_TONE, "aac" + suffix, expected_rate=48000)
+        if pins.phrases is not None and cycle == 0:
+            baseline = api()["voice"]
+            assert baseline["mode"] == 2 and not baseline["fault"]
+            pins.speak = True
+            try:
+                again = wait(lambda s: s["voice"]["hits"] > baseline["hits"] or s["voice"]["fault"], 60)
+            finally:
+                pins.speak = False
+            assert not again["voice"]["fault"] and not again["voice"]["drops"]
+            assert again["audio"]["output_rate"] == 48000
+            assert again["audio"]["receiving"]
+            for state in (hit,again):
+                for key in ("buffer_events","radio_missing_buffers","short_writes"):
+                    assert not state["audio"][key], state["audio"]
+            Path("wake-aac.json").write_text(json.dumps(again, indent=2))
+            print("PASS synthetic Hey Jarvis on AAC after rate change", again["voice"], "RAM", again["lms"]["ram"], "PSRAM", again["lms"]["psram"])
+            assert not mode(0)["capture"]
+            before = api()["voice"]["blocks"]
+            time.sleep(.5)
+            assert before == api()["voice"]["blocks"]
+            print("PASS USB disarm")
+        api("/radio/pick", preset=0)
+        wait(radio)
+        pins.check_tone(pins.mark(), RADIO_TONE, "mp3" + suffix)
+        print("PASS 18 presets, HTTP save, 48 kHz AAC and 44.1 kHz MP3 switch", cycle + 1)
+        if radio_cycles > 1:
+            stats = api()["lms"]
+            print("After radio cycle", cycle + 1, "RAM", stats["ram"], "PSRAM", stats["psram"])
+    for cycle in range(lms_cycles if slim else 0):
+        wait(lambda s: slim.peer and s["lms"]["connected"])
+        mark = pins.mark()
+        requests = http.requests.count("/lms.mp3")
+        slim.play()
+        wait(lambda s: s["audio"]["source"] == "squeezelite" and
+             http.requests.count("/lms.mp3") > requests)
+        sample = wait(lambda s: s["audio"]["volume"] == 76 and s["audio"]["receiving"])
+        print("LMS volume", sample["audio"]["volume"], "pass", cycle + 1)
+        Path("lms.json").write_text(json.dumps(sample, indent=2))
+        check_luxe_led("lms", 0x001a1a)
+        pins.check_tone(mark, LMS_TONE, "lms")
+        if lms_cycles > 1:
+            slim.gain(0)
+            wait(lambda s: s["audio"]["volume"] == 0)
+            pins.check_mute(pins.mark())
+            slim.gain(16384)
+            wait(lambda s: s["audio"]["volume"] == 76)
+            pins.check_tone(pins.mark(), LMS_TONE, "lms-resumed")
+        mark = pins.mark()
+        slim.send(b"strmq" + bytes(23))
+        wait(lambda s: radio(s) and s["audio"]["volume"] == level)
+        pins.check_tone(mark, RADIO_TONE, "restored")
+        print("PASS LMS handoff, automatic radio and local volume restoration")
+    if multiroom or sendspin:
+        wait(lambda s: s["sendspin"]["running"])
+    if multiroom:
+        import asyncio
+        from sendspin import guest
+        asyncio.run(guest(HOST, RADIO, api, wait))
+    if sendspin:
+        import asyncio
+        from sendspin import exercise
+        asyncio.run(exercise(HOST, RADIO, pins, bridge, api, wait))
+        mark = pins.mark()
+        wait(radio)
+        pins.check_tone(mark, RADIO_TONE, "back")
+        print("PASS Sendspin handoff and radio restoration")
+    if airplay:
+        mark = pins.mark()
+        clock = os.memfd_create("guest-ns")
+        def update():
+            os.pwrite(clock, struct.pack("<Q", pins.bus.now), 0)
+        done = threading.Event()
+        def pace_sender():
+            while not done.wait(.002):
+                update()
+        update()
+        timer = worker(pace_sender)
+        sender = None
+        try:
+            sender = subprocess.Popen([airplay, "-B", Path(__file__).with_name("airplay.py"), str(clock)],
+                                      pass_fds=(clock,))
+            wait(lambda s: s["audio"]["source"] == "airplay" or sender.poll() is not None, 80)
+            assert sender.poll() is None, "AirPlay sender exited before playback"
+            check_luxe_led("airplay", 0x00061a)
+            pins.check_tone(mark, 830, "airplay", timeout=55, seconds=6)
+            assert sender.wait(timeout=55) == 0
+        finally:
+            done.set()
+            timer.join()
+            os.close(clock)
+            if sender is not None and sender.poll() is None:
+                sender.terminate()
+                sender.wait(timeout=5)
+        mark = pins.mark()
+        wait(radio)
+        pins.check_tone(mark, RADIO_TONE, "airplay-end")
+        print("PASS AirPlay handoff and radio restoration")
+    final = wait(radio)
+    check_luxe_led("radio", 0x001a00)
+    Path("final.json").write_text(json.dumps(final, indent=2))
+
+
+def check_airplay_totals(logs):
+    """Include the end of playback. A short good sample can precede drift."""
+    counts = re.findall(rb"AP2 playout totals late=(\d+) underruns=(\d+) overruns=(\d+) gaps=(\d+)", logs)
+    assert counts, "Missing AirPlay teardown statistics"
+    for row in counts:
+        assert not any(map(int, row)), ("AirPlay late, underruns, overruns, gaps", row)
+    print("PASS AirPlay session counters, zero late frames, underruns, overruns or gaps")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lab", type=Path, default=LAB, help="Contains esp-emu 1.4 and esp-emu-src/tools")
+    parser.add_argument("--image", type=Path, required=True)
+    parser.add_argument("--board", choices=["muse-luxe", "muse-proto", "mangacast-wrover"], required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--radio-only", action="store_true", help="Exclude LMS discovery and playback")
+    parser.add_argument("--voice", nargs="+", type=Path, help="Local synthetic 16 kHz mono WAV fixtures")
+    parser.add_argument("--voice-slot", type=int, choices=[0,1], default=1)
+    parser.add_argument("--memory-probe-mib", choices=(4, 8), type=int,
+                        help="Set the emulated PSRAM size and check a MnCast memory probe image")
+    parser.add_argument("--radio-cycles", type=int, default=1, choices=range(1, 11),
+                        help="Repeat the 44.1 kHz MP3 to 48 kHz AAC round trip on the same boot")
+    parser.add_argument("--lms-cycles", type=int, default=1, choices=range(1, 6),
+                        help="Repeat the handoff, including remote mute and unmute for multiple cycles")
+    parser.add_argument("--provision", action="store_true", help="Use blank NVS and set up Wi-Fi by UART")
+    parser.add_argument("--optical", action="store_true", help="Select MnCast optical, reboot, decode TX4")
+    parser.add_argument("--icy", action="store_true", help="Require a live MP3 title distinct from the preset name")
+    parser.add_argument("--sendspin", action="store_true", help="Test PIN exchange and 48 kHz streaming")
+    parser.add_argument("--guest", action="store_true", help="Test temporary local multiroom invitations")
+    parser.add_argument("--airplay-python", type=Path, help="Python interpreter with pyatv for an AirPlay test")
+    args = parser.parse_args()
+    if args.memory_probe_mib and args.board != "mangacast-wrover":
+        parser.error("--memory-probe-mib requires mangacast-wrover")
+    if not __debug__ or socket.if_nameindex() != [(1, "lo")]:
+        raise SystemExit("Require assertions and a new isolated namespace. Run via unshare -Urn.")
+    merged = args.image.resolve(strict=True)
+    if args.airplay_python:
+        args.airplay_python = args.airplay_python.absolute()
+    lab = args.lab.resolve(strict=True)
+    sys.path.insert(0, str(lab / "esp-emu-src/tools"))
+    from peripherals import Fixture
+    pins = Fixture(args.board == "muse-luxe", args.board == "muse-proto")
+    if args.voice:
+        if not pins.mncast or args.optical or args.memory_probe_mib:
+            parser.error("Use --voice on the standalone MnCast DAC build only")
+        pins.set_voice(args.voice)
+        pins.slot = args.voice_slot
+    if args.optical:
+        if not pins.mncast or args.provision:
+            parser.error("--optical requires mangacast-wrover without --provision")
+        from optical import OpticalFixture, select_optical, stereo_stations
+        pins = OpticalFixture()
+    args.output.mkdir(parents=True, exist_ok=True)
+    os.chdir(args.output)
+    if any(Path.cwd().iterdir()):
+        raise SystemExit("Choose an empty output directory")
+    image(merged, args.board, args.provision)
+    for line in ("link set lo up", "tuntap add dev muse-lab mode tap",
+                 "addr add 10.89.0.1/24 dev muse-lab", "link set muse-lab up"):
+        subprocess.run(["ip", *line.split()], check=True)
+    http = ThreadingHTTPServer((HOST, 9000), LabHTTP)
+    http.icy = args.icy
+    http.audio = {"/lab.mp3": tone(RADIO_TONE), "/lms.mp3": tone(LMS_TONE),
+                  "/second.aac": tone(AAC_TONE, aac=True)}
+    http.requests = []
+    worker(http.serve_forever)
+    cmd = [lab / "esp-emu-1.4.0-x86_64-unknown-linux-gnu/esp-emu",
+           "--chip", "esp32", "--firmware", "test.bin", "--psram-size", f"{args.memory_probe_mib or (8 if args.voice else 4)}M",
+           "--net", "tap,ifname=muse-lab,net=10.89.0.0/24", "--wifi-auth", "wpa2-psk",
+           "--wifi-ssid", SSID, "--wifi-password", PASSWORD, "--cosim-tcp", "127.0.0.1:5604",
+           "--uart-tcp", "127.0.0.1:5605", "--batch-size", "30000", "--timeout", "360s"]
+    if args.optical:
+        select_optical(cmd, api, http.requests)
+        stereo_stations(http)
+    # A cold power cut does not send TCP FIN. Start our single-peer LMS
+    # fixture only after the setup boot so its socket belongs to this run.
+    slim = None if args.radio_only else Slim()
+    with open("emulator.log", "xb") as log:
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        bridge = None
+        try:
+            worker(pins.attach)
+            bridge = Bridge()
+            if args.provision:
+                # Allow time for the OTA-free lab boot, NVS and soft AP.
+                deadline = time.monotonic() + 85
+                while not pins.bus or pins.bus.now < 7_000_000_000:
+                    if proc.poll() is not None or time.monotonic() >= deadline or pins.failure:
+                        raise TimeoutError(("ESP-EMU not ready", pins.failure))
+                    time.sleep(.15)
+                state = json.loads(bridge.http("/status.json"))
+                assert state["network"]["setup"] and not state["network"]["connected"]
+                bridge.http("/config.json", action="save", preset=0, name="Lab",
+                            url=f"http://{HOST}:9000/lab.mp3")
+                bridge.http("/connect.json", ssid=SSID, **{"pass": PASSWORD})
+                print("PASS blank NVS, setup AP and serial preset and Wi-Fi commands")
+            check(proc, pins, bridge, http, slim, args.sendspin, args.airplay_python, args.guest,
+                  args.lms_cycles, args.radio_cycles, args.memory_probe_mib)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=12)
+            if bridge:
+                bridge.close()
+    logs = Path("uart.log").read_bytes()
+    assert b"Guru Meditation" not in logs and b"stack overflow" not in logs and logs.count(b"rst:0x") <= 1
+    if args.airplay_python:
+        check_airplay_totals(logs)
+    print("PASS", args.board, "isolated ESP32 bench")
+
+
+if __name__ == "__main__":
+    main()

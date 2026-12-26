@@ -1,5 +1,5 @@
 #include "AudioPlaybackMonitor.h"
-#if ENABLE_MUSE_LMS
+#if ENABLE_MUSE_LMS && !defined(MUSE_WROVER)
 #include "MuseWake.h"
 #endif
 
@@ -41,7 +41,7 @@ void museAudioWriteObserved(uint8_t source, const char* codec, uint32_t inputRat
                             bool incomplete) {
   const AudioMode mode = static_cast<AudioMode>(source);
   if (source >= SOURCE_COUNT || !audioModeAllows(mode)) return;
-#if ENABLE_MUSE_LMS
+#if ENABLE_MUSE_LMS && !defined(MUSE_WROVER)
   MuseWake::reference(source,outputRate,pcm,frames);
 #endif
 

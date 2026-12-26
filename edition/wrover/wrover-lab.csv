@@ -1,0 +1,5 @@
+# Emulator only. Incompatible with the old WROVER recovery partition!
+# Name, Type, SubType, Offset, Size
+nvs,data,nvs,0x9000,0x4000
+phy_init,data,phy,0xf000,0x1000
+player,app,factory,0x10000,0x3f0000

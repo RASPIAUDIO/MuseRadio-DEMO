@@ -1,0 +1,73 @@
+# WROVER settings · MnCast B67 and emulator profiles
+
+Use the original ESP32 UART profile for Muse Luxe, Muse Proto and MnCast. The settings page is self-contained and uses the same controls when opened over Wi-Fi or through the serial configurator. The UART bridge carries settings only. There is no native USB playback or capture on these profiles.
+
+## Connection
+
+- The virtual bench seeds the `mw64` NVS namespace with test-only `ssid` and `pass` strings. Using blank NVS starts a setup access point named `MuseLuxe-XXXX`, `MuseProto-XXXX` or `MnCast-XXXX`. The last four hex digits come from the Wi-Fi address.
+- The setup network uses the same setup password as Muse Radio, `museradio`. Open `http://192.168.4.1/` in an isolated test network. If the stored network is unavailable at boot, setup starts after about 24 seconds.
+- Submit a network name and password. The driver tries the connection in RAM and only writes the profile after a new IP address arrives. If the attempt times out, the player retries the previous profile. Successful connection closes the setup AP. Open the new local IP or stay connected over serial.
+- The UART uses 115200 baud and the [shared Improv parser and HTTP transport](../../common/serial/). It reports the `esp32-wrover` profile. The [USB configurator](../../web/SerialConfig/) loads `/` and forwards the page's requests through the existing WROVER allowlist.
+- To pair a screenless player, request pairing in Music Assistant, then open the serial settings page and click **Show code** under **Sendspin**. The code clears from the page after ten seconds. Wi-Fi clients cannot retrieve this code. No pairing token or Wi-Fi password belongs in status, logs or screenshots.
+
+## Muse Proto controls
+
+Open **Now playing** to check the station, adjust volume or choose a preset on this screenless player. The board has one button. Tap to pause or resume the station, or to leave a network source. Hold for one second to advance to the next preset. Volume zero mutes the PCM output and disables the amplifier. Restoring a positive volume during playback enables it again.
+
+## MnCast audio output
+
+Open **Now playing → Audio output** in Wi-Fi or serial settings. Select **Analog (DAC)** for the default analog output or **Optical (S/PDIF)** for an external digital receiver. One output plays at a time. The selection is saved immediately, but the **Active now** indicator only changes after restart. Select the current output again before restarting to cancel a pending switch. Muse Luxe and Muse Proto have no optical selector.
+
+The `optical` boolean in status reports the saved choice (`mw64` NVS key `optical`, default false). The separate `optical_active` boolean reports the current output. Both fields are specific to MnCast.
+
+## MnCast status light · B66
+
+Start the MnCast normally. Open the local Wi-Fi page, or choose **MnCast · ESP32-WROVER** in the USB configurator and select **Open settings over USB**. The serial port carries settings only. Use **Now playing → Status LED**. Release the slider to save immediately. The default is 10%. Set it to 0 to switch off the indicator in every state. Volume and optical output are independent.
+
+| Color | Meaning |
+|---|---|
+| Blinking orange | Connecting to Wi-Fi or waiting for setup |
+| Green | Internet radio |
+| Blue | AirPlay |
+| Purple | Sendspin |
+| Cyan | LMS |
+| Red | Audio initialization failed or the station is retrying |
+| Pulsing white | Checking for updates or preparing to restart into Recovery |
+| Off | Paused, or brightness set to 0 |
+
+The WS2812B on GPIO22 uses a separate RMT channel from the IR receiver. The player controls it until restart. Recovery and the ROM serial bootloader run independently. The stored percentage is `mw64/led`. Read `led`, `led_ready`, `led_state`, `led_rgb` and `led_frames` via `/status.json`. RGB is the last submitted 24-bit color, not a sensor reading. Write `led=0…100` on its own to `/api/sound` or send `action=sound&led=10` to `/config.json` through the USB bridge.
+
+## Check for a firmware update
+
+The [Recovery experiment](../ota/) runs in ESP-EMU only. Test with disposable virtual devices and the matching model. Never flash the lab partition table onto an existing player.
+
+1. Connect the player to Wi-Fi, even when using the serial configurator. Open **Firmware update** and check the installed build number.
+2. Select **Check GitHub**. This requests a check from the player. The browser only reads local status while waiting. The page shows the current build, an error, or an available build and its download size.
+3. Select **Review**. Check the build number, then choose **Cancel** to keep playing or **Install B…** to approve that exact build. A change to the offered version cancels a pending confirmation.
+4. Playback stops during installation. Keep power connected. Reopen settings after the restart and verify the installed build number.
+
+On a single-player layout the controls are disabled. This layout would first require a one-time wired migration to add Recovery. The [migration tools](../migrate/README.md) and [assembler](../ota/host/README.md) build disposable emulator images only. Opening the page, checking and reviewing never install anything.
+
+## Requests
+
+Use a local IP for the HTTP Host field. Writes require `X-Muse-Settings: 1` and form-encoded fields. The serial proxy supplies the header. Each row describes two equivalent routes.
+
+| Action | Wi-Fi API | Serial page alias | Fields |
+|---|---|---|---|
+| Read settings | GET `/api/system` | GET `/status.json` | None |
+| Volume | POST `/api/sound` | POST `/config.json`, action=sound | volume=0–100 |
+| Sound profile | POST `/api/sound` | POST `/config.json`, action=sound | profile=0 flat, 1 balanced, 2 warm or 3 speech |
+| MnCast audio output | POST `/api/sound` | POST `/config.json`, action=sound | optical=0 analog or 1 optical. Send separately from volume and profile. Restart to apply. |
+| Tune | POST `/radio/pick` | POST `/config.json`, action=pick | preset, zero-based |
+| Pause or resume | POST `/radio/pick` | POST `/config.json`, action=pick | active=0 or 1 |
+| Replace station | POST `/radio/save` | POST `/config.json`, action=save | preset, name (48 bytes), HTTP(S) url (256 bytes) |
+| LMS | POST `/api/lms` | POST `/config.json`, action=lms | enabled=0 or 1, server (optional hostname or IPv4). Restart the player to apply. |
+| Wi-Fi | POST `/wifi/save` | POST `/connect.json` | ssid and pass |
+| Multiroom when available | POST `/config.json` | POST `/config.json` | action=group, command=scan, cancel, stop, share, route or discover. Supply index for share (0–4), route (0 both, 1 left, 2 right) or discover (0/1). Share also requires peer, the matching player label. |
+| Temporary Sendspin code | Denied (403) | POST `/config.json`, action=pairing | 409 when no pairing is active |
+| Manual GitHub check | POST `/config.json` | Same | action=update-check |
+| Confirm offered build | POST `/config.json` | Same | action=update-install, version=65 for B65 |
+
+## Page test
+
+From the edition folder, run `node wrover/portal/test-page.cjs` with Chrome and `playwright-core` installed. This headless test uses synthetic data and the real serial iframe runtime. It exercises all three models over Wi-Fi and UART at 360 px, including form encoding, playback, station edits, volume, profiles, MnCast optical selection across simulated restart, LMS, Wi-Fi, Multiroom controls and the pairing code display timeout. It also checks all seven update states, offline handling, cancellation, stale offers and version-specific confirmation. Use the [firmware emulator](../lab/) to test the actual API and serial frames.

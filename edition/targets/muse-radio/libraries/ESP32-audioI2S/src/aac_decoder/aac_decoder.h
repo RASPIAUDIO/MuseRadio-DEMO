@@ -49,6 +49,11 @@ class AACDecoder : public Decoder {
     Audio&       audio;
     ps_ptr<char> m_arg1;
     ps_ptr<int16_t> m_out16;
+#if defined(MUSE_WROVER) && (MUSE_WROVER_MNCAST || MUSE_WROVER_LUXE)
+    void* m_adtsDecoder = nullptr;
+    bool m_useFaad = false;
+    bool decodeAdts(uint8_t* input, int32_t* remaining, int32_t* pcm);
+#endif
     void         createAudioSpecificConfig(uint8_t* config, uint8_t audioObjectType, uint8_t samplingFrequencyIndex, uint8_t channelConfiguration);
     const char*  getErrorMessage(int8_t err);
 
