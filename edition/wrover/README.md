@@ -1,12 +1,8 @@
-# WROVER development notes
+# Muse Luxe B65 and the ESP32-WROVER lab
 
-For the original **MnCast B67**, use the [public guide](../../README.md) and [B67 build steps](RELEASE.md). The older B64 examples below use a different virtual partition layout.
+**[Muse Luxe installation and controls](LUXE.md)** · [USB configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-luxe)
 
-## B64 lab profiles
-
-**Emulator builds only.** Muse Luxe, Muse Proto and the original MnCast use the Muse Radio B64 audio engine on a classic dual-core ESP32 with 4 MiB of flash and 4 MiB of PSRAM. Each target has its own output circuit, inputs and controls. The normal S3 build and public installer keep their existing target selection.
-
-The ESP32-S31 uses a separate build and partition layout.
+The following B64 notes describe the earlier virtual lab. Only the Luxe release files are intended for the Muse Luxe speaker.
 
 ## Build and run
 
@@ -94,7 +90,7 @@ The radio input ring holds 196,605 bytes, about 12 seconds at 128 kbit/s. AirPla
 
 Hosting a group also requires a local delay line, a staging buffer and outgoing packet slots. The 48 kHz pipeline needs about 1.21 MB before transport costs. A host checks for 1,472 KiB free in PSRAM, including a contiguous block of at least 480 KiB, before attempting a connection. Free memory alone cannot guarantee successful allocation when the heap is fragmented.
 
-The lab targets cover stereo I²S and MnCast optical playback. The Luxe microphone input remains reserved. The S3 colour display, artwork, Assist, wake detection, microphone sharing, automatic calibration, alarms and full LMS menu browser are outside this build. The [4 MiB Recovery experiment](ota/README.md) uses a separate partition table and a simulated update service. There is no public OTA feed for these images. These tests do not change the existing production firmware or its saved settings.
+The lab targets cover stereo I²S and MnCast optical playback. The Luxe microphone input remains reserved. The S3 colour display, artwork, Assist, wake detection, microphone sharing, automatic calibration, alarms and full LMS menu browser are outside this build. The [4 MiB Recovery experiment](ota/README.md) uses a separate partition table and a simulated update service. The emulator images use an isolated update service. These tests do not change the existing production firmware or its saved settings.
 
 ## Reproduce the checks
 

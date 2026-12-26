@@ -1,59 +1,53 @@
-# MnCast unified firmware · B67
+# Muse Luxe • Unified firmware B65
 
-**Internet radio, AirPlay 2, Sendspin and Squeezelite for the original MnCast ESP32-WROVER.** Play a station directly over Wi-Fi or connect to Music Assistant or Lyrion Music Server (LMS).
+[Open the USB configurator](https://apps.raspiaudio.com/SerialConfig/?device=muse-luxe) · [B65 release](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/wrover-b65)
 
-[**Install or configure over USB**](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover) · [Release files](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/wrover-b67) · [Developer guide](edition/wrover/RELEASE.md) · [Muse Radio S3 guide](README-MuseRadio.md)
+Play a favorite internet station without a music server. AirPlay, Sendspin and Lyrion Music Server (LMS) can take over playback. When a remote session ends, the speaker can return to your station.
 
-<p align="center"><img src="edition/wrover/preview.gif" width="384" alt="Simulated monochrome MnCast display with scrolling song title, artist and moving spectrum"><br><em>Simulated 128 × 64 OLED · sample track</em></p>
+## Get started
 
-## What's new on the display
+![Luxe USB installer with First install unchecked and the separate Open settings over USB button](edition/wrover/luxe-installer.png)
 
-B67 adds **artist, scrolling title and a 16-band spectrum** driven by playback audio. The player reads track information when the source provides it. On FIP it follows the station’s live selection as the schedule changes. When the current track is unknown, the station name stays visible. The spectrum works without metadata.
+1. Connect the Luxe with a USB data cable. Open the link above in Chrome or Edge on a desktop computer. Select **Muse Luxe** and its Silicon Labs CP210x port.
+2. **Already running unified firmware?** Start the speaker normally and choose **Open settings over USB**. The private B64 preview needs a one-time wired upgrade to switch to the new release signing key. Open **Install or repair B65** and leave **First install** unchecked. The installer checks the layout and Recovery before writing.
+3. **Coming from another project?** Save a copy of your settings first. Only select **First install** on a Muse Luxe. This replaces the old firmware and clears the speaker settings. Keep USB connected until verification finishes. Never use a Muse Radio S3 or MnCast image.
+4. Open **Wi-Fi** in the USB settings, enter your network details, then choose **Connect**. Once connected, open the IP shown in the settings on a device on the same network. USB also works without a Wi-Fi connection for local settings.
 
-## Install B67
-
-Use the **original 4 MB ESP32-WROVER MnCast** with a USB data cable. The S31, Muse Radio S3, Luxe and Proto use different firmware.
-
-1. Connect the player to a computer, close serial monitors and open the [MnCast installer](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover) in desktop Chrome or Edge.
-2. Leave **Erase all** unchecked. Select **Install MnCast B67**, choose the USB serial port and confirm the model. The same kind of USB adapter is used on different boards.
-3. Keep power connected until **B67 verified** appears. Wait for startup, then choose **Open settings over USB** and select the port again.
-4. In **Wi-Fi**, enter the network name and password and choose **Connect**. Under **Now playing**, choose a preset and press **Play station**.
-
-**Already on a test build, even one labeled B67?** Run the public USB installer once to install the public Recovery and player together. For recognized installations it verifies the saved settings area before and after the upgrade. A matching version number alone does not establish which signing key the device trusts.
-
-**Replacing an older player?** If the layout is unknown, the installer stops. Back up your settings first. Only use **Erase all** for a fresh installation when you accept losing Wi-Fi credentials, presets and preferences. The browser does not import historical Simple Radio or Squeezelite settings.
+The Luxe uses USB for power and configuration. Audio playback uses the speaker or the analog jack. This release was designed for the ESP32-WROVER. The test speaker has 8 MiB of flash. The player and Recovery use the first 4 MiB.
 
 ## Listen and adjust
 
-| Action | On MnCast or in settings |
-| --- | --- |
-| Play or pause a station | Click the encoder. During network playback, click to leave the network source. |
-| Change volume | Turn the encoder in **VOL** mode. |
-| Change stations | Hold the encoder for one second for **TUNE**, then turn. Hold again for **VOL**. |
-| Save a station | Select a preset, enter a name and a direct stream URL under **Edit preset**, then choose **Save preset**. There are 18 factory presets. |
-| Adjust sound | Choose **Flat**, **Balanced**, **Warm** or **Speech**. Switch between analog DAC and optical S/PDIF, then restart for an output change. |
-| Dim the RGB LED | Use **Now playing → Status LED**. The default is 10%. Set it to 0% for off. Expand **LED colors** for the legend. |
+| Action | Control |
+|---|---|
+| Play or pause the station, or leave a remote source | Tap Play |
+| Volume | Tap + or − |
+| Next or previous station | Hold + or − for one second |
+| Save a station | Choose a slot, then use **Edit preset** and **Save preset** |
+| Change tone | Under **Now playing**, choose Flat, Balanced, Warm or Speech |
+| Adjust the light | Move **Status LED** from 0% (off) to 100%. The default is 10%. |
+| Pair with Music Assistant | Request pairing, then choose **Sendspin → Show code** in USB settings |
 
-### Two ways to open settings
+| Light | Meaning |
+|---|---|
+| 🟢 Green | Internet radio |
+| 🔵 Blue | AirPlay |
+| 🟣 Purple | Sendspin |
+| 🩵 Cyan | LMS |
+| Orange, blinking | Wi-Fi connection or setup |
+| White, pulsing | Update check or restart into Recovery |
+| Red | Audio initialization or station error |
 
-- **USB** works before Wi-Fi setup. Start the player normally and select [Open settings over USB](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover). Disconnect when done to free the port. USB carries serial configuration on this model, with no USB audio interface.
-- **Wi-Fi** works from a phone or computer on the same network. Open the player's local IP in a browser. If no network is saved, join **MnCast-XXXX** with password **museradio** and open [192.168.4.1](http://192.168.4.1/). If the saved network is unreachable at startup, allow about 24 seconds for setup mode. Use a trusted network.
+## Update over Wi-Fi
 
-### Stream from other devices
+Open the speaker’s local IP or the USB settings page. The speaker itself needs Wi-Fi and internet access, even if you start from USB.
 
-- **AirPlay 2** — select the player from an AirPlay sender on the same network.
-- **Sendspin** — start pairing in Music Assistant, then request the pairing code in the player's settings if prompted.
-- **LMS** — enable Squeezelite in **Lyrion Music Server**. Leave the address blank for discovery or supply the server address and save.
-- **Multiroom** — open **Multiroom**, choose **Find players**, pick a nearby compatible player and select **Share audio**. Choose both channels, left or right. Use **Stop sharing** to end the session.
+1. Open **Firmware update** and choose **Check GitHub**.
+2. Select **Review** to see the version. **Cancel** leaves playback running. The offer expires after ten minutes.
+3. Choose **Install** to approve that version. Playback stops. Leave the speaker powered and connected to Wi-Fi.
+4. Reopen settings when the speaker restarts and check the installed version.
 
-## Future updates over Wi-Fi
+Recovery checks the signed offer, model and downloaded image before writing. If a download fails before writing begins, the previous player remains available. If writing is interrupted, Recovery retries the approved version when power and Wi-Fi return. There is only one player slot. If Recovery cannot reach the original network or download the file, use USB repair.
 
-Connect MnCast to Wi-Fi with internet access. From either settings interface, select **Firmware update → Check GitHub**. A newer release shows **Review**. Confirm **Install B…** within ten minutes or cancel. With B67 installed and no newer release, the player should report that it is current.
+## Source and other players
 
-Updates start only after approval. Keep the player powered while Recovery downloads and verifies the signed player. Reopen settings after the restart to check the version. The [WROVER update channel](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/wrover-updates) is independent of the Muse Radio S3 release feed.
-
-## Build and verification
-
-[Build B67 and check signatures](edition/wrover/RELEASE.md) · [Pin map and drivers](edition/wrover/lab/driver/README.md) · [Settings protocol](edition/wrover/portal/README.md) · [Recovery layout](edition/wrover/ota/README.md) · [USB installer source](https://github.com/RASPIAUDIO/raspiaudio.github.io/tree/main/SerialConfig)
-
-B67 revision 2 was tested with FIP AAC at 48 kHz on a physical MnCast. A 90-second sample reported 1,016 changing spectrum frames and no missing buffers or incomplete audio writes. This measures display transfers, not the physical appearance of the screen. The public build uses a dedicated update key. The optional microphone path remains experimental.
+[Build B65](edition/wrover/LUXE.md#build-from-source) · [Settings protocol](edition/wrover/portal/) · [USB installer source](https://github.com/RASPIAUDIO/raspiaudio.github.io/tree/main/SerialConfig) · [MnCast B67](README-MnCast.md) · [Muse Radio S3](README-MuseRadio.md)

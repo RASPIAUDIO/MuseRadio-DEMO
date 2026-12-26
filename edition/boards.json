@@ -63,6 +63,7 @@
         "i2s": {"bclk": 5, "lrclk": 25, "data_out": 26, "data_in": 35},
         "i2c": {"sda": 18, "scl": 23},
         "amplifier_enable": 21,
+        "status_led": 22,
         "jack_detect": 34,
         "buttons": [32, 19, 12]
       },

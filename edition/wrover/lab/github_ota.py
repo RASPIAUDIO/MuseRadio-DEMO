@@ -129,9 +129,10 @@ def exercise(args,srv,phase):
             if phase=='retained':
                 return
             action=uart.http if args.serial else api
-            if args.offline:
+            if args.offline or (args.github_player and phase=='after'):
                 # This namespace has neither public DNS nor NTP. The release
                 # build must fail visibly without selecting Recovery.
+                prior_requests=len(srv.requests)
                 action('/config.json',action='update-check')
                 end=time.monotonic()+55
                 while time.monotonic()<end:
@@ -141,7 +142,7 @@ def exercise(args,srv,phase):
                     time.sleep(.2)
                 u=current['update']
                 assert u['state']=='error' and u['latest']==0 and u['version']==v,u
-                assert not srv.requests
+                assert len(srv.requests)==prior_requests
                 api('/config.json',expected=400,action='update-install',version=args.version)
                 settings(current,expect)
                 Path('offline.json').write_text(json.dumps(current,indent=2))
@@ -245,6 +246,8 @@ def main():
     modes.add_argument('--faults',action='store_true')
     modes.add_argument('--offline',action='store_true',help='Test a GitHub-target B64 image without Internet access')
     parser.add_argument('--serial',action='store_true')
+    parser.add_argument('--github-player', action='store_true',
+                        help='Use the fixture Recovery to install the release player, then check its offline behavior')
     modes.add_argument('--current-only',action='store_true',help='Boot the migrated player and test the same-version response only')
     args=parser.parse_args()
     if not __debug__ or socket.if_nameindex()!=[(1,'lo')]:
@@ -255,6 +258,11 @@ def main():
     args.lab=args.lab.resolve(strict=True)
     args.tls=args.tls.resolve(strict=True)
     args.assets=args.assets.resolve(strict=True)
+    if args.github_player:
+        assert not args.offline and not args.current_only
+        image=(args.assets/(args.board+'.bin')).read_bytes()
+        assert b'https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/download/wrover-updates/' in image
+        assert b'10.89.0.1:8443' not in image
     sys.path.insert(0,str(args.lab/'esp-emu-src/tools'))
     raw=args.image.read_bytes()
     assert len(raw)==4194304 and SSID.encode() in raw[NVS] and PASSWORD.encode() in raw[NVS]

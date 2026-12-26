@@ -259,7 +259,7 @@ def main():
     if args.command == "lab-wrover":
         folder = "wrover"
         cmd = [sys.executable, "-B", str(ROOT / folder / "build.py"), str(args.directory)]
-        for flag in ("board", "checkout", "toolchains", "version", "public", "fixture"):
+        for flag in ("board", "version", "public", "fixture"):
             value = getattr(args, flag, None)
             if value is not None:
                 cmd.extend(["--" + flag, str(value)])

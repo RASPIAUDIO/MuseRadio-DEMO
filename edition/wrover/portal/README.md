@@ -1,4 +1,6 @@
-# WROVER settings · MnCast B67 and emulator profiles
+# WROVER settings
+
+[Physical Muse Luxe B65 guide](../LUXE.md)
 
 Use the original ESP32 UART profile for Muse Luxe, Muse Proto and MnCast. The settings page is self-contained and uses the same controls when opened over Wi-Fi or through the serial configurator. The UART bridge carries settings only. There is no native USB playback or capture on these profiles.
 
@@ -39,7 +41,7 @@ The WS2812B on GPIO22 uses a separate RMT channel from the IR receiver. The play
 
 ## Check for a firmware update
 
-The [Recovery experiment](../ota/) runs in ESP-EMU only. Test with disposable virtual devices and the matching model. Never flash the lab partition table onto an existing player.
+The [Recovery lab](../ota/) uses a private network in ESP-EMU. Test with disposable virtual devices and the matching model. Never flash the lab partition table onto an existing player.
 
 1. Connect the player to Wi-Fi, even when using the serial configurator. Open **Firmware update** and check the installed build number.
 2. Select **Check GitHub**. This requests a check from the player. The browser only reads local status while waiting. The page shows the current build, an error, or an available build and its download size.
