@@ -286,7 +286,7 @@ def check_ota_audio(tls, assets, count, spacing, pins, bridge, wait):
 
 
 def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycles, radio_cycles=1,
-          memory_probe_mib=None, ota=None):
+          memory_probe_mib=None, ota=None, ptp_dropout=False, meter=False, bt_airplay=False):
     def wait(predicate, seconds=35):
         deadline = time.monotonic() + seconds
         state = {}
@@ -627,13 +627,65 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         timer = worker(pace_sender)
         sender = None
         try:
-            sender = subprocess.Popen([airplay, "-B", Path(__file__).with_name("airplay.py"), str(clock)],
-                                      pass_fds=(clock,))
+            cmd = [airplay, "-B", Path(__file__).with_name("airplay.py"), str(clock)]
+            if ptp_dropout:
+                cmd.append("--ptp-dropout")
+            if meter:
+                cmd.append("--meter")
+            sender = subprocess.Popen(cmd, pass_fds=(clock,))
             wait(lambda s: s["audio"]["source"] == "airplay" or sender.poll() is not None, 80)
             assert sender.poll() is None, "AirPlay sender exited before playback"
             check_luxe_led("airplay", 0x00061a)
-            pins.check_tone(mark, 830, "airplay", timeout=55, seconds=6)
-            assert sender.wait(timeout=55) == 0
+            if ptp_dropout:
+                def progress(phase, after):
+                    def reached(s):
+                        a = s.get("airplay", {})
+                        return a.get("sync") == phase and a.get("played", 0) > after
+                    state = wait(reached, 75)["airplay"]
+                    print(phase, state)
+                    return state["played"]
+                started = progress("PTP locked", 0)
+                held = progress("PTP holdover", started)
+                progress("PTP locked", held)
+                pins.check_tone(mark, 830, "airplay-ptp", timeout=70, seconds=18)
+            elif meter:
+                pins.check_tone(mark, 830, "airplay", timeout=65, seconds=2)
+                first_sample = api()
+                start = pins.bus.now
+                before = bytes(pins.display[512:])
+                pixels = 0
+                end = time.monotonic() + 55
+                while pins.bus.now - start < 4_000_000_000:
+                    assert time.monotonic() < end and sender.poll() is None
+                    time.sleep(.015)
+                    bitmap = bytes(pins.display[512:])
+                    if bitmap != before:
+                        pixels += 1
+                        before = bitmap
+                after = api()
+                seconds = (pins.bus.now - start) / 1e9
+                rate = (after["spectrum_analyses"] - first_sample["spectrum_analyses"]) / seconds
+                fps = (after["spectrum_frames"] - first_sample["spectrum_frames"]) / seconds
+                print("SH1106 AirPlay", round(rate, 2), "FFT/s", round(fps, 2), "changed frames/s", pixels, "pixel changes")
+                assert after["audio"]["source"] == "airplay" and after["oled"]
+                assert rate >= 10 and fps >= 6 and pixels >= 20
+                if bt_airplay:
+                    assert sender.poll() is None
+                    mark = pins.mark()
+                    # Mark the exact point after which the receiver is expected
+                    # to close the AirPlay transport. Do not ignore earlier errors.
+                    os.pwrite(clock, b"T", 8)
+                    bridge.http("/config.json", action="bluetooth", command="lab48")
+                    bt = wait(lambda s: s["audio"]["source"] == "bluetooth" and s["bluetooth"]["playing"])
+                    assert bt["bluetooth"]["airplay_takeovers"] == 1
+                    assert bt["bluetooth"]["pcm_blocks"] > 0 and not bt["bluetooth"]["blocked"]
+                    pins.check_tone(mark, 1200, "bt-over-airplay", expected_rate=48000, seconds=2)
+                    assert api()["bluetooth"]["playing"]
+                    bridge.http("/config.json", action="bluetooth", command="lab-end")
+                    print("PASS Bluetooth PCM preempted live AirPlay and retained I2S through RTSP teardown")
+            else:
+                pins.check_tone(mark, 830, "airplay", timeout=55, seconds=6)
+            assert sender.wait(timeout=115 if meter else 55) == 0
         finally:
             done.set()
             timer.join()
@@ -684,6 +736,9 @@ def main():
     parser.add_argument("--icy", action="store_true", help="Require a live MP3 title distinct from the preset name")
     parser.add_argument("--sendspin", action="store_true", help="Test PIN exchange and 48 kHz streaming")
     parser.add_argument("--guest", action="store_true", help="Test temporary local multiroom invitations")
+    parser.add_argument("--meter", action="store_true", help="Measure the OLED cadence on varying AirPlay PCM")
+    parser.add_argument("--bt-airplay", action="store_true", help="Inject Bluetooth PCM during AirPlay on a lab fixture")
+    parser.add_argument("--ptp-dropout", action="store_true", help="Drop PTP while AirPlay audio continues")
     parser.add_argument("--airplay-python", type=Path, help="Python interpreter with pyatv for an AirPlay test")
     parser.add_argument("--ota-audio", nargs=3, metavar=("TLS", "ASSETS", "COUNT"),
                         help="Check signed current release during simulated MnCast AAC playback")
@@ -702,6 +757,14 @@ def main():
     if not __debug__ or socket.if_nameindex() != [(1, "lo")]:
         raise SystemExit("Require assertions and a new isolated namespace. Run via unshare -Urn.")
     merged = args.image.resolve(strict=True)
+    if args.bt_airplay:
+        args.meter = True
+        if not json.loads(merged.with_name("bench.json").read_text())["https_fixture"]:
+            parser.error("--bt-airplay requires the disposable Bluetooth fixture")
+    if args.meter and (args.ptp_dropout or not args.airplay_python or args.board != "mangacast-wrover"):
+        parser.error("--meter requires MnCast with --airplay-python and no --ptp-dropout")
+    if args.ptp_dropout and (not args.airplay_python or args.board != "mangacast-wrover"):
+        parser.error("--ptp-dropout requires MnCast with --airplay-python")
     if args.airplay_python:
         args.airplay_python = args.airplay_python.absolute()
     lab = args.lab.resolve(strict=True)
@@ -763,7 +826,7 @@ def main():
                 bridge.http("/connect.json", ssid=SSID, **{"pass": PASSWORD})
                 print("PASS blank NVS, setup AP and serial preset and Wi-Fi commands")
             check(proc, pins, bridge, http, slim, args.sendspin, args.airplay_python, args.guest,
-                  args.lms_cycles, args.radio_cycles, args.memory_probe_mib, ota)
+                  args.lms_cycles, args.radio_cycles, args.memory_probe_mib, ota, args.ptp_dropout, args.meter, args.bt_airplay)
         finally:
             if proc.poll() is None:
                 proc.terminate()

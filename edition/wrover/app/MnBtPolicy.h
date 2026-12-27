@@ -33,6 +33,16 @@ struct Queue {
   }
   void pop() { tail.fetch_add(1,std::memory_order_release); }
 };
+// A2DP delivers signed 16-bit stereo PCM. Read both channels, including
+// anti-phase stereo, and ignore digital silence and sub-quantization noise.
+inline bool hasSignal(const Block& b) {
+  for(unsigned i=0;i+1<b.size;i+=2) {
+    int16_t sample;
+    memcpy(&sample,b.bytes+i,sizeof(sample));
+    if(sample>3 || sample<-3) return true;
+  }
+  return false;
+}
 inline unsigned rateFor(unsigned mask) { return mask==2?44100:mask==1?48000:0; }
 inline int toPercent(int x) { return (x*100+63)/127; }
 inline int toRaw(int x) { return (x*127+50)/100; }

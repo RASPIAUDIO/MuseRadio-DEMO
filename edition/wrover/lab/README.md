@@ -44,9 +44,22 @@ The SH1106 shows the station or input at the top next to the volume. The title a
 
 The 16 bands show the actual stereo mix after EQ. The display task handles analysis and peak decay at up to 12.5 frames per second. Muting or pausing clears the graph. The LED brightness setting has no effect on the OLED.
 
+On MnCast, `--sendspin` also restarts the emulated server with its saved identity and pairing before streaming audio. The test requires a synchronized, authenticated reconnection with one stored record and no second PIN.
+
 The player uses metadata from LMS, Sendspin, AirPlay and internet radio. For ICY streams, it splits `Artist - Title` at the first separator. For supported Radio France stations, a background HTTPS request looks up the current track or programme. This lookup requires a valid clock and sufficient free memory. Expired data disappears automatically.
 
 Build the private player with `python wrover/lab/voice.py F:/mn67 --public <public-key.der> --version 67` from the edition directory. The private key stays outside the build. Use `--icy` with the smoke test to check the metadata split and inspect `icy.png`. The emulator reads the OLED pages again at mute and resume. The standalone tests in `test_mncast_music.cpp` and `test_mncast_tracks.cpp` exercise the frequency response, text clipping and metadata expiry.
+
+### MnCast B72 checks for Bluetooth and the OLED
+
+The MnCast Bluetooth profile renders the SH1106 on core 0 every 80 ms. The ALAC reader and I2S writer remain on core 1. If the panel task cannot be allocated the main loop still updates the display. Compare changes in `spectrum_analyses` (new PCM windows analyzed) and `spectrum_frames` (changed lower pages successfully sent) over the same period.
+
+During AirPlay, connecting or sending zero samples leaves the stream running. The first non-silent A2DP block of a new Bluetooth stream requests the normal AirPlay stop before taking the audio output. Disconnecting Bluetooth returns to the local station. Sendspin and LMS keep their priority. The Bluetooth status distinguishes `connected`, `started`, `blocked` and `playing`. Check the `pcm_blocks` and `airplay_takeovers` counters alongside the current audio source.
+
+- Run `bash wrover/lab/test_mncast_bt.sh` and `python3 -B wrover/lab/test_bt_callbacks.py` for preemption, silence, lease loss and reconnect coverage.
+- Use `--radio-only --meter` with the normal MnCast ESP-EMU image and `--airplay-python`. Check the synthetic 830 Hz carrier on both I2S channels, changes in the OLED spectrum and automatic radio return.
+- Use `--radio-only --bt-airplay` with the **isolated TLS fixture** and the same sender. Bluetooth injection begins at the decoded PCM callback. Verify the switch from AirPlay at 44.1 kHz to 1,200 Hz at 48 kHz, followed by radio at 44.1 kHz. Never install this fixture.
+- On hardware repeat the transition with Music Assistant in Automatic and a real phone. Check that the first speaker stays audible during silent Bluetooth pairing, then verify the switch on Play, radio return on disconnect, AirPlay restart, Sendspin authentication and volume. The emulator does not model Bluetooth RF traffic or the CPU load of a real TCP/ALAC transfer.
 
 ### Reading the B67 OLED diagnostics
 
@@ -95,6 +108,24 @@ An earlier Luxe run logged a timeout while closing the AirPlay event listener. P
 - `--airplay-python` streams a generated WAV through pyatv's RAOP transport. The default bench checks the AirPlay 2 receiver's RTSP response to `GET /info`. These checks do not certify every AirPlay 2 mode.
 
 The RAOP sender's packet scheduler and NTP replies share the guest clock through a private file descriptor. A PC running faster than the virtual receiver can otherwise overrun its buffer or move audio deadlines into the past. The receiver and I²S path run unmodified in the simulated chip. The bench requires six consecutive seconds of the seven-second tone on both channels and the station's return. It rejects missing `AP2 playout totals` in `uart.log` and any late frames, underruns, overruns or gaps reported at teardown.
+
+### MnCast AirPlay 2 clock interruption
+
+Run the following command inside the isolated bench with a MnCast build that exposes AirPlay counters.
+
+```bash
+bench mangacast-wrover ptp-loss --radio-only --airplay-python "$ATV" --ptp-dropout
+```
+
+The sender plays a 19-second 830 Hz tone. For nine seconds the selected PTP master stops sending timing packets while another master advertises a 300 ms offset. The media packets continue. The test requires the sequence **PTP locked → PTP holdover → PTP locked** with increasing played-block counts, 18 consecutive seconds of the tone on both I²S channels and a return to the original station. The teardown must show zero late frames, underruns, overruns and gaps.
+
+For a real sender, compare the `airplay` object at `/api/system` before and during silence. `received`, `decoded` and `played` separate network activity from audio delivery. The receiver can write zeroes to the DAC when it lacks playable audio, so `audio.receiving` alone cannot establish that the track is audible. `PTP holdover` means the receiver is using the last measured offset of the same master. Its relative timing can drift until fresh clock data arrives. See the [B72 hardware measurements](../B72.md#verification) for Music Assistant and Bluetooth coexistence.
+
+## MnCast B72 · Music Assistant in Automatic mode
+
+Run `bash wrover/lab/test_airplay_tcp.sh` from `edition`. The test compiles the player’s C timing loop against a simulated queue and clock. It plays 352-sample stereo blocks at 44.1 kHz, crossing an RTP timestamp wrap. One case delays 18 packets over a second and resumes normal delivery without refilling the queue. B71 stayed silent on that timeline. B72 must deliver the last 1,000 frames. A separate burst refills the queue, where the normal late-frame drain must still win. The test also checks pause, seek and master changes.
+
+For hardware acceptance leave Music Assistant on **Automatic**. Check `airplay.transport`, `codec` and `sync` during playback. Repeated samples of `played` and `spectrum_frames` must advance beyond five seconds. Check `late`, `underruns` and `overruns` as well. `queued` counts waiting frames. `error_us` is the latest scheduling error (negative is late). `tcp_work_us` measures accumulated wall time processing TCP frames, including preemption. `recoveries` counts live-edge adjustments. `extra_us` is any resulting local delay, capped at 500 ms per timeline. A nonzero delay can offset this player from a group until the next reset of the timeline. Stop playback and verify that the previous station and volume return. Repeat on the **native Sendspin player** with its original pairing.
 
 ## Checking the MnCast optical output
 

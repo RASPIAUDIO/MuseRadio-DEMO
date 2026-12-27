@@ -20,6 +20,7 @@ namespace {
 Queue* q;
 std::atomic<bool> link{}, controller{}, notify{}, started{}, blocked{}, available{};
 std::atomic<unsigned> format{}, sequence{1}, volume{30}, dirty{};
+std::atomic<uint32_t> pcmBlocks{}, takeovers{};
 std::atomic<uint32_t> window{}, badge{};
 std::atomic<bool> discoverable{};
 bool autoPair=false;
@@ -45,7 +46,10 @@ void transport(bool running) {
 void receive(const uint8_t* src,uint32_t n) {
   // Bluedroid owns this memory. Never wait for I2S or a station here.
   const auto id=token();
-  if(id) q->push(id,millis(),src,n);
+  if(id && src && n && !(n%4)) {
+    ++pcmBlocks;
+    q->push(id,millis(),src,n);
+  }
 }
 void clearText() {
   std::lock_guard<std::mutex> guard(info);
@@ -141,13 +145,24 @@ void render(void*) {
     if(id && (active!=ticket || !owns(id) || expired(millis(),last))) {
       if(active==ticket && !owns(id)) blocked=true;
       release(id); id=0;
+      // A revoked lease must not reclaim the speaker with its queued tail.
+      active=token();
     }
     Block* b=q->peek();
     if(!b) { delay(2); continue; }
     if(!canConsume(*b,active,millis())) { q->pop(); continue; }
     if(!id) {
+      // Run teardown here, never on a Bluedroid callback. Idle phones and
+      // zero-filled pre-roll should not stop an existing AirPlay session.
+      const bool fromAirPlay=audioModeAllows(AudioMode::AirPlay);
+      if(fromAirPlay) {
+        if(!hasSignal(*b) || token()!=active) { q->pop(); continue; }
+        networkAudioCancelPlayback(AudioMode::AirPlay);
+        if(token()!=active || !canConsume(*b,active,millis())) { q->pop(); continue; }
+      }
       ticket=active;
       id=acquire(format);
+      if(id && fromAirPlay) ++takeovers;
       if(!id) { blocked=true; q->pop(); continue; }
       displayed=dirty-1;
       if(controller) readSong();
@@ -287,6 +302,11 @@ void status(cJSON* root){
   cJSON_AddBoolToObject(b,"automatic",autoPair);
   cJSON_AddBoolToObject(b,"connected",link);
   cJSON_AddBoolToObject(b,"avrcp",controller);
+  cJSON_AddBoolToObject(b,"started",started);
+  cJSON_AddBoolToObject(b,"blocked",blocked);
+  cJSON_AddBoolToObject(b,"playing",audioModeAllows(AudioMode::Bluetooth));
+  cJSON_AddNumberToObject(b,"pcm_blocks",pcmBlocks);
+  cJSON_AddNumberToObject(b,"airplay_takeovers",takeovers);
   cJSON_AddNumberToObject(b,"drops",drops());
   cJSON_AddNumberToObject(b,"rate",format);
 }

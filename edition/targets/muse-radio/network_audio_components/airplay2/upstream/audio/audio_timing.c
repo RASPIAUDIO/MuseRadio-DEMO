@@ -170,8 +170,12 @@ static bool compute_early_us(const audio_timing_t *timing,
   switch (sync_mode) {
   case SYNC_MODE_PTP:
     // AirPlay 2: use network time with PTP offset for multi-room sync
-    target_ns = (int64_t)timing->anchor_network_time_ns -
-                ptp_clock_get_offset_ns() + frame_offset_ns + latency_ns;
+    target_ns = (int64_t)timing->anchor_network_time_ns + frame_offset_ns + latency_ns;
+#ifdef MNCAST_BT
+    target_ns -= timing->playout_offset_ns;
+#else
+    target_ns -= ptp_clock_get_offset_ns();
+#endif
     break;
   case SYNC_MODE_NTP:
     // AirPlay 1: use network time with NTP offset for multi-room sync
@@ -215,6 +219,9 @@ static bool compute_early_us(const audio_timing_t *timing,
   target_ns -= (int64_t)(pipeline_us + PIPELINE_LATENCY_US) * 1000LL;
 
   *early_us = (target_ns / 1000LL) - now_us;
+#ifdef MNCAST_BT
+  if (sync_mode == SYNC_MODE_PTP) *early_us += timing->tcp_extra_us;
+#endif
 
   return true;
 }
@@ -259,10 +266,45 @@ void audio_timing_init(audio_timing_t *timing, size_t pending_capacity) {
   }
 }
 
+#ifdef MNCAST_BT
+static void reset_tcp_margin(audio_timing_t *timing) {
+  timing->tcp_extra_us = 0;
+  timing->tcp_starved_since_us = 0;
+  timing->frame_error_us = 0;
+  timing->late_drop_active = false;
+  timing->late_drop_count = 0;
+}
+
+// A buffered sender can settle just behind the deadline. Draining is right
+// while there is backlog. At the live edge it can instead discard every new
+// frame forever. Only grow the reserve after real elapsed starvation time,
+// never from a burst of queued frames processed inside one read.
+static bool recover_tcp_edge(audio_timing_t *timing, int64_t *early_us) {
+  enum { STARVED_US = 24000, RESERVE_US = 64000, MAX_EXTRA_US = 500000 };
+  int64_t now = esp_timer_get_time();
+  if (!timing->tcp_starved_since_us) timing->tcp_starved_since_us = now;
+  if (now - timing->tcp_starved_since_us < STARVED_US) return false;
+  int64_t needed = RESERVE_US - *early_us;
+  if (needed > MAX_EXTRA_US - timing->tcp_extra_us) return false;
+  timing->tcp_extra_us += (uint32_t)needed;
+  timing->tcp_starved_since_us = 0;
+  timing->pos_err_filtered_us = 0;
+  timing->servo_engaged = false;
+  timing->servo_phase = 0;
+  *early_us = RESERVE_US;
+  return true;
+}
+#endif
+
 void audio_timing_reset_continuity(audio_timing_t *timing) {
   if (!timing) {
     return;
   }
+#ifdef MNCAST_BT
+  timing->playout_master_id = 0;
+  timing->holdover = false;
+  reset_tcp_margin(timing);
+#endif
   timing->expected_rtp_valid = false;
   timing->pos_err_filtered_us = 0;
   timing->servo_engaged = false;
@@ -351,6 +393,13 @@ void audio_timing_set_anchor(audio_timing_t *timing,
     return;
   }
 
+#ifdef MNCAST_BT
+  if (timing->anchor_clock_id != clock_id) {
+    reset_tcp_margin(timing);
+    timing->playout_master_id = 0;
+    timing->holdover = false;
+  }
+#endif
   timing->anchor_clock_id = clock_id;
 
   int64_t now_ns = (int64_t)esp_timer_get_time() * 1000LL;
@@ -387,6 +436,11 @@ void audio_timing_set_playing(audio_timing_t *timing, bool playing) {
 
   timing->playing = playing;
   if (!playing) {
+#ifdef MNCAST_BT
+    timing->playout_master_id = 0;
+    timing->holdover = false;
+    reset_tcp_margin(timing);
+#endif
     // Discard any partially-pending frame so resume starts cleanly from
     // the oldest frame in the sorted buffer.
     timing->pending_valid = false;
@@ -446,6 +500,26 @@ size_t audio_timing_read(audio_timing_t *timing, audio_buffer_t *buffer,
   // Determine sync mode: PTP (AirPlay 2), NTP (AirPlay 1), or local fallback
   sync_mode_t sync_mode = SYNC_MODE_NONE;
   bool waiting_ptp = timing->anchor_clock_id && !ptp_clock_is_locked();
+#ifdef MNCAST_BT
+  // An established PTP stream may keep delivering RTP after SYNC stops.
+  // Keep the last measured mapping for this continuous timeline. Do not
+  // claim a fresh lock, rebase to receipt time, or borrow another master.
+  const uint64_t master = timing->anchor_clock_id;
+  timing->holdover = false;
+  if (master && timing->anchor_valid) {
+    if (ptp_clock_get_master_clock_id() != master) {
+      reset_tcp_margin(timing);
+      timing->playout_master_id = 0;
+      waiting_ptp = true;
+    } else if (!waiting_ptp) {
+      timing->playout_offset_ns = ptp_clock_get_offset_ns();
+      timing->playout_master_id = master;
+    } else if (timing->playout_started && timing->playout_master_id == master) {
+      timing->holdover = true;
+      waiting_ptp = false;
+    }
+  }
+#endif
   bool waiting_ntp = !timing->anchor_clock_id && ntp_clock_is_running() && !ntp_clock_is_locked();
   if (timing->anchor_valid && (waiting_ptp || waiting_ntp)) {
     // A PTP anchor is an absolute time in the selected master's domain.
@@ -460,7 +534,7 @@ size_t audio_timing_read(audio_timing_t *timing, audio_buffer_t *buffer,
     return 0;
   }
   timing->waiting_for_clock = false;
-  if (timing->anchor_clock_id && ptp_clock_is_locked()) {
+  if (timing->anchor_clock_id && !waiting_ptp) {
     sync_mode = SYNC_MODE_PTP;
   } else if (ntp_clock_is_locked()) {
     sync_mode = SYNC_MODE_NTP;
@@ -700,6 +774,20 @@ size_t audio_timing_read(audio_timing_t *timing, audio_buffer_t *buffer,
         int64_t late_limit_us =
             dropped_late ? -strict_us : -timing_threshold_us;
 
+#ifdef MNCAST_BT
+        timing->frame_error_us = early_us > INT32_MAX ? INT32_MAX :
+                                 early_us < INT32_MIN ? INT32_MIN : (int32_t)early_us;
+        if (sync_mode == SYNC_MODE_PTP && audio_stream_uses_buffer(stream->type) &&
+            !timing->holdover && timing->playing && timing->playout_started &&
+            !timing->deferred_flush_pending && !gap && !from_pending &&
+            timing->pending_frame && item_size <= timing->pending_frame_capacity &&
+            buffered_frames <= 1 && early_us < late_limit_us &&
+            timing->expected_rtp_valid && hdr->rtp_timestamp == timing->expected_rtp) {
+          if (recover_tcp_edge(timing, &early_us) && stats) stats->tcp_recoveries++;
+        } else {
+          timing->tcp_starved_since_us = 0;
+        }
+#endif
         // A contiguous frame is no longer exempt from the early gate.  It
         // used to bypass it entirely so that measurement noise could not
         // insert silence into an unbroken stream, but that also meant a

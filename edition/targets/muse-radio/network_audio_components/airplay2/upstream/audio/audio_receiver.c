@@ -54,6 +54,18 @@ void mn_airplay2_diagnostics(const char **codec, const char **sync,
   }
 }
 
+#ifdef MNCAST_BT
+void mn_airplay2_stats(mn_airplay2_stats_t *out) {
+  audio_stats_t s;
+  audio_receiver_get_stats(&s);
+  *out = (mn_airplay2_stats_t){s.packets_received, s.packets_decoded,
+      s.played_blocks, s.buffer_overruns, s.late_frames, s.packets_dropped,
+      receiver.timing.holdover, audio_buffer_get_frame_count(&receiver.buffer),
+      s.tcp_work_us, s.tcp_recoveries, receiver.timing.tcp_extra_us,
+      receiver.timing.frame_error_us};
+}
+#endif
+
 static void audio_receiver_reset_stats(void) {
   memset(&receiver.stats, 0, sizeof(receiver.stats));
   atomic_store(&diagnostic_underruns, 0);

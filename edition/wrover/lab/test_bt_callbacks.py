@@ -57,12 +57,19 @@ int esp_a2d_sink_disconnect(...){++disconnections;return 0;}
   s+='int '+f+'(...){return 0;}\n'
  s+="""
 #include "MnBluetooth.cpp"
+bool airplay=false;
+int cancellations=0;
+bool audioModeAllows(AudioMode m) {return m==AudioMode::AirPlay && airplay;}
+void networkAudioCancelPlayback(AudioMode m) {
+ assert(m==AudioMode::AirPlay && airplay);
+ ++cancellations; airplay=false;
+}
 namespace MnBt {
 int bytes=0,opens=0,lastV=-1,releases=0;
 unsigned lastHz=0;
 bool inUse=false;
 string trackSeen,artistSeen;
-uint32_t acquire(unsigned hz){assert(hz==44100||hz==48000);lastHz=hz;inUse=true;return ++opens;}
+uint32_t acquire(unsigned hz){assert(hz==44100||hz==48000);if(airplay)return 0;lastHz=hz;inUse=true;return ++opens;}
 bool owns(uint32_t){return inUse;}
 void release(uint32_t){inUse=false;++releases;}
 size_t write(uint32_t,const uint8_t*,size_t n){n=std::min(n,size_t(256));bytes+=n;return n;}
@@ -91,9 +98,18 @@ int main(){
  m.meta_rsp={ESP_AVRC_MD_ATTR_ARTIST,a,6};ct(ESP_AVRC_CT_METADATA_RSP_EVT,&m);
  m.set_abs_vol.volume=64;tg(ESP_AVRC_TG_SET_ABSOLUTE_VOLUME_CMD_EVT,&m);
  uint8_t pcm[4096]{};
+ // A2DP link and silent pre-roll must leave the live AirPlay stream alone.
+ airplay=true;
+ receive(pcm,sizeof pcm);
+ idleSteps=4;
+ try {render(nullptr);}catch(int){}
+ assert(airplay && !cancellations && !opens);
+ // Audio in this same transport epoch must take over, without another START.
+ pcm[1]=7;
  receive(pcm,sizeof pcm);
  idleSteps=245;
  try {render(nullptr);}catch(int){}
+ assert(!airplay && cancellations==1);
  assert(releases==1 && !inUse && lastHz==44100);
  assert(opens==1 && bytes==4096 && lastV==50 && trackSeen=="Demo" && artistSeen=="Artist");
  m.reg_ntf.event_id=ESP_AVRC_RN_VOLUME_CHANGE;

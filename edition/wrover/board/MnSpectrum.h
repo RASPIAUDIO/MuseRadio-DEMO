@@ -33,10 +33,11 @@ struct Spectrum {
       }
     }
   }
-  void tick(bool audible) {
+  bool tick(bool audible) {
+    bool fresh=false;
     uint8_t target[Bands]{};
     if(ready.load(std::memory_order_acquire)) {
-      if(audible) analyze(target);
+      if(audible) { analyze(target); fresh=true; }
       ready.store(false,std::memory_order_release);
     }
     for(unsigned b=0;b<Bands;b++) {
@@ -45,6 +46,7 @@ struct Spectrum {
       level[b]=target[b]>fall?target[b]:fall;
       cap[b]=level[b]>=cap[b]?level[b]:cap[b]-1;
     }
+    return fresh;
   }
   void analyze(uint8_t* result) const {
     // Radix-2 FFT with a triangular window. Scratch is off the loop stack.

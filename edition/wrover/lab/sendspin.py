@@ -97,9 +97,14 @@ async def exercise(host, radio, pins, bridge, api, wait):
             return pins.bus.now // 1000
 
     address = f"ws://{radio}:8928/sendspin"
-    server = SendspinServer(asyncio.get_running_loop(), Identity.generate(), "WROVER Lab",
-                            pairing_store=InMemoryServerPairingStore(), allow_noncompliant_clients=False,
-                            clock=LabClock())
+    identity, store = Identity.generate(), InMemoryServerPairingStore()
+
+    def make_server():
+        return SendspinServer(asyncio.get_running_loop(), identity, "WROVER Lab",
+                              pairing_store=store, allow_noncompliant_clients=False,
+                              clock=LabClock())
+
+    server = make_server()
     frequency = 1770
 
     async def supply():
@@ -144,6 +149,21 @@ async def exercise(host, radio, pins, bridge, api, wait):
         else:
             raise TimeoutError("Sendspin never became available")
         print("PASS Sendspin paired, PIN expired")
+        # A first pairing can succeed even when a new connection cannot reuse
+        # the saved record. Recreate the server, keeping only identity and store.
+        if pins.mncast:
+            peer = client.client_id
+            await asyncio.to_thread(wait, lambda s: s["sendspin"].get("paired_connection"))
+            await server.close()
+            server = make_server()
+            await asyncio.to_thread(wait, lambda s: not s["sendspin"].get("connected", True))
+            await server.start_server(host=host, discover_clients=False)
+            await asyncio.wait_for(server.connect_to_client_and_wait(address, for_playback=False), 35)
+            await asyncio.to_thread(wait, lambda s: s["sendspin"].get("paired_connection") and
+                                    s["sendspin"].get("time_synced") and s["sendspin"].get("pairings") == 1)
+            client, = server.clients
+            assert client.client_id == peer and client.is_connected and client.is_paired and client.available
+            print("PASS Sendspin authenticated again with one saved pairing and no second PIN")
         start = pins.mark()
         stream = client.group.start_stream()
         frame = b"".join(struct.pack("<hh", x, x) for x in

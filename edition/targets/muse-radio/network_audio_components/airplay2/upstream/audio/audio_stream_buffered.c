@@ -10,6 +10,9 @@
 #include "audio_receiver_internal.h"
 
 #include "esp_heap_caps.h"
+#ifdef MNCAST_BT
+#include "esp_timer.h"
+#endif
 #include "freertos/idf_additions.h"
 #include "esp_log.h"
 
@@ -128,6 +131,9 @@ static void buffered_audio_task(void *pvParameters) {
       }
 
       state->stats.packets_received++;
+#ifdef MNCAST_BT
+      int64_t work_start = esp_timer_get_time();
+#endif
 
       uint32_t seq_no = (packet[1] << 16) | (packet[2] << 8) | packet[3];
       uint32_t timestamp =
@@ -166,6 +172,10 @@ static void buffered_audio_task(void *pvParameters) {
                                                (size_t)decrypted_len)) {
         state->stats.packets_dropped++;
       }
+#ifdef MNCAST_BT
+      // Sum elapsed time in processing, separate from waiting for TCP.
+      state->stats.tcp_work_us += (uint32_t)(esp_timer_get_time() - work_start);
+#endif
     }
 
     close(client_sock);
@@ -209,10 +219,27 @@ static esp_err_t buffered_start(audio_stream_t *stream, uint16_t port) {
   stream->running = true;
 
   state->buffered_task_handle = NULL;
+#ifdef MNCAST_BT
+  // Keep the hot receive/decode stack off classic ESP32 PSRAM when possible.
+  // Match UDP priority, below the I2S writer (9). Leave the network core free.
+  BaseType_t task_ret = pdFAIL;
+  if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >=
+      AUDIO_BUFFERED_STACK_SIZE + 20 * 1024) {
+    task_ret = xTaskCreatePinnedToCoreWithCaps(
+        buffered_audio_task, "buff_audio", AUDIO_BUFFERED_STACK_SIZE, stream,
+        8, &state->buffered_task_handle, 1, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  }
+  if (task_ret != pdPASS) {
+    task_ret = xTaskCreatePinnedToCoreWithCaps(
+        buffered_audio_task, "buff_audio", AUDIO_BUFFERED_STACK_SIZE, stream,
+        8, &state->buffered_task_handle, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  }
+#else
   BaseType_t task_ret =
       xTaskCreateWithCaps(buffered_audio_task, "buff_audio", AUDIO_BUFFERED_STACK_SIZE,
                           stream, 5, &state->buffered_task_handle,
                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
   if (task_ret != pdPASS || !state->buffered_task_handle) {
     ESP_LOGE(TAG, "Failed to create buffered audio task");
     close(state->buffered_listen_socket);

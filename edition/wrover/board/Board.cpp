@@ -78,7 +78,8 @@ void serviceBattery(uint32_t now) {
 Button click;
 #else
 Button click;
-bool browsing, oledReady, remoteReady;
+std::atomic<bool> browsing{false}, oledReady{false};
+bool remoteReady;
 uint8_t shadow[8][128];
 Quadrature rotary;
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
@@ -307,7 +308,8 @@ void outputGain(uint8_t level, int32_t* pcm, size_t frames) {
 }
 
 #ifdef MNCAST_VOICE
-static bool ptt=false, pressed=false;
+static bool ptt=false;
+static std::atomic<bool> pressed{false};
 static bool simulatedPress=false;
 static uint32_t pressStart=0;
 void pttMode(bool enabled,bool simulate) {
@@ -366,7 +368,8 @@ Action poll() {
 
 #if MUSE_WROVER_MNCAST
 static Spectrum spectrum;
-static std::atomic<uint32_t> drawn{}, peak{};
+static std::atomic<uint32_t> drawn{}, peak{}, analyzed{};
+uint32_t spectrumAnalyzed() {return analyzed.load();}
 uint32_t spectrumFrames() {return drawn.load();}
 uint32_t spectrumPeak() {return peak.load();}
 void spectrumFeed(unsigned source,unsigned rate,const int32_t* pcm,size_t count) {
@@ -376,10 +379,8 @@ void spectrumFeed(unsigned source,unsigned rate,const int32_t* pcm,size_t count)
 void display(const char* source, const char* station, const char* title,
              int volume, bool active, const char* artist) {
 #if MUSE_WROVER_MNCAST
-  static uint32_t updated;
-  uint32_t now = millis();
-  if (!oledReady || now - updated < 80) return;
-  updated = now;
+  if(!oledReady) return;
+  const uint32_t now = millis();
   Screen::Content card{};
   card.volume = volume > 100 ? 100 : volume < 0 ? 0 : volume;
   card.playing = active;
@@ -387,8 +388,8 @@ void display(const char* source, const char* station, const char* title,
   Screen::label(card.source, 15, source);
   Screen::label(card.station, 21, station);
   Screen::label(card.title, 42, title);
-  const bool music=artist && !browsing;
-  spectrum.tick(music && active && volume>0);
+  const bool music=artist && !card.browsing;
+  if(spectrum.tick(music && active && volume>0)) ++analyzed;
   if(music) {
     static Screen::Scroll scroll;
     card.playback(title,artist,now,scroll,spectrum.level,spectrum.cap);

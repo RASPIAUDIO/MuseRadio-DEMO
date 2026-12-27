@@ -22,6 +22,16 @@ typedef struct {
   int64_t anchor_local_time_ns;
   int64_t ready_time_us; // When buffer became ready (0 = not ready yet)
   bool ptp_locked;
+#ifdef MNCAST_BT
+  // Only the audio reader can seed this after locking the selected master.
+  uint64_t playout_master_id;
+  int64_t playout_offset_ns;
+  bool holdover;
+  // Extra playout margin is local to one buffered PTP timeline.
+  uint32_t tcp_extra_us;
+  int64_t tcp_starved_since_us;
+  int32_t frame_error_us;
+#endif
   uint8_t *pending_frame;
   size_t pending_frame_len;
   size_t pending_frame_capacity;

@@ -26,6 +26,7 @@
 #include "MnTracks.h"
 #ifdef MNCAST_BT
 #include "MnBluetooth.h"
+#include "airplay2_sink.h"
 #include "MnBtProfile.h"
 #endif
 #endif
@@ -563,6 +564,7 @@ void status(cJSON* root) {
   cJSON_AddBoolToObject(root,"oled",Board::hasDisplay());
 #if MUSE_WROVER_MNCAST
   cJSON_AddNumberToObject(root,"spectrum_frames",Board::spectrumFrames());
+  cJSON_AddNumberToObject(root,"spectrum_analyses",Board::spectrumAnalyzed());
   cJSON_AddNumberToObject(root,"spectrum_peak",Board::spectrumPeak());
   cJSON_AddNumberToObject(root,"track_polls",trackPolls.load());
   cJSON_AddNumberToObject(root,"track_status",MnTracks::status.load());
@@ -627,6 +629,31 @@ void status(cJSON* root) {
   cJSON_AddNumberToObject(l,"cpu0",muse_cpu_percent(0));
   cJSON_AddNumberToObject(l,"cpu1",muse_cpu_percent(1));
   cJSON_AddBoolToObject(root,"airplay2_running",networkAudioAirPlay2Running());
+#ifdef MNCAST_BT
+  if(source==AudioMode::AirPlay && networkAudioAirPlay2Running()) {
+    mn_airplay2_stats_t stats{};
+    mn_airplay2_stats(&stats);
+    const char *codec=nullptr, *sync=nullptr, *transport=nullptr;
+    uint32_t underruns=0;
+    mn_airplay2_diagnostics(&codec,&sync,&transport,&underruns);
+    auto* ap=cJSON_AddObjectToObject(root,"airplay");
+    cJSON_AddStringToObject(ap,"transport",transport);
+    cJSON_AddStringToObject(ap,"sync",stats.holdover?"PTP holdover":sync);
+    cJSON_AddStringToObject(ap,"codec",codec?codec:"");
+    cJSON_AddNumberToObject(ap,"received",stats.received);
+    cJSON_AddNumberToObject(ap,"decoded",stats.decoded);
+    cJSON_AddNumberToObject(ap,"played",stats.played);
+    cJSON_AddNumberToObject(ap,"overruns",stats.overruns);
+    cJSON_AddNumberToObject(ap,"underruns",underruns);
+    cJSON_AddNumberToObject(ap,"late",stats.late);
+    cJSON_AddNumberToObject(ap,"dropped",stats.dropped);
+    cJSON_AddNumberToObject(ap,"queued",stats.queued);
+    cJSON_AddNumberToObject(ap,"tcp_work_us",stats.tcp_work_us);
+    cJSON_AddNumberToObject(ap,"error_us",stats.error_us);
+    cJSON_AddNumberToObject(ap,"recoveries",stats.recoveries);
+    cJSON_AddNumberToObject(ap,"extra_us",stats.extra_us);
+  }
+#endif
   if(auto* snapshot=mn_sendspin_status_json()) {
     if(auto* spin=cJSON_Parse(snapshot)) cJSON_AddItemToObject(root,"sendspin",spin);
     free(snapshot);
@@ -649,6 +676,51 @@ void status(cJSON* root) {
   }
 }
 }
+
+#if MUSE_WROVER_MNCAST
+namespace {
+constexpr uint32_t frameMs=80;
+bool panelTaskStarted=false;
+void drawPanel(AudioMode source,bool online,bool active) {
+  if(Board::hasDisplay()) {
+    char digits[7]{}, text[128],who[80],station[49];
+    {
+      std::lock_guard<std::mutex> lock(metadata);
+      strlcpy(text,title,sizeof text);
+      strlcpy(who,artist,sizeof who);
+      strlcpy(station,presets[selected].name.c_str(),sizeof station);
+    }
+    if(MuseGroupLink::externalCode(digits)) Board::display("Sendspin","Pairing code",digits,volume,active);
+#ifdef MNCAST_VOICE
+    else if(auto msg=MnVoice::notice()) Board::display("Local mic",msg, "USB to change mode",volume,active);
+#endif
+#ifdef MNCAST_BT
+    else if(MnBt::showName()) Board::display("Bluetooth","Pair now",MnBt::deviceName(),volume,active);
+    else if(source==AudioMode::Bluetooth) Board::display("Bluetooth",Board::NAME,text,volume,active,who);
+#endif
+    else if(!online) Board::display("Wi-Fi setup",Board::NAME,"192.168.4.1",volume,false);
+    else Board::display(audioModeName(source),source==AudioMode::Radio?station:Board::NAME,
+                        text,volume,active,who);
+  }
+}
+#ifdef MNCAST_BT
+// Buffered ALAC and I2S run on core 1. Keep OLED I2C and the FFT off that
+// core and independent of web requests. Only this task paints the panel.
+void panelWorker(void*) {
+  const TickType_t period=pdMS_TO_TICKS(frameMs);
+  TickType_t last=xTaskGetTickCount();
+  for(;;) {
+    const auto source=audioModeCurrent();
+    const bool online=WiFi.status()==WL_CONNECTED;
+    drawPanel(source,online,audioReady && (source!=AudioMode::Radio || (!stopped && online)));
+    // Skip missed deadlines instead of painting a burst of old frames.
+    if(xTaskGetTickCount()-last>=period) last=xTaskGetTickCount();
+    vTaskDelayUntil(&last,period);
+  }
+}
+#endif
+}
+#endif
 
 void setup() {
 #if defined(MNCAST_BT) && !defined(MN_BT_GUEST)
@@ -706,6 +778,11 @@ void setup() {
 #else
   audioReady=xTaskCreatePinnedToCore(radioTask,"radio",12288,nullptr,5,nullptr,0)==pdPASS;
 #endif
+#if MUSE_WROVER_MNCAST && defined(MNCAST_BT)
+  if(Board::hasDisplay())
+    panelTaskStarted=xTaskCreatePinnedToCoreWithCaps(panelWorker,"mn-oled",4096,nullptr,
+        3,nullptr,0,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)==pdPASS;
+#endif
 }
 
 void loop() {
@@ -742,24 +819,13 @@ void loop() {
 #if MUSE_WROVER_MNCAST || MUSE_WROVER_LUXE
   serviceLight(source,online,active,now);
 #endif
-  if(Board::hasDisplay()) {
-    char digits[7]{}, text[128],who[80];
-    {
-      std::lock_guard<std::mutex> lock(metadata);
-      strlcpy(text,title,sizeof text);
-      strlcpy(who,artist,sizeof who);
-    }
-    if(MuseGroupLink::externalCode(digits)) Board::display("Sendspin","Pairing code",digits,volume,active);
-#ifdef MNCAST_VOICE
-    else if(auto msg=MnVoice::notice()) Board::display("Local mic",msg, "USB to change mode",volume,active);
-#endif
-#ifdef MNCAST_BT
-    else if(MnBt::showName()) Board::display("Bluetooth","Pair now",MnBt::deviceName(),volume,active);
-    else if(source==AudioMode::Bluetooth) Board::display("Bluetooth",Board::NAME,text,volume,active,who);
-#endif
-    else if(!online) Board::display("Wi-Fi setup",Board::NAME,"192.168.4.1",volume,false);
-    else Board::display(audioModeName(source),source==AudioMode::Radio?presets[selected].name.c_str():Board::NAME,
-                        text,volume,active,who);
+#if MUSE_WROVER_MNCAST
+  // Other profiles and an allocation failure retain the synchronous path.
+  static uint32_t lastPanel=0;
+  if(!panelTaskStarted && now-lastPanel>=frameMs) {
+    lastPanel=now;
+    drawPanel(source,online,active);
   }
+#endif
   delay(3);
 }

@@ -57,6 +57,9 @@ typedef struct {
   uint32_t buffer_underruns;
   uint32_t buffer_overruns;
   uint32_t late_frames;
+#ifdef MNCAST_BT
+  uint32_t tcp_work_us, tcp_recoveries;
+#endif
   uint16_t last_seq;
   uint32_t last_timestamp;
 } audio_stats_t;

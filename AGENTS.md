@@ -85,6 +85,8 @@ This guide follows the [published Beta 22 source](https://github.com/RASPIAUDIO/
 
 The S31 directory supplies shared player code. All physical wiring and USB behavior here belong to the **S3 Muse Radio**. The Luxe, Proto, MnCast and S31 need their own board profiles.
 
+For MnCast WROVER Bluetooth and SH1106 changes, use the [MnCast playback checks](edition/wrover/lab/README.md#mncast-b72-checks-for-bluetooth-and-the-oled). Test silent pairing separately from active playback and preserve the other boards' source priorities.
+
 ## Hardware map
 
 For [B60 Multiroom](edition/recovery/B60.md), build with `python recovery/prepare.py F:/muse60 60` from `edition`. The listener answers local discovery by default. Keep the opt-out persistent and guest playback scoped to the selected server. Run `recovery/lab/multiroom_test.cpp` and both paths in `recovery/lab/b56_pair.py`. Use `b60_stereo.py` on a two-orientation capture. Verify [Music Assistant pairing](edition/recovery/B59-TESTS.md) with `recovery/lab/b59_pairing.py --b60` in isolated emulation for the playback screen, the Settings header and cancellation after idle. Never log a PIN or expose it in the API. Check manual pairing with an idle Sendspin server on the receiver, a wrong code and a remembered pair. Preserve the USB and Wi-Fi pairing path.

@@ -58,6 +58,7 @@ void display(const char* source, const char* station, const char* title,
 #if MUSE_WROVER_MNCAST
 void spectrumFeed(unsigned source,unsigned rate,const int32_t* pcm,size_t count);
 uint32_t spectrumFrames();
+uint32_t spectrumAnalyzed();
 uint32_t spectrumPeak();
 #endif
 }  // namespace Board

@@ -41,6 +41,11 @@ int main() {
   }
   producer.join();
   puts("PASS PCM ordering, full queue, ticket invalidation, time wrap, rates, volume roundtrip");
+  Block block{};
+  block.size=8;
+  assert(!hasSignal(block));
+  block.bytes[0]=3; assert(!hasSignal(block));
+  block.bytes[6]=0xfc; block.bytes[7]=0xff; assert(hasSignal(block));
   audioModeBegin(1500);
   assert(!strcmp(audioModeName(M::Bluetooth),"bluetooth"));
   for(auto other:{M::AirPlay,M::Sendspin,M::Lms}) for(int run=0;run<100;++run) {
@@ -59,4 +64,17 @@ int main() {
     now+=1500;
   }
   puts("PASS 300 Bluetooth preemptions, delayed release, radio resume");
+  for(int n=0;n<100;n++) {
+    auto before=audioModeTryActivate(M::AirPlay);
+    assert(before && !audioModeCanActivate(M::Bluetooth));
+    // MnBt::render uses the regular AirPlay cancel path before requesting I2S.
+    assert(audioModeDeactivate(M::AirPlay)==M::Radio && !audioModeRadioReady());
+    auto bt=audioModeTryActivate(M::Bluetooth);
+    assert(bt && bt!=before && audioModeAllows(M::Bluetooth));
+    assert(audioModeDeactivate(M::AirPlay)==M::Bluetooth && audioModeGeneration()==bt);
+    assert(audioModeDeactivate(M::Bluetooth)==M::Radio);
+    now+=1500;
+    assert(audioModeRadioReady());
+  }
+  puts("PASS 100 AirPlay release, A2DP acquire, stale stop and radio return cycles");
 }

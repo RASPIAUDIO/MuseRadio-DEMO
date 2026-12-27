@@ -10,7 +10,8 @@
 
 namespace MnVoice {
 enum Mode : unsigned { Off, Push, Jarvis };
-static unsigned mode=Off, until=0;
+static std::atomic<unsigned> mode{Off};
+static unsigned until=0;
 static std::atomic<unsigned> generation{0}, hits{0}, blocks{0}, empty{0}, peak{0}, slot{0}, fault{0};
 static std::atomic<uint32_t> lastHit{0};
 static std::atomic<unsigned> peaks[2]{}, transitions{0}, sent{0}, reason{0}, presses{0};

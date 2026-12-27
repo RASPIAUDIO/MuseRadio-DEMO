@@ -34,6 +34,15 @@ void mn_airplay2_link_active(bool active);
 void mn_airplay2_flush_settings(void);
 bool mn_airplay2_active(void);
 void mn_airplay2_control(int raop_event);
+#ifdef MNCAST_BT
+typedef struct {
+    uint32_t received, decoded, played, overruns, late, dropped;
+    bool holdover;
+    uint32_t queued, tcp_work_us, recoveries, extra_us;
+    int32_t error_us;
+} mn_airplay2_stats_t;
+void mn_airplay2_stats(mn_airplay2_stats_t *out);
+#endif
 void mn_airplay2_diagnostics(const char **codec, const char **sync,
                             const char **transport, uint32_t *underruns);
 
