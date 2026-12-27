@@ -1,6 +1,6 @@
 # MnCast WROVER release checklist
 
-This branch builds the original MnCast, board ID `mangacast-wrover`. Use the player in `lab/voice.py` for the B67 feature set. The shared B64 lab command produces a different profile. The public release key is [mncast-release.der](ota/mncast-release.der), SHA-256 `4b1fb58cadbc3fc6ab4885fa18a00f47d122d16e38d78e6b3b0b8aa6fb782f77`. Only the public key belongs in Git.
+This branch builds the original MnCast, board ID `mangacast-wrover`. Use the player in `lab/voice.py` for the B68 feature set. The shared B64 lab command produces a different profile. The public release key is [mncast-release.der](ota/mncast-release.der), SHA-256 `4b1fb58cadbc3fc6ab4885fa18a00f47d122d16e38d78e6b3b0b8aa6fb782f77`. Only the public key belongs in Git.
 
 ## Compile and verify
 
@@ -8,7 +8,7 @@ Run in `edition` using Python 3.11, PlatformIO, the [pinned framework](platformi
 
 ```powershell
 $board = "mangacast-wrover"
-$version = 67
+$version = 68
 $public = "wrover/ota/mncast-release.der"
 python -B wrover/lab/voice.py F:/mn-player --version $version --public $public
 python -B wrover/ota/configure.py F:/mn-recovery --board $board --public $public

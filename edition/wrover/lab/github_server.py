@@ -83,6 +83,16 @@ class _Download(BaseHTTPRequestHandler):
 
     def do_GET(self):
         fixture = self.server
+        if self.path == '/livemeta/pull/7' and fixture.tracks:
+            if fixture.hold_next.is_set():
+                fixture.hold_next.clear()
+                fixture.in_track.set()
+                fixture.release_track.wait(4)
+                fixture.in_track.clear()
+            body = (b'{"stationId":7,"levels":[{"items":["a"],"position":0}],'
+                    b'"steps":{"a":{"embedType":"song","title":"Test","authors":"Band"}}}')
+            self.reply(200, len(body))
+            return self.wfile.write(body)
         fixture.requests.append(self.path)
         release = RELEASE.fullmatch(self.path)
         asset = ASSET.fullmatch(self.path)
@@ -134,6 +144,11 @@ class GitHubServer(ThreadingHTTPServer):
             raise RuntimeError('Run under unshare -Urn, without a default route.')
         self.assets = Path(assets_dir).resolve(strict=True)
         self.requests = []
+        self.tracks = False
+        self.hold_next = threading.Event()
+        self.in_track = threading.Event()
+        self.release_track = threading.Event()
+        self.overlap = threading.Event()
         self.mode = mode
         self.target = target
         self.version = version
@@ -148,6 +163,8 @@ class GitHubServer(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address
 
     def finish_request(self, request, client_address):
+        if self.in_track.is_set():
+            self.overlap.set()
         request.settimeout(45)
         try:
             with self.tls.wrap_socket(request, server_side=True) as tls:

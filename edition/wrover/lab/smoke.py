@@ -27,11 +27,12 @@ RADIO_TONE, LMS_TONE, AAC_TONE = 997, 1543, 1370
 LAB = Path("/mnt/d/muse-s3-emulation")
 
 
-def image(path, board, provision=False):
+def image(path, board, provision=False, ota_layout=False):
     raw = bytearray(path.read_bytes())
     digest = sha256(raw).hexdigest()
     receipt = path.with_name("bench.json")
     if receipt.exists():
+        assert not ota_layout, "use a dedicated OTA image, not a standalone bench directory"
         info = json.loads(receipt.read_text())
         assert info["emulator_only"] and info["board"] == board and info["chip"] == "esp32"
         assert info["virtual_flash_sha256"] == digest
@@ -40,12 +41,23 @@ def image(path, board, provision=False):
     # Never overwrite the input image or bring an existing user's NVS online.
     assert len(raw) == 0x400000 and raw[0x1000] == raw[0x10000] == 0xe9
     assert raw[0x1000c:0x1000e] == b"\x00\x00", "not a classic ESP32 application"
-    version=info.get('version',64) if receipt.exists() else 64
+    if ota_layout:
+        app = raw[0xc0000:]
+        assert b"https://10.89.0.1:8443/livemeta/pull/" in app and app[0] == 0xe9
+        assert app[12:14] == b"\x00\x00"
+        version = int(re.search(rb"mwota:mangacast-wrover:([0-9]+)\0", app)[1])
+    else:
+        version=info.get('version',64) if receipt.exists() else 64
     assert (board + "\0").encode() in raw[0x10000:] and f"2.0-squeezelite-b{version}-wrover".encode() in raw
     assert raw[0x9000:0xd000] == b"\xff" * 0x4000, "use a lab image with empty NVS"
-    partitions = [struct.unpack_from("<HBBII", raw, 0x8000+n*32) for n in range(3)]
+    partitions = [struct.unpack_from("<HBBII", raw, 0x8000+n*32) for n in range(5 if ota_layout else 3)]
     assert (0x50aa, 1, 2, 0x9000, 0x4000) in partitions
-    assert (0x50aa, 0, 0, 0x10000, 0x3f0000) in partitions
+    if ota_layout:
+        assert (0x50aa, 0, 0, 0x10000, 0xb0000) in partitions
+        assert (0x50aa, 1, 0, 0xd000, 0x2000) in partitions
+        assert (0x50aa, 0, 16, 0xc0000, 0x340000) in partitions
+    else:
+        assert (0x50aa, 0, 0, 0x10000, 0x3f0000) in partitions
     print("Image SHA-256", digest)
     Path("image.sha256").write_text(digest + "\n")
     if provision:
@@ -202,8 +214,76 @@ class Slim:
                   b"GET /lms.mp3 HTTP/1.0\r\nHost: lab\r\n\r\n")
 
 
+def check_ota_audio(tls, assets, count, spacing, pins, bridge, wait):
+    from github_server import GitHubServer
+    counters = ("buffer_events", "radio_missing_buffers", "short_writes")
+    with GitHubServer(tls, assets, target="ota") as srv:
+        srv.tracks = True
+        overlaps = 0
+        started = time.monotonic()
+        before = api()
+        assert before["update"]["state"] == "idle", before["update"]
+        assert before["audio"]["output_rate"] == 48000
+        for index in range(count):
+            # First check sets the simulated clock. On later checks hold a
+            # metadata response until after the update has been requested.
+            if index:
+                time.sleep(spacing)
+                srv.release_track.clear()
+                srv.overlap.clear()
+                srv.hold_next.set()
+                assert srv.in_track.wait(25), api().get("track_status")
+            mark = pins.mark()
+            path = len(srv.requests)
+            send = bridge.http if index % 2 else api
+            try:
+                send("/config.json", action="update-check")
+                if index:
+                    overlaps += int(srv.overlap.wait(1.5))
+                    assert srv.in_track.is_set(), "metadata fixture timed out"
+            finally:
+                srv.release_track.set()
+            after = wait(lambda s: s["update"]["state"] != "checking", 65)
+            assert after["update"]["state"] == "current", after["update"]
+            assert len(srv.requests) == path + 2 and all(
+                u.split("?")[0].endswith("mangacast-wrover.ota") for u in srv.requests[path:])
+            pins.check_tone(mark, AAC_TONE, "ota-" + str(index), expected_rate=48000)
+            after = api()
+            assert after["audio"]["station"] == "Lab AAC"
+            # A steady test tone can leave every OLED pixel unchanged.
+            assert after["oled"] and after["spectrum_peak"] > 0
+            delta = [after["audio"][k] - before["audio"][k] for k in counters]
+            print("OTA", index + 1, "USB" if index % 2 else "Wi-Fi",
+                  "current, gaps/lost/short", delta, "max interval",
+                  after["audio"]["radio_max_interval_ms"], "ms, RAM", after["lms"]["ram"])
+            assert delta == [0, 0, 0], after["audio"]
+            if index:
+                assert after["audio"]["title"] == "Test" and after["audio"]["artist"] == "Band"
+            before = after
+        print("OTA playback elapsed", round(time.monotonic()-started, 1),
+              "s, concurrent HTTPS connections", overlaps, "of", count-1)
+        assert not overlaps, "OTA started before the track response was released"
+
+        # The HTTPS slot must be released on transport and validation failures.
+        for mode, expected, message in (("forbidden", "error", "GitHub download failed."),
+                                        ("corrupt", "error", "Untrusted update"),
+                                        ("ok", "current", "")):
+            srv.mode = mode
+            mark = pins.mark()
+            api("/config.json", action="update-check")
+            result = wait(lambda s: s["update"]["state"] != "checking", 65)
+            update = result["update"]
+            assert update["state"] == expected and message in update["error"], update
+            after = wait(lambda s: s["track_polls"] > result["track_polls"]
+                         and s["track_status"] == 200 and s["audio"]["title"] == "Test", 25)
+            assert all(after["audio"][k] == before["audio"][k] for k in counters)
+            pins.check_tone(mark, AAC_TONE, "retry-" + mode, expected_rate=48000)
+            print("PASS OTA", mode, expected, "with metadata and AAC playback")
+
+
+
 def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycles, radio_cycles=1,
-          memory_probe_mib=None):
+          memory_probe_mib=None, ota=None):
     def wait(predicate, seconds=35):
         deadline = time.monotonic() + seconds
         state = {}
@@ -411,6 +491,8 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         wait(lambda s: s["audio"]["station"] == "Lab AAC" and http.requests.count("/second.aac") > starts)
         suffix = f"-{cycle+1}" if cycle else ""
         pins.check_tone(mark, AAC_TONE, "aac" + suffix, expected_rate=48000)
+        if ota and cycle == 0:
+            check_ota_audio(*ota, pins, bridge, wait)
         if pins.phrases is not None and cycle == 0:
             baseline = api()["voice"]
             assert baseline["mode"] == 2 and not baseline["fault"]
@@ -543,7 +625,18 @@ def main():
     parser.add_argument("--sendspin", action="store_true", help="Test PIN exchange and 48 kHz streaming")
     parser.add_argument("--guest", action="store_true", help="Test temporary local multiroom invitations")
     parser.add_argument("--airplay-python", type=Path, help="Python interpreter with pyatv for an AirPlay test")
+    parser.add_argument("--ota-audio", nargs=3, metavar=("TLS", "ASSETS", "COUNT"),
+                        help="Check signed current release during simulated MnCast AAC playback")
+    parser.add_argument("--ota-spacing", type=float, default=0, help="Seconds between OTA checks")
     args = parser.parse_args()
+    ota = None
+    if args.ota_audio:
+        tls, assets, count = args.ota_audio
+        if not 0 <= args.ota_spacing <= 30 or args.provision:
+            parser.error("Use --ota-spacing from 0 to 30 seconds and pre-provisioned emulation")
+        if args.board != "mangacast-wrover" or args.optical or not 2 <= int(count) <= 16:
+            parser.error("Use --ota-audio with the MnCast DAC and 2 to 16 checks")
+        ota = (Path(tls).resolve(strict=True), Path(assets).resolve(strict=True), int(count), args.ota_spacing)
     if args.memory_probe_mib and args.board != "mangacast-wrover":
         parser.error("--memory-probe-mib requires mangacast-wrover")
     if not __debug__ or socket.if_nameindex() != [(1, "lo")]:
@@ -569,7 +662,7 @@ def main():
     os.chdir(args.output)
     if any(Path.cwd().iterdir()):
         raise SystemExit("Choose an empty output directory")
-    image(merged, args.board, args.provision)
+    image(merged, args.board, args.provision, ota is not None)
     for line in ("link set lo up", "tuntap add dev muse-lab mode tap",
                  "addr add 10.89.0.1/24 dev muse-lab", "link set muse-lab up"):
         subprocess.run(["ip", *line.split()], check=True)
@@ -583,7 +676,7 @@ def main():
            "--chip", "esp32", "--firmware", "test.bin", "--psram-size", f"{args.memory_probe_mib or (8 if args.voice else 4)}M",
            "--net", "tap,ifname=muse-lab,net=10.89.0.0/24", "--wifi-auth", "wpa2-psk",
            "--wifi-ssid", SSID, "--wifi-password", PASSWORD, "--cosim-tcp", "127.0.0.1:5604",
-           "--uart-tcp", "127.0.0.1:5605", "--batch-size", "30000", "--timeout", "360s"]
+           "--uart-tcp", "127.0.0.1:5605", "--batch-size", "30000", "--timeout", "1200s" if ota else "360s"]
     if args.optical:
         select_optical(cmd, api, http.requests)
         stereo_stations(http)
@@ -610,7 +703,7 @@ def main():
                 bridge.http("/connect.json", ssid=SSID, **{"pass": PASSWORD})
                 print("PASS blank NVS, setup AP and serial preset and Wi-Fi commands")
             check(proc, pins, bridge, http, slim, args.sendspin, args.airplay_python, args.guest,
-                  args.lms_cycles, args.radio_cycles, args.memory_probe_mib)
+                  args.lms_cycles, args.radio_cycles, args.memory_probe_mib, ota)
         finally:
             if proc.poll() is None:
                 proc.terminate()

@@ -7,6 +7,9 @@
 #if W_OTA_ENABLED
 #include "WRelease.h"
 #include "WFetch.h"
+#if MUSE_WROVER_MNCAST
+#include "MnHttps.h"
+#endif
 #endif
 
 namespace Updates {
@@ -18,6 +21,10 @@ static WRelease offer;
 static const char* why="";
 static uint32_t restartAt;
 static uint32_t expires;
+#if MUSE_WROVER_MNCAST
+static MnHttps::Gate https;
+static MnHttps::Request waiting;
+#endif
 
 static inline void fail(const char* reason) {
     why=reason;
@@ -60,17 +67,43 @@ static void probe(void*) {
         expires=millis()+10*60*1000;
         phase.store(Phase::Available);
     }
+#if MUSE_WROVER_MNCAST
+    https.release();
+#endif
     vTaskDelete(nullptr);
 }
+
+#if MUSE_WROVER_MNCAST
+// Called by the event loop, never by the stream reader or the decoder.
+// Wait for an in-flight metadata fetch without blocking serial or HTTP replies.
+static inline void dispatch() {
+    const auto result=waiting.poll(https,millis());
+    if(result==MnHttps::Pending::TimedOut) {
+        fail("Metadata busy. Try again.");
+    } else if(result==MnHttps::Pending::Start) {
+        // Long TLS work must time-slice with IDLE1 as well as being
+        // preemptible by the decoder. A priority above idle can starve
+        // the idle hook for the entire 5 s task watchdog interval.
+        if(xTaskCreatePinnedToCore(probe,"update",12288,nullptr,tskIDLE_PRIORITY,nullptr,1)!=pdPASS) {
+            https.release();
+            fail("Busy. Try again.");
+        }
+    }
+}
+#endif
 
 static inline bool check() {
     auto p=phase.load();
     if(p==Phase::Unsupported || p==Phase::Checking || p==Phase::Restarting) return false;
     phase.store(Phase::Checking);
+#if MUSE_WROVER_MNCAST
+    waiting.queue(millis());
+#else
     if(xTaskCreatePinnedToCore(probe,"update",12288,nullptr,2,nullptr,0)!=pdPASS) {
         fail("Busy. Try again.");
         return false;
     }
+#endif
     return true;
 }
 
@@ -96,6 +129,9 @@ static inline bool install(const String& requested) {
 }
 
 static inline void service() {
+#if MUSE_WROVER_MNCAST
+    dispatch();
+#endif
     auto p=phase.load();
     if(p==Phase::Available && int32_t(millis()-expires)>=0) fail("Offer expired. Check again.");
     if(p==Phase::Restarting && int32_t(millis()-restartAt)>=0) {

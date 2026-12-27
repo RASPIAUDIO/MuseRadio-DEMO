@@ -14,7 +14,8 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("directory", type=Path)
     cli.add_argument("--public", type=Path, required=True)
-    cli.add_argument("--version", type=int, default=67)
+    cli.add_argument("--version", type=int, default=68)
+    cli.add_argument("--fixture", type=Path, help="Isolated HTTPS bench CA. Never install a fixture build.")
     args = cli.parse_args()
     lab = args.directory.resolve()
     tag = lab / ".mncast-voice-only"
@@ -23,7 +24,7 @@ def main():
     lab.mkdir(parents=True, exist_ok=True)
     tag.touch()
     board = "mangacast-wrover"
-    product = build.stage(lab, board, args.version, args.public)
+    product = build.stage(lab, board, args.version, args.public, args.fixture)
 
     def replace(name, before, after):
         path = product / name
@@ -54,13 +55,24 @@ CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT=y
             "16,bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT")
     replace(wake+"/wake.cpp", "int a=mainModel.infer(features), b=stopModel.infer(features);",
             "int a=mainModel.infer(features), b=stopModel.infer(features);\n        vTaskDelay(1);")
+    if args.fixture:
+        # Only in the isolated lab tree. Exercise the real metadata task
+        # while a second HTTPS client checks the signed manifest.
+        replace("app/main.cpp", "feedId=RadioFrance::identify(url.c_str()).id;",
+                'feedId=url.endsWith("/second.aac")?"7":RadioFrance::identify(url.c_str()).id;')
+        replace("app/main.cpp", "next=millis()+(ok && track.ttl<20?track.ttl:20)*1000+300;",
+                "next=millis()+1000;")
+        replace("app/MnTracks.h", "https://api.radiofrance.fr/", "https://10.89.0.1:8443/")
+        replace("app/MnTracks.h", '#include "esp_crt_bundle.h"', '#include "WTrust.h"')
+        replace("app/MnTracks.h", "cfg.crt_bundle_attach=esp_crt_bundle_attach;",
+                'cfg.cert_pem=fixtureCA; cfg.common_name="github.com";')
     env = os.environ.copy()
     env.pop("SPOTIFY_SECRET", None)
     env["PLATFORMIO_BUILD_DIR"] = str(lab / "build")
     subprocess.run([sys.executable, "-m", "platformio", "run", "--disable-auto-clean",
                     "-e", build.ENV], cwd=product, env=env, check=True)
     out = lab / "build" / build.ENV
-    build.package(out, lab, board, args.version, args.public)
+    build.package(out, lab, board, args.version, args.public, args.fixture)
     spare = 0x340000 - (out / "firmware.bin").stat().st_size
     print(f"B{args.version} physical player slot spare bytes:", spare)
     if spare < 0:

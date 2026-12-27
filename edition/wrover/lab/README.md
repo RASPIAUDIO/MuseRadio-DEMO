@@ -2,7 +2,7 @@
 
 Test a complete Muse Luxe, Muse Proto or MnCast application with ESP-EMU. Each run uses a private network namespace, disposable 4 MiB flash, virtual ESP32 pins and locally generated sound. The serial monitor connects to an emulator socket. No computer speaker, microphone, serial adapter, music service, or physical board is involved.
 
-**Keep these images off physical players.** The app starts at `0x10000`. Installing it over an older Squeezelite layout would overwrite the recovery partition. This bench intentionally refuses S3 images, legacy layouts and non-empty user NVS images.
+**Keep these images off physical players.** In the standalone bench the app starts at `0x10000`. The MnCast OTA/audio test below uses a separate simulated Recovery layout. Installing it over an older Squeezelite layout would overwrite the recovery partition. This bench intentionally refuses S3 images, legacy layouts and non-empty user NVS images.
 
 ## Prerequisites
 
@@ -157,3 +157,40 @@ Look for the final `PASS <board> isolated ESP32 bench` line and exit status 0. E
 `system.json` and `final.json` are snapshots of the virtual guest. `uart.log` omits serial RPC response packets. `emulator.log` records emulator diagnostics. MnCast PNG files reconstruct I²C display traffic at 4× magnification. Keep the output directory outside version control.
 
 Digital data, bus writes and simulated controls cannot establish speaker quality, analogue gain, battery accuracy, bus timing on a physical PCB or long-term Wi-Fi stability. These tests use no external music or live service accounts.
+
+## MnCast audio during an update check
+
+Run the host arbitration test from the edition directory.
+
+```bash
+g++ -std=c++20 -O1 -pthread -fsanitize=address,undefined -no-pie \
+  wrover/lab/test_mncast_https.cpp -o /tmp/mn-https
+/tmp/mn-https
+```
+
+For the ESP-EMU regression, use an isolated workspace with the [OTA lab](../ota/README.md) TLS fixture, a public verification key and a matching signed `mangacast-wrover.ota` for the same version. The bench needs no signing key. Keep all test builds off physical hardware.
+
+1. Generate the disposable TLS files with `python -B wrover/lab/github_server.py --generate <tls>`. Build with `python -B wrover/lab/voice.py <build> --version 67 --public <public.der> --fixture <tls>/ca.pem`. Only this staged test player maps the AAC station and its metadata to local servers. It polls metadata once per second after each completed request.
+2. In a separate temporary directory, take a **copy** of a clean 4 MiB MnCast B67 image with blank settings, Recovery at `0x10000` and the player at `0xc0000`. Keep the boot selector and replace only the player in the copy. Never use a dump of a user's device.
+3. In the Linux test environment, set `ROOT` to the lab directory. Put the clean image in `clean.bin`, use the build folder `build`, and place the TLS files and signed manifest in `tls` and `assets` respectively.
+
+```bash
+python - "$ROOT" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+raw = (root/'clean.bin').read_bytes()
+app = (root/'build/build/wrover_lab/firmware.bin').read_bytes()
+assert len(raw) == 0x400000 and raw[0x9000:0xd000] == bytes([255])*0x4000
+assert len(app) <= 0x340000 and b'https://10.89.0.1:8443/livemeta/pull/' in app
+with (root/'emu-only.bin').open('xb') as f:
+    f.write(raw[:0xc0000] + app.ljust(0x340000,bytes([255])))
+PY
+unshare -Urn "$HOME/muse-test33/bin/python" -Bu wrover/lab/smoke.py \
+  --board mangacast-wrover --image "$ROOT/emu-only.bin" --radio-only \
+  --ota-audio "$ROOT/tls" "$ROOT/assets" 6 --output "$ROOT/trial1"
+```
+
+The first check sets the simulated clock. Subsequent checks deliberately start with a pending metadata response. The lab alternates HTTP and serial requests and verifies that the TLS socket for the manifest opens only after the metadata response is released. It checks the signed manifest through a redirect, reads the decoded 48 kHz signal, checks artist and title and compares DMA and short-write counters. The final cases exercise HTTP rejection, an invalid manifest and a successful retry. For a longer run use 16 checks and `--ota-spacing 16` (host seconds).
+
+This isolates competition between HTTPS clients. The network has no route to GitHub or FIP. Hardware acceptance still requires live FIP, the actual release service, and recording the device counters and uptime across checks.

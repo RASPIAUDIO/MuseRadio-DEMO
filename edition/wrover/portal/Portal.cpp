@@ -384,6 +384,24 @@ void change(const String& action) {
 }
 } // namespace
 
+#if MUSE_WROVER_MNCAST
+bool beginTrackFetch() {
+#if W_OTA_ENABLED
+  if(!Updates::https.claim()) return false;
+  if(updating()) {
+    Updates::https.release();
+    return false;
+  }
+#endif
+  return true;
+}
+void endTrackFetch() {
+#if W_OTA_ENABLED
+  Updates::https.release();
+#endif
+}
+#endif
+
 bool updating() {
 #if W_OTA_ENABLED
   auto p=Updates::phase.load();

@@ -1,4 +1,4 @@
-# WROVER settings · MnCast B67 and emulator profiles
+# WROVER settings · MnCast B68 and emulator profiles
 
 Use the original ESP32 UART profile for Muse Luxe, Muse Proto and MnCast. The settings page is self-contained and uses the same controls when opened over Wi-Fi or through the serial configurator. The UART bridge carries settings only. There is no native USB playback or capture on these profiles.
 

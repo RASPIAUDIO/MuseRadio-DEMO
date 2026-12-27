@@ -154,10 +154,12 @@ void trackTask(void*) {
     if(!id || stopped || !audioModeAllows(AudioMode::Radio) || WiFi.status()!=WL_CONNECTED ||
        (gen==previous && int32_t(millis()-next)<0) || time(nullptr)<1700000000 ||
        Portal::updating() || heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<54000) continue;
+    if(!Portal::beginTrackFetch()) continue;
     previous=gen;
     ++trackPolls;
     MnTracks::Track track;
     bool ok=MnTracks::fetch(id,track);
+    Portal::endTrackFetch();
     next=millis()+(ok && track.ttl<20?track.ttl:20)*1000+300;
     std::lock_guard<std::mutex> guard(metadata);
     if(!ok || trackGeneration.load()!=gen || !audioModeAllows(AudioMode::Radio) || stopped) continue;

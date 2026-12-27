@@ -18,6 +18,8 @@ bool profile(int id);
 bool optical(bool enabled);
 bool brightness(int level);
 bool updating();
+bool beginTrackFetch();
+void endTrackFetch();
 bool group(const char* command, int index, const char* peer);
 bool play(bool active);
 bool tune(int preset);
