@@ -21,5 +21,7 @@ void status(cJSON*);
 void service();
 const char* deviceName();
 bool pairing();
+bool showName();
+void automatic(bool enable);
 }
 #endif

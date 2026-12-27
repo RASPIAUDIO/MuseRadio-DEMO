@@ -15,6 +15,8 @@ h1,h2,p{margin:0 0 8px}h2{font-size:1.2rem}small,footer{color:#506477}label{disp
 input,select,button{background:#fff;font:inherit;color:#102e47;padding:9px;border:1px solid #b1c2ce;border-radius:8px;max-width:100%}
 input:not([type=checkbox]),select{display:block;width:100%;margin-top:4px}button{background:#0668b2;color:white;border:0;cursor:pointer;padding:10px 14px}
 button:disabled{opacity:.55}input{accent-color:#0668b2}footer{margin-top:14px;font-size:.88rem}
+#code{display:block;text-align:center;font-size:clamp(2rem,10vw,3rem);font-weight:700;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+#btName{display:block;font-size:1.55rem;font-weight:700}
 #now,#note{overflow-wrap:anywhere}#note{min-height:1.5em;color:#075b9c}#note.bad{color:#a12727}
 #updateState{overflow-wrap:anywhere}#cancelUpdate{background:#ddebf5;color:#102e47}
 #current{background:#102e47;color:white}#current button{background:#b4e1ff;color:#102e47}
@@ -69,7 +71,10 @@ Blinking orange · Wi-Fi setup<br>Red · Playback error<br>Pulsing white · Upda
 <p id="lstate"></p><button id="apply" disabled>Save LMS settings</button>
 </form></section>
 <section id="bt" hidden><h2>Bluetooth audio</h2>
+<strong id="btName"></strong>
 <p id="btState" role="status"></p>
+<label><input type="checkbox" id="btAuto"> Allow pairing automatically</label>
+<p><small>When enabled, nearby devices can connect without a PIN whenever Bluetooth is free. Turn off to pair only for two minutes at a time.</small></p>
 <button id="btPair">Pair for 2 minutes</button>
 <button id="btClose">Disconnect</button>
 <div id="btKeys"><button data-bt="prev">Previous</button>
@@ -175,6 +180,7 @@ el('installUpdate').onclick=()=>{
  if(!reviewed||reviewed!==offered||busy)return;
  post('update-install',{version:reviewed});
 };
+el('btAuto').onchange=()=>post('bluetooth',{command:el('btAuto').checked?'auto-on':'auto-off'});
 el('btPair').onclick=()=>post('bluetooth',{command:'pair'});
 el('btClose').onclick=()=>post('bluetooth',{command:'close'});
 for(const b of document.querySelectorAll('[data-bt]'))b.onclick=()=>post('bluetooth',{command:b.dataset.bt});
@@ -194,9 +200,12 @@ async function refresh(){
  const bt=d.bluetooth;
  el('bt').hidden=!bt;
  if(bt){
-  el('btState').textContent=bt.state+(bt.connected||bt.state==='Pairing'?' · '+bt.name:'');
-  el('btPair').hidden=bt.connected||bt.state==='Pairing';
-  el('btClose').hidden=!el('btPair').hidden;
+  el('btName').textContent=bt.name||'';
+  el('btAuto').checked=!!bt.automatic;
+  el('btState').textContent=bt.automatic && bt.state==='Pairing'?'Ready to pair':bt.state;
+  el('btPair').textContent=bt.automatic?'Show name on display':'Pair for 2 minutes';
+  el('btPair').hidden=bt.connected||(!bt.automatic && bt.state==='Pairing');
+  el('btClose').hidden=!bt.connected && (bt.automatic||bt.state!=='Pairing');
   el('btClose').textContent=bt.connected?'Disconnect':'Cancel pairing';
   el('btKeys').hidden=!bt.connected||!bt.avrcp;
  }

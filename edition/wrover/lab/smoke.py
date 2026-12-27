@@ -64,7 +64,10 @@ def image(path, board, provision=False, ota_layout=False):
         Path("test.bin").write_bytes(raw)
         return
     prefs = dict(ssid=SSID, **{"pass": PASSWORD}, name0="Lab", url0=f"http://{HOST}:9000/lab.mp3")
-    Path("nvs.csv").write_text("key,type,encoding,value\nmw64,namespace,,\n" +
+    # ESP-EMU lacks a Classic BT controller. Test the B70 opt-out here.
+    # Host callbacks and the physical board cover automatic pairing.
+    optout = "bt_auto,data,u8,0\n" if board=="mangacast-wrover" and version>=70 else ""
+    Path("nvs.csv").write_text("key,type,encoding,value\nmw64,namespace,,\n" + optout +
                                "".join(f"{key},data,string,{val}\n" for key, val in prefs.items()))
     subprocess.run([sys.executable, "-m", "esp_idf_nvs_partition_gen", "generate",
                     "nvs.csv", "nvs.bin", "0x4000"], stdout=subprocess.DEVNULL, check=True)
@@ -336,6 +339,8 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         bt = first["bluetooth"]
         assert bt["state"] == "Off" and not bt["connected"] and not bt["avrcp"]
         assert bt["rate"] == bt["drops"] == 0
+        if "automatic" in bt:
+            assert not bt["automatic"]
         for cmd in ("play", "prev", "next", "pause", "unknown"):
             api("/config.json", expected=400, action="bluetooth", command=cmd)
         assert api()["bluetooth"]["state"] == "Off"

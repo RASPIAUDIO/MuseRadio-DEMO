@@ -2,7 +2,18 @@
 
 Use the original ESP32 UART profile for Muse Luxe, Muse Proto and MnCast. The settings page is self-contained and uses the same controls when opened over Wi-Fi or through the serial configurator. The UART bridge carries settings only. There is no native USB playback or capture on these profiles.
 
-## Bluetooth audio on MnCast
+## B70 · MnCast pairing
+
+Under **Bluetooth audio**, **Allow pairing automatically** is on by default. Choose the **MnCast-XXXX** name in the Bluetooth settings of the phone or computer. Bluetooth Classic does not require the six-digit Sendspin code. Nearby devices can connect without a PIN while the input is free. Only audio playback takes over the output.
+
+- At startup, the OLED briefly shows the name and then returns to the player. **Show name on display** shows it again for ten seconds. Discovery remains available without keeping the OLED or LED in pairing mode.
+- To limit discovery, turn off **Allow pairing automatically**. This choice survives a restart. It leaves an active connection in place. Choose **Disconnect** to end it. **Pair for 2 minutes** is available for future connections.
+- Re-enable automatic pairing to make the receiver visible whenever it is disconnected. Disconnecting alone does not turn off automatic pairing.
+- For Music Assistant, request Sendspin pairing. Read the six large digits from left to right, including any leading zero. The same code can be viewed temporarily under **Sendspin → Show code** over USB only.
+
+In B70, `bluetooth.automatic` reports the saved choice. Actions `auto-on` and `auto-off` use the Bluetooth command transport. The firmware stores only the discovery preference in `mw64/bt_auto`. ESP-EMU uses an explicit opt-out because it lacks a Bluetooth controller. The receiver callbacks and OLED layout have separate host tests in `lab/test_bt_callbacks.py` and `lab/test_mncast_pairing.cpp`.
+
+## B69 · Bluetooth audio on MnCast
 
 Open **Bluetooth audio → Pair for 2 minutes** in USB or Wi-Fi settings. Select the OLED name on the source device and play a track. The same window is required for a later reconnection. **Disconnect** also closes an unused pairing window.
 

@@ -1,6 +1,6 @@
 # Signed updates for Muse Luxe, Muse Proto and MnCast
 
-The [MnCast B69 release](../../../README.md) uses the signed layout below. The migration examples and other models are for ESP-EMU only. This implementation targets the original 4 MiB ESP32-WROVER boards. The fixture uses a private network and disposable keys. No test key belongs in a public release. The [first size study](prototype.md) used a smaller, incompatible Recovery and a different offset.
+The [MnCast B70 release](../../../README.md) uses the signed layout below. The migration examples and other models are for ESP-EMU only. This implementation targets the original 4 MiB ESP32-WROVER boards. The fixture uses a private network and disposable keys. No test key belongs in a public release. The [first size study](prototype.md) used a smaller, incompatible Recovery and a different offset.
 
 ## What the owner sees
 

@@ -17,6 +17,9 @@ bool sound(int volume);
 bool profile(int id);
 bool optical(bool enabled);
 bool brightness(int level);
+#ifdef MNCAST_BT
+bool bluetoothAuto(bool enable);
+#endif
 bool updating();
 bool beginTrackFetch();
 void endTrackFetch();

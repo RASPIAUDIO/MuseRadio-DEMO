@@ -98,6 +98,36 @@ inline void ticker(uint8_t* out,const char* s,uint32_t elapsed,int half) {
     }
   }
 }
+// Render actual OLED pages without a second framebuffer. Keep all six
+// digits, including leading zeroes, and separate the two groups of three.
+inline void pairingPage(uint8_t* out,int page,const char* value,bool pin) {
+  const int count=strlen(value);
+  const int sx=pin?3:2, sy=pin?4:3;
+  const int gap=pin?4:1;
+  const int width=count*5*sx+(count-1)*gap+(pin?6:0);
+  const int top=pin?17:21;
+  const char* heading=pin?"SENDSPIN":"BLUETOOTH";
+  const char* footer=pin?"PAIRING CODE":"SELECT THIS DEVICE";
+  if(page==0) text(out,64-3*strlen(heading),heading);
+  else if(page==7) text(out,64-3*strlen(footer),footer);
+  else {
+    int x=(128-width)/2;
+    for(int i=0;i<count;++i) {
+      if(pin && i==3) x+=6;
+      const auto* mark=glyph(value[i]);
+      for(int col=0;col<5;col++,x+=sx) {
+        uint8_t bits=0;
+        for(int bit=0;bit<8;bit++) {
+          const int y=page*8+bit-top;
+          if(y>=0 && y<7*sy && (mark[col]&(1<<(y/sy)))) bits|=1<<bit;
+        }
+        if(x>=0 && x+sx<=128) memset(out+x,bits,sx);
+      }
+      x+=gap;
+    }
+  }
+}
+
 struct Content {
   char source[16], station[22], title[43];
   int volume;
@@ -116,6 +146,16 @@ struct Content {
   }
   void row(int page, uint8_t* out) const {
     memset(out, 0, 128);
+    if(!track && !strcmp(station,"PAIRING CODE") && !strcmp(source,"SENDSPIN")
+       && strlen(title)==6 && strspn(title,"0123456789")==6) {
+      pairingPage(out,page,title,true);
+      return;
+    }
+    if(!track && !strcmp(station,"PAIR NOW") && !strcmp(source,"BLUETOOTH")
+       && strlen(title)==11 && !strncmp(title,"MNCAST-",7)) {
+      pairingPage(out,page,title,false);
+      return;
+    }
     if (page == 0) {
       static const uint8_t play[] = {127,62,28,8}, pause[] = {127,127,0,127,127};
       if (playing) memcpy(out, play, sizeof play);

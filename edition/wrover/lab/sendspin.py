@@ -73,6 +73,22 @@ async def guest(host, radio, api, wait):
     print("PASS multiroom visibility, duplicated invite, temporary guest and no saved pairing")
 
 
+def oled_pin_matches(frame, code):
+    # Decode the six 15 x 28 digit cells straight from the SH1106 bus.
+    # Do not log the PIN or write screenshots with real pairing material.
+    digits = [(62,81,73,69,62), (0,66,127,64,0), (66,97,81,73,70),
+              (34,65,73,73,54), (24,20,18,127,16), (39,69,69,69,57),
+              (62,73,73,73,48), (1,1,113,9,7), (54,73,73,73,54), (6,73,73,73,62)]
+    for i, d in enumerate(code):
+        left = 6 + 19*i + (6 if i >= 3 else 0)
+        for y in range(28):
+            for x in range(15):
+                bit = (frame[(17+y)//8*128 + left+x] >> ((17+y)%8)) & 1
+                if bit != ((digits[int(d)][x//3] >> (y//4)) & 1):
+                    return False
+    return True
+
+
 async def exercise(host, radio, pins, bridge, api, wait):
     class LabClock:
         # A second of guest time can take several seconds of wall time.
@@ -98,6 +114,14 @@ async def exercise(host, radio, pins, bridge, api, wait):
             await asyncio.to_thread(api, "/config.json", expected=403, action="pairing")
             public = await asyncio.to_thread(api)
             assert code not in json.dumps(public)
+            if pins.mncast and "automatic" in public.get("bluetooth", {}):
+                for _ in range(15):
+                    if oled_pin_matches(bytes(pins.display), code):
+                        break
+                    await asyncio.sleep(.1)
+                else:
+                    raise AssertionError("OLED did not show the six digits returned over USB")
+                print("PASS Sendspin PIN matched all six enlarged SH1106 digits")
             print("PASS six-digit PIN via UART only, HTTP rejected")
             return code
         raise AssertionError("No serial PIN")

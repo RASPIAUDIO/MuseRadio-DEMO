@@ -151,6 +151,23 @@ int main(){
  assert(MnBt::link && !pairing());
  assert(resumeLevel(78)==78);
  assert(command("close") && disconnections==2);
+ // Automatic visibility must not hold the OLED or LED in pairing mode.
+ m.conn_stat.state=ESP_A2D_CONNECTION_STATE_DISCONNECTED;
+ sink(ESP_A2D_CONNECTION_STATE_EVT,&m);
+ automatic(true);
+ assert(pairing() && showName());
+ clockTime+=5000;service();assert(pairing() && !showName());
+ clockTime+=180000;service();assert(pairing() && !showName());
+ assert(command("pair") && showName());
+ m.conn_stat.state=ESP_A2D_CONNECTION_STATE_CONNECTED;
+ sink(ESP_A2D_CONNECTION_STATE_EVT,&m);
+ assert(MnBt::link && !pairing() && !showName());
+ m.conn_stat.state=ESP_A2D_CONNECTION_STATE_DISCONNECTED;
+ sink(ESP_A2D_CONNECTION_STATE_EVT,&m);service();
+ assert(!MnBt::link && pairing() && !showName());
+ automatic(false);service();assert(!pairing());
+ assert(command("pair") && showName());
+ clockTime+=120001;service();assert(!pairing());
  free(q);puts("PASS simulated IDF callbacks: UTF-8, track change, re-pair, discovery expiry, A2DP, partial writes, rate switch, expiry, title/artist, AVRCP keys, volume, cancel, disconnect");
 }
 """

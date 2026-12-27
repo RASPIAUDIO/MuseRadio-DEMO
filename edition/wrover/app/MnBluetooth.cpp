@@ -20,7 +20,10 @@ namespace {
 Queue* q;
 std::atomic<bool> link{}, controller{}, notify{}, started{}, blocked{}, available{};
 std::atomic<unsigned> format{}, sequence{1}, volume{30}, dirty{};
-std::atomic<uint32_t> window{};
+std::atomic<uint32_t> window{}, badge{};
+std::atomic<bool> discoverable{};
+bool autoPair=false;
+uint32_t retryAt=0;
 // AVRCP commands are one-shot. The accepted gain belongs to the A2DP
 // connection and survives suspend, PCM timeout and sample-rate changes.
 std::atomic<int> remote{-1}, accepted{-1};
@@ -57,9 +60,12 @@ void sink(esp_a2d_cb_event_t event,esp_a2d_cb_param_t* p) {
       { std::lock_guard<std::mutex> guard(info); memcpy(peer,p->conn_stat.remote_bda,6); }
       accepted=-1;
       link=true;
-      window=0;
+      discoverable=false;
+      window=0; badge=0;
       esp_bt_gap_set_scan_mode(ESP_BT_NON_CONNECTABLE,ESP_BT_NON_DISCOVERABLE);
     } else if(state==ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
+      // A late disconnect from a previous attempt must not close a
+      // pairing window opened in the meantime. Connection already hid it.
       link=false;
       transport(false);
       format=0; remote=-1; accepted=-1; notify=false;
@@ -199,7 +205,14 @@ bool init() {
 }
 }
 const char* deviceName(){ return name; }
-bool pairing(){ uint32_t end=window; return end && !due(millis(),end); }
+bool pairing(){
+  const auto end=window.load();
+  return !link && discoverable && (!end || !due(millis(),end));
+}
+bool showName(){
+  const auto end=badge.load();
+  return end && !due(millis(),end) && pairing();
+}
 unsigned drops(){return q?q->lost.load():0;}
 void cancel(){ blocked=true; key(ESP_AVRC_PT_CMD_PAUSE); }
 void observeLevel(int v) { volume=v; }
@@ -214,21 +227,46 @@ void localLevel(int v) {
   remote=-1; observeLevel(v); rememberLevel(v);
   if(notify.exchange(false)) report(ESP_AVRC_RN_RSP_CHANGED);
 }
-void service() {
-  if(window && !pairing()) {
-    window=0;
+static bool openScan() {
+  if(link || !init()) return false;
+  window=autoPair?0:millis()+120000;
+  if(esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE,ESP_BT_GENERAL_DISCOVERABLE)!=ESP_OK)
+    return false;
+  discoverable=true;
+  return true;
+}
+static void closeScan() {
+  window=0; badge=0;
+  if(discoverable.exchange(false))
     esp_bt_gap_set_scan_mode(ESP_BT_NON_CONNECTABLE,ESP_BT_NON_DISCOVERABLE);
+}
+void service() {
+  const auto now=millis();
+  if(badge && due(now,badge)) badge=0;
+  if(link) return;
+  if(window && due(now,window)) closeScan();
+  // Never run Bluetooth stack operations from the disconnect callback.
+  if(autoPair && !discoverable && (!retryAt || due(now,retryAt))) {
+    retryAt=openScan()?0:now+5000;
   }
 }
+void automatic(bool enable) {
+  autoPair=enable;
+  retryAt=0;
+  if(!enable) { closeScan(); return; }
+  window=0;
+  service();
+  if(pairing()) badge=millis()+4500;
+}
 bool command(const char* cmd) {
-  if(!strcmp(cmd,"pair") && !link && init()) {
-    window=millis()+120000;
-    if(esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE,ESP_BT_GENERAL_DISCOVERABLE)==ESP_OK) return true;
-    window=0; return false;
+  if(!strcmp(cmd,"pair") && !link) {
+    if(!pairing() && !openScan()) return false;
+    badge=millis()+(autoPair?10000:120000);
+    if(!autoPair) window=badge.load();
+    return true;
   }
   if(!strcmp(cmd,"close") && available) {
-    window=0;
-    esp_bt_gap_set_scan_mode(ESP_BT_NON_CONNECTABLE,ESP_BT_NON_DISCOVERABLE);
+    closeScan();
     if(link) {
       cancel();
       std::lock_guard<std::mutex> guard(info);
@@ -246,6 +284,7 @@ void status(cJSON* root){
   auto* b=cJSON_AddObjectToObject(root,"bluetooth");
   cJSON_AddStringToObject(b,"name",name);
   cJSON_AddStringToObject(b,"state",link?"Connected":pairing()?"Pairing":attempted&&!available?"Restart required":"Off");
+  cJSON_AddBoolToObject(b,"automatic",autoPair);
   cJSON_AddBoolToObject(b,"connected",link);
   cJSON_AddBoolToObject(b,"avrcp",controller);
   cJSON_AddNumberToObject(b,"drops",drops());

@@ -72,7 +72,7 @@ void serviceLight(AudioMode mode, bool online, bool active, uint32_t now) {
   if (Portal::updating()) lightState=Update;
   else if (!audioReady || !Board::isReady()) lightState=Error;
 #ifdef MNCAST_BT
-  else if (mode==AudioMode::Bluetooth || MnBt::pairing()) lightState=Bluetooth;
+  else if (mode==AudioMode::Bluetooth || MnBt::showName()) lightState=Bluetooth;
 #endif
   else if (!online) lightState=Setup;
   else if (!active) lightState=Idle;
@@ -405,6 +405,13 @@ void museAudioProcessOutput(uint8_t source,uint32_t rate,int32_t* pcm,size_t fra
 }
 
 namespace Portal {
+#ifdef MNCAST_BT
+bool bluetoothAuto(bool enable) {
+  if(!settings.putBool("bt_auto",enable)) return false;
+  MnBt::automatic(enable);
+  return true;
+}
+#endif
 #ifdef MNCAST_VOICE
 bool voice(int mode) {
   return MnVoice::select(mode,!opticalActive && audioReady && !MuseGroup::isRunning() && !MuseGroupLink::listening());
@@ -691,6 +698,7 @@ void setup() {
 #ifdef MNCAST_BT
   MnBt::attach(player,hooks);
   MnBt::observeLevel(volume);
+  MnBt::automatic(settings.getBool("bt_auto",true));
 #endif
 #ifdef MNCAST_BT
   audioReady=xTaskCreatePinnedToCoreWithCaps(radioTask,"radio",12288,nullptr,5,nullptr,0,
@@ -746,7 +754,7 @@ void loop() {
     else if(auto msg=MnVoice::notice()) Board::display("Local mic",msg, "USB to change mode",volume,active);
 #endif
 #ifdef MNCAST_BT
-    else if(MnBt::pairing()) Board::display("Bluetooth","Pair now",MnBt::deviceName(),volume,active);
+    else if(MnBt::showName()) Board::display("Bluetooth","Pair now",MnBt::deviceName(),volume,active);
     else if(source==AudioMode::Bluetooth) Board::display("Bluetooth",Board::NAME,text,volume,active,who);
 #endif
     else if(!online) Board::display("Wi-Fi setup",Board::NAME,"192.168.4.1",volume,false);

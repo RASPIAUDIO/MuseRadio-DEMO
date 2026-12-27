@@ -305,7 +305,9 @@ void change(const String& action) {
 #endif
 #ifdef MNCAST_BT
   } else if(action=="bluetooth") {
-    ok=!updating() && MnBt::command(web.arg("command").c_str());
+    const String cmd=web.arg("command");
+    ok=!updating() && (cmd=="auto-on" ? bluetoothAuto(true) :
+                      cmd=="auto-off" ? bluetoothAuto(false) : MnBt::command(cmd.c_str()));
 #endif
   } else if (action == "pairing") {
     // Wi-Fi requests, including ones with forged request headers, must
