@@ -28,6 +28,7 @@
 #include "MnBluetooth.h"
 #include "airplay2_sink.h"
 #include "MnBtProfile.h"
+#include "MnBootTrace.h"
 #endif
 #endif
 #if MUSE_WROVER_MNCAST || MUSE_WROVER_LUXE
@@ -148,7 +149,7 @@ void applyLevel(int v) {
 uint32_t trackExpiry=0;
 std::atomic<unsigned> trackGeneration{0};
 const char* feedId=nullptr;
-std::atomic<unsigned> trackPolls{};
+std::atomic<unsigned> trackPolls{},trackDeferred{};
 void trackTask(void*) {
   uint32_t previous=0,next=0;
   for(;;) {
@@ -164,7 +165,16 @@ void trackTask(void*) {
     }
     if(!id || stopped || !audioModeAllows(AudioMode::Radio) || WiFi.status()!=WL_CONNECTED ||
        (gen==previous && int32_t(millis()-next)<0) || time(nullptr)<1700000000 ||
-       Portal::updating() || heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<54000) continue;
+       Portal::updating()) continue;
+    constexpr auto caps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
+    const auto internal=heap_caps_get_free_size(caps);
+#if defined(MNCAST_BT) && CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC
+    const bool ready=MnTracks::canFetch(internal,heap_caps_get_largest_free_block(caps),
+                                        heap_caps_get_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+#else
+    const bool ready=internal>=54000;
+#endif
+    if(!ready) { ++trackDeferred; continue; }
     if(!Portal::beginTrackFetch()) continue;
     previous=gen;
     ++trackPolls;
@@ -544,6 +554,7 @@ bool group(const char* command,int index,const char* peer) {
 void status(cJSON* root) {
 #ifdef MNCAST_BT
   MnBt::status(root);
+  MnBootTrace::status(root);
 #endif
 #ifdef MNCAST_VOICE
   MnVoice::status(root);
@@ -567,6 +578,7 @@ void status(cJSON* root) {
   cJSON_AddNumberToObject(root,"spectrum_analyses",Board::spectrumAnalyzed());
   cJSON_AddNumberToObject(root,"spectrum_peak",Board::spectrumPeak());
   cJSON_AddNumberToObject(root,"track_polls",trackPolls.load());
+  cJSON_AddNumberToObject(root,"track_deferred",trackDeferred.load());
   cJSON_AddNumberToObject(root,"track_status",MnTracks::status.load());
   cJSON_AddNumberToObject(root,"track_bytes",MnTracks::bytes.load());
   cJSON_AddNumberToObject(root,"track_time",time(nullptr));
@@ -731,6 +743,9 @@ void setup() {
 #endif
   Serial.setRxBufferSize(512);
   Serial.begin(115200);
+#ifdef MNCAST_BT
+  MnBootTrace::begin();
+#endif
   Board::begin();
   loadSettings();
   audioModeBegin();
@@ -814,6 +829,9 @@ void loop() {
     }
   }
   const auto source=audioModeCurrent();
+#ifdef MNCAST_BT
+  MnBootTrace::sample(now,source,trackPolls.load());
+#endif
   const bool active=audioReady && (source!=AudioMode::Radio || (!stopped && online));
   Board::setPlaying(active && volume>0);
 #if MUSE_WROVER_MNCAST || MUSE_WROVER_LUXE

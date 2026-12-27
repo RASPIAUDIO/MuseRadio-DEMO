@@ -49,7 +49,7 @@ def ptp_dropout(sim_ns):
             while True:
                 timestamp = now()
                 # During the outage only an unrelated master is still visible.
-                other = 5_000_000_000 <= timestamp - start < 14_000_000_000
+                other = "--ptp-no-lock" in sys.argv or 5_000_000_000 <= timestamp - start < 14_000_000_000
                 sender = master + int(other)
                 event.sendto(msg(0, sender, seq, 0), ("10.89.0.2", 319))
                 await asyncio.sleep(.007)
@@ -130,11 +130,11 @@ async def run():
             await asyncio.wait_for(client.stream.stream_file(tape), 210 if dropout or "--meter" in sys.argv else 65)
         except RuntimeError as err:
             # The interrupted pyatv client attempts TEARDOWN on the socket
-            # that the receiver just closed on a deliberate A2DP takeover.
-            if (str(err) != "not connected to remote" or "--meter" not in sys.argv
+            # that the receiver just closed on takeover or recovery from a missing PTP clock.
+            if (str(err) != "not connected to remote" or not {"--meter", "--ptp-no-lock"}.intersection(sys.argv)
                     or os.pread(fd, 1, 8) != b"T"):
                 raise
-            print("PASS receiver ended the AirPlay connection on requested takeover")
+            print("PASS receiver ended the AirPlay connection after the expected handoff")
     finally:
         client.close()
 

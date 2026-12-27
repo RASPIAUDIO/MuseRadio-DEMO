@@ -89,7 +89,7 @@ def oled_pin_matches(frame, code):
     return True
 
 
-async def exercise(host, radio, pins, bridge, api, wait):
+async def exercise(host, radio, pins, bridge, api, wait, play_first=None):
     class LabClock:
         # A second of guest time can take several seconds of wall time.
         # Pace the external sender using the emulator's timestamped bus.
@@ -164,6 +164,19 @@ async def exercise(host, radio, pins, bridge, api, wait):
             client, = server.clients
             assert client.client_id == peer and client.is_connected and client.is_paired and client.available
             print("PASS Sendspin authenticated again with one saved pairing and no second PIN")
+        if play_first:
+            allow_teardown = await asyncio.to_thread(play_first)
+            assert client.available, "MnCast stopped accepting Sendspin during AirPlay"
+        if pins.mncast:
+            from aiosendspin.server.roles.metadata.state import Metadata
+            role = client.group.group_role("metadata")
+            assert role is not None, "receiver must request metadata"
+            role.set_metadata(Metadata(title="Orbit", artist="Nova", album="Lab",
+                                       track_duration=180000, playback_speed=1000, track_progress=0))
+        if play_first:
+            await asyncio.sleep(.8)
+            assert client.available, "preloaded metadata changed availability"
+            await asyncio.to_thread(allow_teardown)
         start = pins.mark()
         stream = client.group.start_stream()
         frame = b"".join(struct.pack("<hh", x, x) for x in
@@ -183,6 +196,31 @@ async def exercise(host, radio, pins, bridge, api, wait):
                 assert state["led_state"] == "sendspin" and state["led_rgb"] == 0x12001a
                 print("PASS", state["model"], "LED sendspin", hex(state["led_rgb"]))
             await asyncio.to_thread(pins.check_tone, start, frequency, "sendspin", expected_rate=48000)
+            if pins.mncast:
+                async def check_song(title, artist):
+                    state = await asyncio.to_thread(wait, lambda s:
+                        s["audio"]["source"] == "sendspin" and s["audio"]["title"] == title and
+                        s["audio"]["artist"] == artist and s["sendspin"].get("title") == title)
+                    assert state["oled"]
+                    # Sample the actual SH1106 title pages and artist row.
+                    await asyncio.sleep(.8)
+                    assert any(pins.display[128:384]) and any(pins.display[384:512])
+                    pins.save_screen("sendspin-" + title.lower())
+                    return bytes(pins.display[128:384]), bytes(pins.display[384:512])
+                first = await check_song("Orbit", "Nova")
+                # Music Assistant also schedules upcoming changes. Radio streams
+                # often have no duration, but should still update both rows.
+                role.set_metadata(Metadata(title="Dusk", artist="Oriel", track_duration=0,
+                                           playback_speed=1000, track_progress=0),
+                                  timestamp_us=LabClock().now_us() + 700_000)
+                second = await check_song("Dusk", "Oriel")
+                assert all(a != b for a, b in zip(first, second))
+                print("PASS Sendspin metadata before audio and during playback, both OLED rows changed")
+                if play_first:
+                    await asyncio.to_thread(pins.check_tone, pins.mark(), frequency,
+                                            "after-rtsp", expected_rate=48000, seconds=2)
+                    assert (await asyncio.to_thread(api))["sendspin"]["playing"]
+                    print("PASS Sendspin took over active AirPlay and survived RTSP teardown")
         finally:
             sender.cancel()
             await asyncio.gather(sender, return_exceptions=True)

@@ -4,6 +4,10 @@
 #include <fstream>
 #include <iterator>
 int main(int argc,char** argv){
+  assert(MnTracks::canFetch(30071,8192,1491168));
+  assert(!MnTracks::canFetch(19000,8192,1491168));
+  assert(!MnTracks::canFetch(30071,4095,1491168));
+  assert(!MnTracks::canFetch(30071,8192,200000));
   const char* id=RadioFrance::identify("https://icecast.radiofrance.fr/fip-hifi.aac").id;
   assert(id && !strcmp(id,"7"));
   const char* body=R"({"stationId":7,
@@ -33,6 +37,17 @@ int main(int argc,char** argv){
   assert(!strcmp(successor.song,"Current") && !strcmp(successor.performer,"Band") && successor.ttl==24);
   assert(!MnTracks::parse(lag,strlen(lag),id,179,invalid));
   assert(!MnTracks::parse(lag,strlen(lag),id,230,invalid));
+  const char* textId=R"({"stationId":"7","levels":[{"items":["x"],"position":0}],
+    "steps":{"x":{"embedType":"song","title":"In Session","composers":"Nova"}}})";
+  MnTracks::Track composition{};
+  assert(MnTracks::parse(textId,strlen(textId),id,160,composition));
+  assert(!strcmp(composition.song,"In Session") && !strcmp(composition.performer,"Nova"));
+  std::string mismatch=body;
+  const std::string parent=R"("fatherStepId":"b")";
+  mismatch.replace(mismatch.find(parent),parent.size(),R"("fatherStepId":"z")");
+  MnTracks::Track fallback{};
+  assert(MnTracks::parse(mismatch.data(),mismatch.size(),id,112,fallback));
+  assert(!strcmp(fallback.song,"Segment") && !*fallback.performer);
   if(argc==3) {
     std::ifstream in(argv[1]);
     std::string live(std::istreambuf_iterator<char>(in),{});

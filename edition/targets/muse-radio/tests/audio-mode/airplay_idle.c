@@ -21,5 +21,19 @@ int main(void) {
     assert(!airplay_expired(&s, 469000000, 3, false, 511, 100));
     assert(airplay_expired(&s, 469900000, 3, false, 511, 100));
     assert(!airplay_expired(&s, 999000000, 0, false, 0, 0));
+#ifdef MNCAST_BT
+    // A sender still delivering packets does not prove that the local
+    // clock/decoder produces PCM. Silence encoded as audio does count.
+    for (unsigned n=0; n<15; ++n)
+        assert(!airplay_expired(&s, 1000000000LL+n*1000000, 4, false, 120*n, 0));
+    assert(airplay_expired(&s, 1015000000LL, 4, false, 1800, 0));
+    assert(!airplay_expired(&s, 1016000000LL, 4, true, 1800, 0));
+    assert(!airplay_expired(&s, 1516000000LL, 4, true, 1800, 0));
+    for (unsigned n=0; n<30; ++n)
+        assert(!airplay_expired(&s, 1517000000LL+n*1000000, 4, false, 1800, n+1));
+    for (unsigned n=1; n<15; ++n)
+        assert(!airplay_expired(&s, 1546000000LL+n*1000000, 4, false, 1800+n, 30));
+    assert(airplay_expired(&s, 1561000000LL, 4, false, 1815, 30));
+#endif
     puts("PASS startup, buffered playout, no progress, pause/resume, new lease, recovery");
 }

@@ -252,8 +252,15 @@ static void event_port_task(void *pvParameters) {
           break;
         }
         if (ret > 0 && FD_ISSET(event_client_socket, &cfds)) {
+#ifdef MNCAST_BT
+          // The event channel is only monitored for disconnect. Peeking at
+          // an unread notification keeps select hot and hides the peer FIN.
+          char buf[128];
+          ssize_t n = recv(event_client_socket, buf, sizeof(buf), 0);
+#else
           char buf[16];
           ssize_t n = recv(event_client_socket, buf, sizeof(buf), MSG_PEEK);
+#endif
           if (n <= 0) {
             close(event_client_socket);
             event_client_socket = -1;

@@ -85,7 +85,7 @@ This guide follows the [published Beta 22 source](https://github.com/RASPIAUDIO/
 
 The S31 directory supplies shared player code. All physical wiring and USB behavior here belong to the **S3 Muse Radio**. The Luxe, Proto, MnCast and S31 need their own board profiles.
 
-For MnCast WROVER Bluetooth and SH1106 changes, use the [MnCast playback checks](edition/wrover/lab/README.md#mncast-b72-checks-for-bluetooth-and-the-oled). Test silent pairing separately from active playback and preserve the other boards' source priorities.
+For MnCast WROVER Bluetooth and SH1106 changes, run the [B73 AirPlay and Sendspin checks](edition/wrover/lab/README.md#mncast-b73-development-checks) and the [Bluetooth and OLED checks](edition/wrover/lab/README.md#mncast-b72-checks-for-bluetooth-and-the-oled). Test silent pairing separately from active playback and preserve the other boards' source priorities.
 
 ## Hardware map
 

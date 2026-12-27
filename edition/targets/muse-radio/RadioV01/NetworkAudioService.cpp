@@ -314,17 +314,33 @@ const mn_airplay2_output_t airplayOutput{
 };
 
 const mn_sendspin_output_t sendspinOutput{
-    [](uint32_t rate, uint8_t depth, uint8_t channels) {
+    [](uint32_t rate, uint8_t depth, uint8_t channels) -> uint32_t {
+      if (channels != 2 || (rate != 44100 && rate != 48000)) return 0;
+      bool supported = depth == 16;
 #if ENABLE_MUSE_LMS
-      if (depth == 24 && channels == 2 && rate == 48000) return sendspin.begin(rate, 3);
+      supported = supported || (depth == 24 && rate == 48000);
 #endif
-      return depth == 16 && channels == 2 ? sendspin.begin(rate) : 0;
+      if (!supported) return 0;
+#ifdef MNCAST_BT
+      // Only a valid stream/start can interrupt AirPlay. Discovery, pairing
+      // and prefetched metadata must leave the current player untouched.
+      // Cancel before taking the session/output locks. The AirPlay epoch is
+      // retired synchronously so late RTSP cleanup cannot flush Sendspin.
+      if (audioModeAllows(AudioMode::AirPlay)) networkAudioCancelPlayback(AudioMode::AirPlay);
+#endif
+      return sendspin.begin(rate, depth / 8);
     },
     [](uint32_t id, const uint8_t* pcm, size_t bytes, uint32_t wait) {
       return sendspin.write(id, pcm, bytes, wait);
     },
     [](uint32_t id) { sendspin.end(id); },
-    [] { return audioModeCanActivate(AudioMode::Sendspin); },
+    [] {
+#ifdef MNCAST_BT
+      // Music Assistant cannot start a stream if we advertise "unavailable".
+      if (airPlay2Running.load() && audioModeAllows(AudioMode::AirPlay)) return true;
+#endif
+      return audioModeCanActivate(AudioMode::Sendspin);
+    },
     [](uint32_t id, uint8_t percent, bool muted) { sendspin.volume(id, percent, muted); },
     [](uint32_t id, const char* artist, const char* album, const char* title) { sendspin.metadata(id, title, artist && *artist ? artist : album); },
     [](const uint8_t* data, size_t size) { return events.decodeArtwork(data, size); },

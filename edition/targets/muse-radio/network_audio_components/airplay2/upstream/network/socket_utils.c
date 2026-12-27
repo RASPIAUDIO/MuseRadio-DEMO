@@ -78,7 +78,15 @@ int socket_utils_bind_tcp_listener(uint16_t port, int backlog, bool nonblocking,
 
   if (nonblocking) {
     int flags = fcntl(sock, F_GETFL, 0);
+#ifdef MNCAST_BT
+    // The TCP receive worker relies on accept returning promptly on stop.
+    if (flags < 0 || fcntl(sock, F_SETFL, flags | O_NONBLOCK) < 0) {
+      close(sock);
+      return -1;
+    }
+#else
     fcntl(sock, F_SETFL, flags | O_NONBLOCK);
+#endif
   }
 
   if (bound_port) {

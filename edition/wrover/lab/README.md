@@ -44,11 +44,23 @@ The SH1106 shows the station or input at the top next to the volume. The title a
 
 The 16 bands show the actual stereo mix after EQ. The display task handles analysis and peak decay at up to 12.5 frames per second. Muting or pausing clears the graph. The LED brightness setting has no effect on the OLED.
 
-On MnCast, `--sendspin` also restarts the emulated server with its saved identity and pairing before streaming audio. The test requires a synchronized, authenticated reconnection with one stored record and no second PIN.
+On MnCast, `--sendspin` also restarts the emulated server with its saved identity and pairing before streaming audio. The test requires a synchronized, authenticated reconnection with one stored record and no second PIN. It sends a title and artist before the first PCM block, then schedules a second track with unknown duration. Check both OLED text regions in `sendspin-orbit.png` and `sendspin-dusk.png`. On hardware, verify that `audio.source` is `sendspin` and `sendspin.playing` is true. An authenticated idle connection is normal while the local radio owns playback.
 
 The player uses metadata from LMS, Sendspin, AirPlay and internet radio. For ICY streams, it splits `Artist - Title` at the first separator. For supported Radio France stations, a background HTTPS request looks up the current track or programme. This lookup requires a valid clock and sufficient free memory. Expired data disappears automatically.
 
 Build the private player with `python wrover/lab/voice.py F:/mn67 --public <public-key.der> --version 67` from the edition directory. The private key stays outside the build. Use `--icy` with the smoke test to check the metadata split and inspect `icy.png`. The emulator reads the OLED pages again at mute and resume. The standalone tests in `test_mncast_music.cpp` and `test_mncast_tracks.cpp` exercise the frequency response, text clipping and metadata expiry.
+
+### MnCast B73 development checks
+
+For the WROVER Bluetooth build, use these additional tests before a hardware run.
+
+- Run `bash wrover/lab/test_airplay_close.sh` under Linux. This tests the real TCP receive task with a socket pair and a simulated scheduler. It stops partial and idle reads, checks that only the receiving thread closes the client and delivers one packet across multiple receive polls. This test does not decode ALAC.
+- Run the isolated bench separately with `--ptp-dropout` and `--ptp-no-lock` plus `--airplay-python`. The first requires audio through a temporary clock loss and a return to the original master. The second keeps sending RTP without the selected master. The receiver must release the output after 15 seconds without rendered audio, log `AP2 stalled` and resume radio. Deliberate pause suspends the timer. Digital silence carried by valid audio blocks is progress.
+- Run the normal switch test below as a separate session. On hardware, also check Music Assistant in Automatic mode with TCP/ALAC and Bluetooth A2DP. A source label alone cannot establish playout. Look for an increasing played count and ask the listener about sound quality.
+
+With this build, `/api/system` includes `boot.idf` (ESP-IDF reset reason) and `boot.raw0` and `boot.raw1` (ROM codes for each CPU). If the RTC memory survived the restart, `boot` may also contain the last sampled uptime in milliseconds, previous and current source, free internal memory and metadata poll count. The snapshots are sampled twice a second and at observed source changes. They contain no titles or credentials and do not write flash. For a suspected panic, capture UART at 115200 baud without asserting DTR or RTS and retain the exact build's ELF file.
+
+Use `--airplay-to-sendspin --icy` with `--airplay-python` and the MnCast DAC image in the isolated lab. The test pairs a Sendspin server, starts AirPlay and measures a stereo 830 Hz signal. Sendspin should remain available. Preloading a title must leave AirPlay playing. Starting a supported Sendspin stream should close the old session, switch both channels to 1770 Hz at 48 kHz, update the OLED twice and play through the late AirPlay disconnect. Stopping Sendspin should restore the 997 Hz radio fixture. This test checks a direct switch without first returning to radio.
 
 ### MnCast B72 checks for Bluetooth and the OLED
 
@@ -65,7 +77,7 @@ During AirPlay, connecting or sending zero samples leaves the stream running. Th
 
 Compare two snapshots of `/api/system` while playing music at nonzero volume. Check `oled`, `spectrum_frames` and `spectrum_peak`. The counter only advances when at least one lower page changes and all writes for the frame succeed. The peak is the strongest band from 1 to 16, or zero when clear. Steady tones can leave a frame unchanged. These counters confirm I²C output. Only a visual check can confirm the physical panel's appearance.
 
-On supported Radio France stations, `track_time` is the player clock in Unix seconds. A value near uptime means the clock is not synchronized. `track_polls` counts lookup attempts. `track_status` shows the last HTTP status, zero before the first attempt, or a negative value during connection or on failure. `track_bytes` counts response bytes. Check the actual title and artist separately, and compare the audio loss counters over the same period.
+On supported Radio France stations, `track_time` is the player clock in Unix seconds. A value near uptime means the clock is not synchronized. `track_polls` counts lookup attempts. In the B73 development build, `track_deferred` counts half-second checks postponed for lack of memory. With Bluetooth and external TLS allocation, a lookup requires at least 20 KiB of internal RAM, a 4 KiB contiguous internal block and 256 KiB free PSRAM. Both the HTTP response and the JSON tree live in PSRAM. The host parser test needs the ArduinoJson 7 headers from the player build. `track_status` shows the last HTTP status, zero before the first attempt, or a negative value during connection or on failure. `track_bytes` counts response bytes. Check the actual title and artist separately, and compare the audio loss counters over the same period.
 
 ## MnCast memory probe
 

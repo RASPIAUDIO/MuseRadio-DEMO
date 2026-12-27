@@ -154,7 +154,13 @@ static void playback_worker(void *arg) {
             if (airplay_expired(&idle, tick, current, atomic_load(&remote_paused),
                                 st.packets_received, st.played_blocks) &&
                 !atomic_load(&remote_paused) && release_output(current)) {
+#ifdef MNCAST_BT
+                printf("AP2 stalled rx=%u decoded=%u played=%u dropped=%u\n",
+                       (unsigned)st.packets_received, (unsigned)st.packets_decoded,
+                       (unsigned)st.played_blocks, (unsigned)st.packets_dropped);
+#else
                 ESP_LOGW(TAG, "Stalled AirPlay stream released");
+#endif
                 if (!atomic_load(&epoch)) rtsp_server_cancel_playback();
                 continue;
             }

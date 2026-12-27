@@ -4,6 +4,7 @@ Run under unshare -Urn. Requires Python 3.11+, esp_idf_nvs_partition_gen,
 NumPy, ffmpeg and the esp-emu co-simulation tools. No physical ports.
 """
 import argparse
+from contextlib import contextmanager, ExitStack
 from hashlib import sha256
 import http.client
 from http.client import HTTPException
@@ -286,7 +287,7 @@ def check_ota_audio(tls, assets, count, spacing, pins, bridge, wait):
 
 
 def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycles, radio_cycles=1,
-          memory_probe_mib=None, ota=None, ptp_dropout=False, meter=False, bt_airplay=False):
+          memory_probe_mib=None, ota=None, ptp_dropout=False, meter=False, bt_airplay=False, airplay_to_sendspin=False, ptp_no_lock=False):
     def wait(predicate, seconds=35):
         deadline = time.monotonic() + seconds
         state = {}
@@ -606,15 +607,8 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         import asyncio
         from sendspin import guest
         asyncio.run(guest(HOST, RADIO, api, wait))
-    if sendspin:
-        import asyncio
-        from sendspin import exercise
-        asyncio.run(exercise(HOST, RADIO, pins, bridge, api, wait))
-        mark = pins.mark()
-        wait(radio)
-        pins.check_tone(mark, RADIO_TONE, "back")
-        print("PASS Sendspin handoff and radio restoration")
-    if airplay:
+    @contextmanager
+    def airplay_session():
         mark = pins.mark()
         clock = os.memfd_create("guest-ns")
         def update():
@@ -628,15 +622,56 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         sender = None
         try:
             cmd = [airplay, "-B", Path(__file__).with_name("airplay.py"), str(clock)]
-            if ptp_dropout:
+            if ptp_dropout or ptp_no_lock:
                 cmd.append("--ptp-dropout")
-            if meter:
+            if ptp_no_lock:
+                cmd.append("--ptp-no-lock")
+            if meter or airplay_to_sendspin:
                 cmd.append("--meter")
             sender = subprocess.Popen(cmd, pass_fds=(clock,))
             wait(lambda s: s["audio"]["source"] == "airplay" or sender.poll() is not None, 80)
             assert sender.poll() is None, "AirPlay sender exited before playback"
             check_luxe_led("airplay", 0x00061a)
-            if ptp_dropout:
+            yield clock, sender, mark
+            assert sender.wait(timeout=115 if meter or airplay_to_sendspin else 55) == 0
+        finally:
+            done.set()
+            timer.join()
+            os.close(clock)
+            if sender is not None and sender.poll() is None:
+                sender.terminate()
+                sender.wait(timeout=5)
+
+    if sendspin:
+        import asyncio
+        from sendspin import exercise
+        with ExitStack() as stack:
+            def play_first():
+                clock, sender, mark = stack.enter_context(airplay_session())
+                pins.check_tone(mark, 830, "airplay-first", timeout=65, seconds=2)
+                def allow_teardown():
+                    assert sender.poll() is None and api()["audio"]["source"] == "airplay"
+                    os.pwrite(clock, b"T", 8)
+                return allow_teardown
+            asyncio.run(exercise(HOST, RADIO, pins, bridge, api, wait,
+                                 play_first if airplay_to_sendspin else None))
+        mark = pins.mark()
+        wait(radio)
+        pins.check_tone(mark, RADIO_TONE, "back")
+        print("PASS Sendspin handoff and radio restoration")
+    if airplay and not airplay_to_sendspin:
+        with airplay_session() as (clock, sender, mark):
+            if ptp_no_lock:
+                # The sender keeps feeding packets, but only another PTP master
+                # is visible. Do not play against that unrelated timebase.
+                first_rx = wait(lambda s: s.get("airplay", {}).get("received", 0) > 40, 60)
+                assert first_rx["airplay"]["played"] == 0
+                os.pwrite(clock, b"T", 8)
+                later = wait(lambda s: s.get("airplay", {}).get("received", 0) > 1000, 110)
+                assert later["airplay"]["played"] == 0 and sender.poll() is None
+                wait(radio, 100)
+                print("PASS unrenderable AirPlay released with incoming RTP and no clock lock")
+            elif ptp_dropout:
                 def progress(phase, after):
                     def reached(s):
                         a = s.get("airplay", {})
@@ -685,14 +720,6 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
                     print("PASS Bluetooth PCM preempted live AirPlay and retained I2S through RTSP teardown")
             else:
                 pins.check_tone(mark, 830, "airplay", timeout=55, seconds=6)
-            assert sender.wait(timeout=115 if meter else 55) == 0
-        finally:
-            done.set()
-            timer.join()
-            os.close(clock)
-            if sender is not None and sender.poll() is None:
-                sender.terminate()
-                sender.wait(timeout=5)
         mark = pins.mark()
         wait(radio)
         pins.check_tone(mark, RADIO_TONE, "airplay-end")
@@ -737,7 +764,10 @@ def main():
     parser.add_argument("--sendspin", action="store_true", help="Test PIN exchange and 48 kHz streaming")
     parser.add_argument("--guest", action="store_true", help="Test temporary local multiroom invitations")
     parser.add_argument("--meter", action="store_true", help="Measure the OLED cadence on varying AirPlay PCM")
+    parser.add_argument("--airplay-to-sendspin", action="store_true",
+                        help="Start Sendspin during active AirPlay playback on MnCast")
     parser.add_argument("--bt-airplay", action="store_true", help="Inject Bluetooth PCM during AirPlay on a lab fixture")
+    parser.add_argument("--ptp-no-lock", action="store_true", help="Keep sending RTP without the selected PTP master")
     parser.add_argument("--ptp-dropout", action="store_true", help="Drop PTP while AirPlay audio continues")
     parser.add_argument("--airplay-python", type=Path, help="Python interpreter with pyatv for an AirPlay test")
     parser.add_argument("--ota-audio", nargs=3, metavar=("TLS", "ASSETS", "COUNT"),
@@ -757,6 +787,14 @@ def main():
     if not __debug__ or socket.if_nameindex() != [(1, "lo")]:
         raise SystemExit("Require assertions and a new isolated namespace. Run via unshare -Urn.")
     merged = args.image.resolve(strict=True)
+    if args.ptp_no_lock and (not args.airplay_python or args.board != "mangacast-wrover" or
+                             args.meter or args.ptp_dropout or args.airplay_to_sendspin or args.bt_airplay):
+        parser.error("--ptp-no-lock requires standalone MnCast AirPlay")
+    if args.airplay_to_sendspin:
+        if (not args.airplay_python or args.board != "mangacast-wrover" or
+                args.meter or args.bt_airplay or args.ptp_dropout or args.optical):
+            parser.error("--airplay-to-sendspin requires a standalone MnCast DAC and --airplay-python")
+        args.sendspin = True
     if args.bt_airplay:
         args.meter = True
         if not json.loads(merged.with_name("bench.json").read_text())["https_fixture"]:
@@ -826,7 +864,8 @@ def main():
                 bridge.http("/connect.json", ssid=SSID, **{"pass": PASSWORD})
                 print("PASS blank NVS, setup AP and serial preset and Wi-Fi commands")
             check(proc, pins, bridge, http, slim, args.sendspin, args.airplay_python, args.guest,
-                  args.lms_cycles, args.radio_cycles, args.memory_probe_mib, ota, args.ptp_dropout, args.meter, args.bt_airplay)
+                  args.lms_cycles, args.radio_cycles, args.memory_probe_mib, ota, args.ptp_dropout, args.meter, args.bt_airplay,
+                  args.airplay_to_sendspin, args.ptp_no_lock)
         finally:
             if proc.poll() is None:
                 proc.terminate()
@@ -835,7 +874,11 @@ def main():
                 bridge.close()
     logs = Path("uart.log").read_bytes()
     assert b"Guru Meditation" not in logs and b"stack overflow" not in logs and logs.count(b"rst:0x") <= 1
-    if args.airplay_python:
+    if args.ptp_no_lock:
+        # The RX queue is expected to fill. Require the device-side stall
+        # marker, not a radio return due to the client finishing normally.
+        assert re.search(rb"AP2 stalled rx=[1-9]\d{3,} decoded=\d+ played=0 ", logs), logs[-500:]
+    elif args.airplay_python:
         check_airplay_totals(logs)
     print("PASS", args.board, "isolated ESP32 bench")
 

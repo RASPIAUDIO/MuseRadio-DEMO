@@ -4,7 +4,7 @@
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #endif
-#include "cJSON.h"
+#include <ArduinoJson.h>
 #define RADIOFRANCE_MOUNTS_ONLY
 #include "RadioFrance.h"
 #undef RADIOFRANCE_MOUNTS_ONLY
@@ -14,43 +14,54 @@ struct Track {
   char song[128]{}, performer[80]{};
   unsigned ttl=45;
 };
-inline const char* field(const cJSON* object,const char* name) {
-  auto* p=cJSON_GetObjectItemCaseSensitive(object,name);
-  return cJSON_IsString(p)?p->valuestring:"";
+// With Bluetooth running the real board has about 30 KiB of internal RAM.
+// The response and JSON tree use PSRAM. Leave headroom for audio and networking.
+inline bool canFetch(size_t internal,size_t block,size_t psram) {
+  return internal>=20*1024 && block>=4096 && psram>=256*1024;
 }
-inline int number(const cJSON* object,const char* name,int fallback) {
-  auto* p=cJSON_GetObjectItemCaseSensitive(object,name);
-  return cJSON_IsNumber(p)?p->valueint:fallback;
-}
+#ifdef ESP_PLATFORM
+class TrackAllocator final : public ArduinoJson::Allocator {
+  static constexpr auto caps=MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT;
+ public:
+  void* allocate(size_t n) override { return heap_caps_malloc(n,caps); }
+  void* reallocate(void* p,size_t n) override { return heap_caps_realloc(p,n,caps); }
+  void deallocate(void* p) override { heap_caps_free(p); }
+};
+#endif
 inline bool parse(const char* body,size_t len,const char* id,int now,Track& out) {
-  auto* root=cJSON_ParseWithLength(body,len);
-  if(!root) return false;
-  const cJSON *song=nullptr,*show=nullptr,*level=nullptr;
-  const auto* steps=cJSON_GetObjectItemCaseSensitive(root,"steps");
-  auto* levels=cJSON_GetObjectItemCaseSensitive(root,"levels");
-  if(number(root,"stationId",-1)==atoi(id) || !strcmp(field(root,"stationId"),id)){
-    cJSON_ArrayForEach(level,levels) {
-      auto* key=cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(level,"items"),number(level,"position",-1));
-      if(!cJSON_IsString(key)) continue;
-      auto* p=cJSON_GetObjectItemCaseSensitive(steps,key->valuestring);
-      if(!*field(p,"title") || number(p,"start",0)>now || number(p,"end",INT_MAX)<=now) continue;
-      if(!strcmp(field(p,"embedType"),"song")) song=p;
-      else show=p; // The innermost active programme can itself be nested.
-    }
+  using namespace ArduinoJson;
+#ifdef ESP_PLATFORM
+  TrackAllocator allocator;
+  JsonDocument root(&allocator);
+#else
+  JsonDocument root;
+#endif
+  if(deserializeJson(root,body,len) || root.overflowed()) return false;
+  const JsonVariantConst station=root["stationId"];
+  if(station.is<int>() ? station.as<int>()!=atoi(id) : strcmp(station | "",id)) return false;
+  JsonObjectConst song,show;
+  const auto steps=root["steps"].as<JsonObjectConst>();
+  for(JsonObjectConst level:root["levels"].as<JsonArrayConst>()) {
+    const int pos=level["position"] | -1;
+    if(pos<0) continue;
+    const char* key=level["items"][size_t(pos)].as<const char*>();
+    if(!key) continue;
+    const auto p=steps[key].as<JsonObjectConst>();
+    if(!*(p["title"] | "") || (p["start"] | 0)>now || (p["end"] | INT_MAX)<=now) continue;
+    if(p["embedType"]=="song") song=p;
+    else show=p; // The innermost active programme can itself be nested.
   }
-  if(song && show && *field(song,"fatherStepId") &&
-     strcmp(field(song,"fatherStepId"),field(show,"stepId"))) song=nullptr;
-  const auto* item=song?song:show;
-  if(item) {
-    const char* who=field(item,"authors");
-    if(!*who) who=field(item,song?"composers":"titleConcept");
-    strlcpy(out.song,field(item,"title"),sizeof out.song);
-    if(strcmp(out.song,who)) strlcpy(out.performer,who,sizeof out.performer);
-    unsigned left=number(item,"end",INT_MAX)-now;
-    if(left<out.ttl) out.ttl=left;
-  }
-  cJSON_Delete(root);
-  return item!=nullptr;
+  if(song && show && *(song["fatherStepId"] | "") &&
+     strcmp(song["fatherStepId"] | "",show["stepId"] | "")) song=JsonObjectConst();
+  const auto item=song?song:show;
+  if(!item) return false;
+  const char* who=item["authors"] | "";
+  if(!*who) who=item[song?"composers":"titleConcept"] | "";
+  strlcpy(out.song,item["title"] | "",sizeof out.song);
+  strlcpy(out.performer,strcmp(out.song,who)?who:"",sizeof out.performer);
+  const unsigned left=(item["end"] | INT_MAX)-now;
+  if(left<out.ttl) out.ttl=left;
+  return true;
 }
 #ifdef ESP_PLATFORM
 inline std::atomic<int> status{},bytes{};

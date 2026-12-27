@@ -64,17 +64,23 @@ int main() {
     now+=1500;
   }
   puts("PASS 300 Bluetooth preemptions, delayed release, radio resume");
-  for(int n=0;n<100;n++) {
+  for(auto next:{M::Bluetooth,M::Sendspin}) for(int n=0;n<100;n++) {
     auto before=audioModeTryActivate(M::AirPlay);
-    assert(before && !audioModeCanActivate(M::Bluetooth));
-    // MnBt::render uses the regular AirPlay cancel path before requesting I2S.
+    assert(before && !audioModeCanActivate(next));
+    // Both MnCast receivers retire the AirPlay epoch before acquiring I2S.
     assert(audioModeDeactivate(M::AirPlay)==M::Radio && !audioModeRadioReady());
-    auto bt=audioModeTryActivate(M::Bluetooth);
-    assert(bt && bt!=before && audioModeAllows(M::Bluetooth));
-    assert(audioModeDeactivate(M::AirPlay)==M::Bluetooth && audioModeGeneration()==bt);
-    assert(audioModeDeactivate(M::Bluetooth)==M::Radio);
+    auto token=audioModeTryActivate(next);
+    assert(token && token!=before && audioModeAllows(next));
+    assert(audioModeDeactivate(M::AirPlay)==next && audioModeGeneration()==token);
+    if(next==M::Sendspin) {
+      auto back=audioModeTryActivate(M::AirPlay);
+      assert(back && back!=token && audioModeAllows(M::AirPlay));
+      assert(audioModeDeactivate(next)==M::AirPlay && audioModeGeneration()==back);
+      assert(audioModeDeactivate(M::AirPlay)==M::Radio);
+    } else assert(audioModeDeactivate(next)==M::Radio);
+    assert(!audioModeRadioReady());
     now+=1500;
     assert(audioModeRadioReady());
   }
-  puts("PASS 100 AirPlay release, A2DP acquire, stale stop and radio return cycles");
+  puts("PASS 100 AirPlay to A2DP and 100 AirPlay to Sendspin cycles with delayed end events");
 }

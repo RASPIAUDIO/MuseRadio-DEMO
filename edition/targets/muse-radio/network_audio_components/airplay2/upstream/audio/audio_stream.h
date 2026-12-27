@@ -24,7 +24,12 @@ typedef struct {
 struct audio_stream {
   const audio_stream_ops_t *ops;
   audio_stream_type_t type;
+#ifdef MNCAST_BT
+  // RTSP changes this flag while the receive task may run on another core.
+  _Atomic bool running;
+#else
   bool running;
+#endif
   audio_format_t format;
   audio_encrypt_t encrypt;
   void *ctx;

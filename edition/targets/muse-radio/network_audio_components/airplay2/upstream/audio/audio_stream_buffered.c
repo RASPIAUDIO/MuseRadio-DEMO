@@ -29,10 +29,16 @@ static const char *TAG = "audio_buf";
 static ssize_t read_exact(audio_stream_t *stream, audio_receiver_state_t *state,
                           int sock, uint8_t *buf, size_t len) {
   size_t total = 0;
+#ifdef MNCAST_BT
+  int64_t last_progress = esp_timer_get_time();
+#endif
   while (total < len && stream->running) {
     ssize_t n = recv(sock, buf + total, len - total, 0);
     if (n > 0) {
       total += (size_t)n;
+#ifdef MNCAST_BT
+      last_progress = esp_timer_get_time();
+#endif
     } else if (n == 0) {
       // Connection closed by peer
       ESP_LOGI(TAG, "Buffered audio connection closed by peer");
@@ -40,12 +46,21 @@ static ssize_t read_exact(audio_stream_t *stream, audio_receiver_state_t *state,
     } else {
       // n < 0: error or timeout
       if (errno == EAGAIN || errno == EWOULDBLOCK) {
+#ifdef MNCAST_BT
+        // Short socket timeouts only poll the stop flag. Preserve the 30 s
+        // inactivity policy and partial TCP packet across pauses and gaps.
+        if (!stream->running) return -1;
+        const int64_t now = esp_timer_get_time();
+        if (!state->timing.playing) last_progress = now;
+        if (now - last_progress < 30000000LL) continue;
+#else
         // Timeout - if we're paused, keep waiting for resume
         if (!state->timing.playing) {
           // Still paused, keep the connection alive
           vTaskDelay(pdMS_TO_TICKS(100));
           continue;
         }
+#endif
         // Playing but timed out - connection may be dead
         ESP_LOGW(TAG, "Buffered audio timeout while playing");
         return -1;
@@ -77,8 +92,18 @@ static void buffered_audio_task(void *pvParameters) {
 
     state->buffered_client_socket = client_sock;
 
+#ifdef MNCAST_BT
+    struct timeval tv = {.tv_sec = 0, .tv_usec = 100000};
+    if (!stream->running ||
+        setsockopt(client_sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0) {
+      close(client_sock);
+      state->buffered_client_socket = -1;
+      continue;
+    }
+#else
     struct timeval tv = {.tv_sec = 30, .tv_usec = 0};
     setsockopt(client_sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+#endif
 
     // Socket receive buffer: match lwIP's TCP receive window so the kernel
     // buffer can hold exactly what the TCP window allows in flight.  A larger
@@ -182,16 +207,28 @@ static void buffered_audio_task(void *pvParameters) {
     state->buffered_client_socket = -1;
   }
 
+#ifdef MNCAST_BT
+  // From task creation to exit only this task owns the two descriptors.
+  // Never close a socket from the stop path while a recv is in flight.
+  close(state->buffered_listen_socket);
+  state->buffered_listen_socket = -1;
+  __atomic_store_n(&state->buffered_task_handle, NULL, __ATOMIC_RELEASE);
+#else
   state->buffered_task_handle = NULL;
+#endif
   vTaskDeleteWithCaps(NULL);
+}
+
+static bool buffered_task_active(audio_receiver_state_t *state) {
+  return __atomic_load_n(&state->buffered_task_handle, __ATOMIC_ACQUIRE) != NULL;
 }
 
 static bool buffered_wait_for_task_stopped(audio_receiver_state_t *state,
                                            int timeout_ticks) {
-  while (state->buffered_task_handle && timeout_ticks-- > 0) {
+  while (buffered_task_active(state) && timeout_ticks-- > 0) {
     vTaskDelay(pdMS_TO_TICKS(50));
   }
-  return state->buffered_task_handle == NULL;
+  return !buffered_task_active(state);
 }
 
 static esp_err_t buffered_start(audio_stream_t *stream, uint16_t port) {
@@ -200,7 +237,7 @@ static esp_err_t buffered_start(audio_stream_t *stream, uint16_t port) {
     ESP_LOGI(TAG, "Buffered audio already running, continuing");
     return ESP_OK;
   }
-  if (state->buffered_task_handle) {
+  if (buffered_task_active(state)) {
     ESP_LOGW(TAG, "Buffered audio task still stopping, waiting");
     if (!buffered_wait_for_task_stopped(state, 20)) {
       ESP_LOGW(TAG, "Buffered audio task still active");
@@ -263,12 +300,13 @@ static esp_err_t buffered_start(audio_stream_t *stream, uint16_t port) {
 
 static void buffered_stop(audio_stream_t *stream) {
   audio_receiver_state_t *state = audio_stream_state(stream);
-  if (!stream->running && !state->buffered_task_handle) {
+  if (!stream->running && !buffered_task_active(state)) {
     return;
   }
 
   stream->running = false;
 
+#ifndef MNCAST_BT
   if (state->buffered_client_socket > 0) {
     close(state->buffered_client_socket);
     state->buffered_client_socket = -1;
@@ -278,11 +316,17 @@ static void buffered_stop(audio_stream_t *stream) {
     close(state->buffered_listen_socket);
     state->buffered_listen_socket = -1;
   }
-
   if (!buffered_wait_for_task_stopped(state, 20)) {
     ESP_LOGW(TAG, "Buffered audio task did not exit within timeout");
     return;
   }
+#else
+  // Do not free the decoder from audio_receiver_stop until the producer
+  // has finished its last decode. accept is non-blocking and recv polls.
+  while (!buffered_wait_for_task_stopped(state, 20)) {
+    ESP_LOGW(TAG, "Waiting for buffered audio worker");
+  }
+#endif
 
   if (state->buffered_recv_buffer) {
     heap_caps_free(state->buffered_recv_buffer);
