@@ -219,7 +219,13 @@ bool startCodec(int wireBits) {
   const uint8_t init[][2] = {
     {0,128},{0,0},{25,4},{1,80},{2,0},{8,0},{4,192},{0,18},{1,0},
     {23,uint8_t(wireBits == 32 ? 0x00 : 0x18)},{13,2},{24,2},{38,9},{39,144},
-    {42,144},{43,128},{45,128},{27,0},{26,0},{2,240},{2,0},{29,28},
+    {42,144},{43,128},{45,128},{27,0},{26,0},
+#ifdef LUXE_VOICE
+    // esphomeLuxe LIN1/RIN1, +24 dB, high pass, noise gate, 16-bit ADC
+    // in the top of each 32-bit I2S slot. The existing DAC sets the clock.
+    {3,255},{9,0x88},{10,0},{12,0x0c},{14,0x30},{16,0},{17,0},{22,3},{3,0},
+#endif
+    {2,240},{2,0},{29,28},
     {4,48},{46,30},{47,30},{25,0}
   };
   for (const auto& reg : init)
@@ -319,6 +325,9 @@ void pttMode(bool enabled,bool simulate) {
 }
 bool talking() { return pressed; }
 #endif
+#ifdef LUXE_VOICE
+bool playHeld() { return buttons[2].stable && buttons[2].handled; }
+#endif
 Action poll() {
   const uint32_t now = millis();
 #if MUSE_WROVER_LUXE
@@ -330,7 +339,18 @@ Action poll() {
   if (inserted != plugged) { plugged = inserted; setPlaying(playing.load()); }
   constexpr Action shortKeys[] = {Action::VolDown, Action::VolUp, Action::Toggle};
   constexpr Action longKeys[] = {Action::Previous, Action::Next, Action::Power};
-  for (unsigned i = 0; i < 3; ++i) {
+  unsigned first=0;
+#ifdef LUXE_BT
+  static PairKeys pair;
+  bool fire;
+  if(pair.poll(!digitalRead(MINUS), !digitalRead(PLUS), now, fire)) {
+    buttons[0].begin(false);
+    buttons[1].begin(false);
+    if(fire) return Action::BluetoothPair;
+    first=2;
+  }
+#endif
+  for (unsigned i = first; i < 3; ++i) {
     Action key = buttons[i].update(!digitalRead(keys[i]), now, shortKeys[i], longKeys[i]);
     if (key != Action::None) { ++presses[i]; return key; }
   }

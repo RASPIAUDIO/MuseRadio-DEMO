@@ -19,6 +19,9 @@ constexpr int SDA_PIN = 18, SCL_PIN = 23;
 constexpr const char* NAME = "Muse Luxe";
 uint32_t physicalFlash();
 unsigned keyCount(unsigned index);
+#ifdef LUXE_VOICE
+bool playHeld();
+#endif
 // Legacy 4 MB profile. LuxeV2.5 mod onoff routes GPIO34 to the SD slot.
 constexpr int DIN = 35, MCLK = 0, ENABLE = 21, JACK = 34, MINUS = 32, PLUS = 19, PLAY = 12;
 constexpr int CODEC = 0x10, BATTERY = 33, PIXEL = 22;
@@ -34,7 +37,7 @@ constexpr int DIN = -1, MCLK = -1, BAT_MONITOR = 33, KNOB_A = 32, KNOB_B = 19, C
 constexpr int IR = 21, OLED = 0x3c, SPDIF = 4, PIXEL = 22;
 #endif
 enum class Action : uint8_t {
-  None, VolDown, VolUp, Previous, Next, Toggle, Power, Preset1, Preset2, Preset3
+  None, VolDown, VolUp, Previous, Next, Toggle, Power, Preset1, Preset2, Preset3, BluetoothPair
 };
 
 // On Luxe and Proto, hold ENABLE low until the caller starts audio.

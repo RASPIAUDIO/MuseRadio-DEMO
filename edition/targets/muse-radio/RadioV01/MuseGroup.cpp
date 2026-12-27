@@ -1,5 +1,8 @@
 #if ENABLE_MUSE_LMS
 #include "MuseGroup.h"
+#ifdef MNCAST_BT
+#include "MnBtProfile.h"
+#endif
 #include "MuseGroupLink.h"
 #include <sendspin/server/server.h>
 #include <atomic>
@@ -331,6 +334,10 @@ void task(void* ptr) {
 // All stop and failure paths clear feeding before tearing down the server.
 bool wakePaused() { return feeding.load(); }
 static bool launch(const char* ip,const char* token,const char* playerId,const char* groupName,uint32_t ticket=0) {
+#ifdef MN_BT_GUEST
+  // Guest discovery and playback run independently in MuseMultiroom.
+  return false;
+#endif
   IPAddress dest;
   const auto local=WiFi.localIP(), mask=WiFi.subnetMask();
   if (WiFi.status()!=WL_CONNECTED || !dest.fromString(ip) || !uint32_t(mask) ||

@@ -75,6 +75,14 @@ http:
         res=await flow.async_configure(res['flow_id'],{'noise_psk':os.environ['LAB_KEY']})
         print('pair',res['type'],res.get('step_id'),res.get('errors'))
         assert res['type']=='create_entry'
+        if os.getenv('LAB_LUXE'):
+            for _ in range(90):
+                if hass.states.async_entity_ids('assist_satellite'):
+                    print('PASS Home Assistant Luxe satellite',flush=True)
+                    await asyncio.sleep(240)
+                    return
+                await asyncio.sleep(.5)
+            raise RuntimeError('Missing Assist satellite')
         # Only the disposable lab instance grants the radio permission.
         entry=res['result']
         hass.config_entries.async_update_entry(entry, options={**entry.options,'allow_service_calls':True})

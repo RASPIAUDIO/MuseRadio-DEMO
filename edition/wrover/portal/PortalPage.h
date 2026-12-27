@@ -43,6 +43,7 @@ summary{cursor:pointer;font-size:1.2rem;font-weight:bold}#scan,#stop{margin-righ
 <div id="ledHelp">Slide to 0 to turn off. Saved on the player.</div>
 <details><summary>LED colors</summary>
 Green · Radio<br>Blue · AirPlay<br>Purple · Sendspin<br>Cyan · LMS<br>
+<span id="btLed" hidden>Sky blue · Bluetooth (flashing while pairing)<br></span>
 Blinking orange · Wi-Fi setup<br>Red · Playback error<br>Pulsing white · Update check or restart
 </details></div>
 <label>Radio presets<select id="preset"></select></label>
@@ -68,6 +69,14 @@ Blinking orange · Wi-Fi setup<br>Red · Playback error<br>Pulsing white · Upda
 <label>Server address (optional)<input id="server" maxlength="63" placeholder="Auto-discover"></label>
 <p id="lstate"></p><button id="apply" disabled>Save LMS settings</button>
 </form></section>
+<section id="bt" hidden><h2>Bluetooth audio</h2>
+<p id="btHelp" hidden>Hold + and − together for 2 seconds or use the button below. Choose the name shown here on your phone, then play audio. Repeat the gesture to disconnect.</p>
+<p id="btState" role="status"></p>
+<button id="btPair">Pair for 2 minutes</button>
+<button id="btClose">Disconnect</button>
+<div id="btKeys"><button data-bt="prev">Previous</button>
+<button data-bt="play">Play</button><button data-bt="pause">Pause</button>
+<button data-bt="next">Next</button></div></section>
 <section id="group" hidden>
 <details><summary>Multiroom</summary>
 <p id="state"></p>
@@ -78,6 +87,18 @@ Blinking orange · Wi-Fi setup<br>Red · Playback error<br>Pulsing white · Upda
 <label id="player">Nearby player<select id="peer"></select></label>
 <button type="button" id="share">Share audio</button>
 </details></section>
+<section id="assist" hidden><h2>Home Assistant</h2>
+<p id="astate"></p>
+<div id="ausb" hidden>
+<label>Microphone<select id="amode"><option value="0">Off</option><option value="1">Hold Play to talk</option><option value="2">Hold Play + local Hey Jarvis</option></select></label>
+<button id="aapply" type="button">Apply</button>
+<button id="akey" type="button">Show pairing key</button>
+<p id="asecret" style="overflow-wrap:anywhere;user-select:all"></p>
+<p>Connect Wi-Fi, enable a mode, then add ESPHome in Home Assistant using the speaker IP and this key. Select an Assist pipeline with speech recognition and speech output.</p>
+</div>
+<p id="awifi">Open USB settings to enable the microphone or see the key.</p>
+<p>Hold Play until cyan, speak and release. Or say “Hey Jarvis” and wait for cyan. Wake detection runs locally. Only the question goes to your configured Assist pipeline.</p>
+</section>
 <section id="pairing" hidden><h2>Sendspin</h2>
 <p>Start pairing in Music Assistant, then request the code here.</p>
 <button id="request" type="button">Show code</button>
@@ -95,6 +116,11 @@ Blinking orange · Wi-Fi setup<br>Red · Playback error<br>Pulsing white · Upda
 const el = id => document.getElementById(id);
 let presets=[], playing=false, busy=false, first=true, hideCode, scanning=false;
 el('pairing').hidden=!window.serialSettingsContext;
+let hideKey,seenMode=-1;
+function hideSecret(){el('asecret').textContent=''}
+window.addEventListener('pagehide',hideSecret);
+el('aapply').onclick=()=>{hideSecret();post('assist',{mode:el('amode').value})};
+el('akey').onclick=()=>post('assist',{mode:3});
 function note(msg,bad=false){el('note').textContent=msg;el('note').className=bad?'bad':''}
 function fill(){
  const p=presets[+el('preset').value]||{};
@@ -113,8 +139,10 @@ function group(g){
  if(document.activeElement!==el('route'))el('route').value=g.route;
  el('scan').textContent=g.scanning?'Cancel search':'Find players';
  el('scan').dataset.command=g.scanning?'cancel':'scan';
- el('scan').hidden=!!(g.sharing||g.receiving);
- el('stop').hidden=!el('scan').hidden;
+ el('route').closest('label').hidden=!!g.guest_only;
+ if(g.guest_only&&!g.receiving)el('state').textContent='Receiver only · Start sharing on another player.';
+ el('scan').hidden=!!(g.guest_only||g.sharing||g.receiving);
+ el('stop').hidden=!(g.sharing||g.receiving);
  el('stop').textContent=g.receiving?'Leave group':'Stop sharing';
  const peers=(g.peers||[]).slice(0,5), list=el('peer');
  const key=JSON.stringify(peers);
@@ -166,6 +194,9 @@ el('installUpdate').onclick=()=>{
  if(!reviewed||reviewed!==offered||busy)return;
  post('update-install',{version:reviewed});
 };
+el('btPair').onclick=()=>post('bluetooth',{command:'pair'});
+el('btClose').onclick=()=>post('bluetooth',{command:'close'});
+for(const b of document.querySelectorAll('[data-bt]'))b.onclick=()=>post('bluetooth',{command:b.dataset.bt});
 async function refresh(){
  const id=++refreshId;
  const reply=await fetch('/status.json',{cache:'no-store'});
@@ -173,12 +204,32 @@ async function refresh(){
  const d=await reply.json(), a=d.audio, net=d.network;
  if(id!==refreshId)return;
  updates(d.update,net.connected);
+ if(d.assist){
+  const v=d.assist;
+  el('assist').hidden=false;
+  el('ausb').hidden=!window.serialSettingsContext;
+  el('awifi').hidden=!!window.serialSettingsContext;
+  if(seenMode!==v.mode){el('amode').value=seenMode=v.mode;hideSecret()}
+  el('akey').disabled=!v.mode;
+  el('astate').textContent=!v.mode?'Microphone off':(v.ready?'Assist ready':'Waiting for Assist')+(v.fault?' · Wake unavailable':v.wake?' · Hey Jarvis local':'');
+ }
  el('light').hidden=!Number.isInteger(d.led);
  if(!el('light').hidden && !el('led').matches(':active')){
   el('led').value=d.led;
   el('brightness').textContent=d.led?d.led+'%':'Off';
  }
  group(d.group);
+ const bt=d.bluetooth;
+ el('bt').hidden=!bt;
+ el('btLed').hidden=!bt;
+ el('btHelp').hidden=!bt||d.model!=='Muse Luxe';
+ if(bt){
+  el('btState').textContent=bt.state+(bt.connected||bt.state==='Pairing'?' · '+bt.name:'');
+  el('btPair').hidden=bt.connected||bt.state==='Pairing';
+  el('btClose').hidden=!el('btPair').hidden;
+  el('btClose').textContent=bt.connected?'Disconnect':'Cancel pairing';
+  el('btKeys').hidden=!bt.connected||!bt.avrcp;
+ }
  el('output').hidden=typeof d.optical!=='boolean'||typeof d.optical_active!=='boolean';
  if(!el('output').hidden){
   const choice=el('optical');
@@ -191,7 +242,7 @@ async function refresh(){
  el('firmware').textContent=d.firmware;
  el('network').textContent=net.joining?'Joining Wi-Fi…':net.connected?'Wi-Fi connected · '+net.ip:net.setup?'Setup network active':'Waiting for Wi-Fi';
  playing=!a.stopped;
- const name={radio:'Radio',squeezelite:'LMS',airplay:'AirPlay',sendspin:'Sendspin'}[a.source]||a.source;
+ const name={bluetooth:'Bluetooth',radio:'Radio',squeezelite:'LMS',airplay:'AirPlay',sendspin:'Sendspin'}[a.source]||a.source;
  el('now').textContent=[name,a.source==='radio'?a.station:'',a.artist,a.title].filter(Boolean).join(' · ');
  el('play').textContent=playing?'Pause':'Play';
  el('lstate').textContent=d.lms.connected?'Connected':d.lms.enabled?'Looking for server…':'Disabled';
@@ -227,6 +278,10 @@ async function post(action,fields){
    if(action==='update-install')el('updateState').textContent='Restarting for update. Keep power connected. Reopen settings after the restart.';
    else await refresh();
    return;
+  }
+  if(action==='assist' && fields.mode===3){
+   clearTimeout(hideKey);el('asecret').textContent=await reply.text();
+   hideKey=setTimeout(hideSecret,30000);return;
   }
   if(action==='pairing'){
    el('code').textContent=(await reply.json()).pin;note('');

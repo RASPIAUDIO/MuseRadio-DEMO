@@ -11,6 +11,9 @@ enum class AudioMode : uint8_t {
 #if ENABLE_MUSE_LMS
   Lms,
 #endif
+#ifdef MNCAST_BT
+  Bluetooth,
+#endif
   Count,
 };
 

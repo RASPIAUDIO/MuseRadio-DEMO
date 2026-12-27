@@ -217,7 +217,7 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
             except (OSError, HTTPException):
                 pass
             time.sleep(.45)
-        raise AssertionError((state.get("audio"), state.get("lms"), http.requests, pins.mark()))
+        raise AssertionError((state.get("audio"), state.get("lms"), state.get("assist"), http.requests, pins.mark()))
 
     def radio(state):
         s = state["audio"]
@@ -252,6 +252,15 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
     print("PASS virtual Wi-Fi, MP3 request, GET /api/system", first["firmware"], first["audio"])
     pins.check_tone({}, RADIO_TONE, "radio")
     pins.check_board()
+    if "bluetooth" in first:
+        bt = first["bluetooth"]
+        assert bt["state"] == "Off" and not bt["connected"] and not bt["avrcp"]
+        assert bt["rate"] == bt["drops"] == 0
+        for cmd in ("play", "prev", "next", "pause", "unknown"):
+            api("/config.json", expected=400, action="bluetooth", command=cmd)
+        assert api()["bluetooth"]["state"] == "Off"
+        print("PASS Bluetooth private boot, disconnected controls rejected")
+        print("Radio RAM at startup", first["lms"]["ram"], "PSRAM", first["lms"]["psram"])
     rev = re.search(r"-b(\d+)-", first["firmware"])
     spectrum = pins.mncast and rev and int(rev[1]) >= 67
     def check_spectrum(playing):
@@ -343,7 +352,11 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         bridge.http("/config.json", action="sound", led=10)
         wait(lambda s: s["led"] == 10 and s["led_rgb"] == 0x001a00)
         print("PASS",first["model"],"LED brightness via HTTP and UART, 0/100/10, invalid input rejected")
-    if getattr(pins, "phrases", None) is not None:
+    if pins.luxe and getattr(pins, "phrases", None) is not None:
+        from luxe_assist import exercise
+        exercise(pins,bridge,api,wait,radio)
+        pins.silent=True
+    elif getattr(pins, "phrases", None) is not None:
         assert first["voice"]["mode"] == 0 and not first["voice"]["capture"]
         api("/config.json", expected=403, action="voice", mode=2)
         def mode(value):
@@ -411,7 +424,7 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         wait(lambda s: s["audio"]["station"] == "Lab AAC" and http.requests.count("/second.aac") > starts)
         suffix = f"-{cycle+1}" if cycle else ""
         pins.check_tone(mark, AAC_TONE, "aac" + suffix, expected_rate=48000)
-        if pins.phrases is not None and cycle == 0:
+        if pins.mncast and pins.phrases is not None and cycle == 0:
             baseline = api()["voice"]
             assert baseline["mode"] == 2 and not baseline["fault"]
             pins.speak = True
@@ -509,6 +522,10 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         pins.check_tone(mark, RADIO_TONE, "airplay-end")
         print("PASS AirPlay handoff and radio restoration")
     final = wait(radio)
+    if "bluetooth" in first:
+        assert final["bluetooth"]["state"]=="Off" and not final["bluetooth"]["drops"]
+        print("Radio RAM at return", final["lms"]["ram"], "PSRAM", final["lms"]["psram"])
+        print("Playback counters", {k:final["audio"][k] for k in ("short_writes","radio_missing_buffers","buffer_events")}, "LMS underruns",final["lms"]["underruns"])
     check_luxe_led("radio", 0x001a00)
     Path("final.json").write_text(json.dumps(final, indent=2))
 
@@ -556,8 +573,8 @@ def main():
     from peripherals import Fixture
     pins = Fixture(args.board == "muse-luxe", args.board == "muse-proto")
     if args.voice:
-        if not pins.mncast or args.optical or args.memory_probe_mib:
-            parser.error("Use --voice on the standalone MnCast DAC build only")
+        if pins.proto or args.optical or args.memory_probe_mib:
+            parser.error("Use --voice on a Muse Luxe or MnCast DAC voice build")
         pins.set_voice(args.voice)
         pins.slot = args.voice_slot
     if args.optical:
@@ -580,7 +597,7 @@ def main():
     http.requests = []
     worker(http.serve_forever)
     cmd = [lab / "esp-emu-1.4.0-x86_64-unknown-linux-gnu/esp-emu",
-           "--chip", "esp32", "--firmware", "test.bin", "--psram-size", f"{args.memory_probe_mib or (8 if args.voice else 4)}M",
+           "--chip", "esp32", "--firmware", "test.bin", "--psram-size", f"{args.memory_probe_mib or (8 if args.voice and pins.mncast else 4)}M",
            "--net", "tap,ifname=muse-lab,net=10.89.0.0/24", "--wifi-auth", "wpa2-psk",
            "--wifi-ssid", SSID, "--wifi-password", PASSWORD, "--cosim-tcp", "127.0.0.1:5604",
            "--uart-tcp", "127.0.0.1:5605", "--batch-size", "30000", "--timeout", "360s"]

@@ -1,4 +1,7 @@
 #include "Portal.h"
+#ifdef MNCAST_BT
+#include "MnBluetooth.h"
+#endif
 #include "PortalPage.h"
 #include "Updates.h"
 #include "MuseWroverProfile.h"
@@ -15,6 +18,9 @@
 
 #include "improv_parser.h"
 #include "serial_settings.h"
+#ifdef LUXE_VOICE
+namespace Luxe {bool command(unsigned op,char* out);}
+#endif
 
 // The USB connector on both boards terminates at the UART bridge. The
 // esp32-wrover serial profile proxies the same page through HTTP loopback.
@@ -299,6 +305,27 @@ void change(const String& action) {
       return;
     }
     ok = voice(number("mode"));
+#endif
+#ifdef LUXE_VOICE
+  } else if (action=="assist") {
+    if (web.client().remoteIP()!=IPAddress(127,0,0,1) || web.hostHeader()!="127.0.0.1" ||
+        !serial_settings_active()) {
+      web.send(403,"text/plain","Open settings over USB to manage the microphone.");
+      return;
+    }
+    String op=web.arg("mode");
+    char secret[45]{};
+    ok=op.length()==1 && op[0]>='0' && op[0]<='5' && Luxe::command(op[0]-'0',secret);
+    if(ok && op=="3") {
+      web.sendHeader("Cache-Control","no-store");
+      web.send(200,"text/plain",secret);
+      explicit_bzero(secret,sizeof secret);
+      return;
+    }
+#endif
+#ifdef MNCAST_BT
+  } else if(action=="bluetooth") {
+    ok=!updating() && MnBt::command(web.arg("command").c_str());
 #endif
   } else if (action == "pairing") {
     // Wi-Fi requests, including ones with forged request headers, must
