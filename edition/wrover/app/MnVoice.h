@@ -67,6 +67,7 @@ static void capture(void*) {
     slot=channel;
     peak=p[channel];
     ++blocks;
+#ifndef MN_BT_COMPACT
     if ((key&3)==Jarvis) {
       // Do not run neural inference on an absent microphone. After a second
       // of digital zero, stop feeding and restart the model on new sound.
@@ -90,6 +91,7 @@ static void capture(void*) {
       for(unsigned i=0;i<160;i++) mono[i]=pcm[2*i+channel];
       if (generation.load()==key) { MuseWake::feed(mono); ++sent; }
     }
+#endif
   }
 }
 static void activate(unsigned next) {
@@ -99,7 +101,9 @@ static void activate(unsigned next) {
   if(next==Probe) esp_rom_gpio_connect_in_signal(GPIO_MATRIX_CONST_ONE_INPUT,I2S0I_DATA_IN15_IDX,false);
   else route(next!=Off);
   running=false;
+#ifndef MN_BT_COMPACT
   MuseWake::set(0,0,epoch);
+#endif
   if(next==Push) ++presses;
   peak=0;
   generation=epoch;
@@ -107,10 +111,15 @@ static void activate(unsigned next) {
 static bool select(int next,bool available) {
   const bool simulate=next==4;
   if(simulate) next=Push;
+#ifdef MN_BT_COMPACT
+  if(next==Jarvis) return false;
+#endif
   if(next<0 || next>2 || (next && !available)) return false;
   if(next && !reader && xTaskCreatePinnedToCoreWithCaps(capture,"mic",8192,nullptr,4,&reader,0,
        MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)!=pdPASS) return false;
+#ifndef MN_BT_COMPACT
   if(next==Jarvis && !MuseWake::start(detect)) return false;
+#endif
   activate(Off);
   Board::pttMode(next==Push,simulate);
   checking=simulate;
@@ -160,7 +169,11 @@ static void status(cJSON *root) {
   cJSON_AddNumberToObject(s,"edges",transitions);
   cJSON_AddNumberToObject(s,"sent",sent);
   cJSON_AddNumberToObject(s,"reason",reason);
+#ifndef MN_BT_COMPACT
   cJSON_AddNumberToObject(s,"queue_max",MuseWake::queuePeak());
+#else
+  cJSON_AddBoolToObject(s,"wake_supported",false);
+#endif
   cJSON_AddBoolToObject(s,"inference",listening());
   cJSON_AddBoolToObject(s,"capture",(generation.load()&3)==Push || (generation.load()&3)==Jarvis);
   cJSON_AddNumberToObject(s,"blocks",blocks);
@@ -168,8 +181,10 @@ static void status(cJSON *root) {
   cJSON_AddNumberToObject(s,"slot",slot);
   cJSON_AddNumberToObject(s,"peak",peak);
   cJSON_AddNumberToObject(s,"hits",hits);
+#ifndef MN_BT_COMPACT
   cJSON_AddNumberToObject(s,"drops",MuseWake::drops());
   cJSON_AddNumberToObject(s,"processed",MuseWake::cancelled());
+#endif
   cJSON_AddBoolToObject(s,"fault",bool(fault));
   cJSON_AddNumberToObject(s,"dma_block",heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_DMA));
 }

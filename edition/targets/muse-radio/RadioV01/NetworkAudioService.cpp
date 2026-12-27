@@ -1,6 +1,9 @@
 #if ENABLE_MUSE_NETWORK_AUDIO
 
 #include "NetworkAudioService.h"
+#ifdef MNCAST_BT
+#include "MnBluetooth.h"
+#endif
 #if ENABLE_MUSE_LMS
 #include "muse_lms.h"
 #include "MuseHTTPClient.h"
@@ -266,6 +269,9 @@ class Stream {
   int64_t queuedUntil = 0;
 };
 
+#ifdef MNCAST_BT
+Stream bluetooth(AudioMode::Bluetooth);
+#endif
 Stream airplay(AudioMode::AirPlay);
 Stream sendspin(AudioMode::Sendspin);
 #if ENABLE_MUSE_LMS
@@ -404,9 +410,24 @@ bool networkAudioAirPlay2Enabled() {
   }
   return enabled != 0;
 }
+#ifdef MNCAST_BT
+// Attach once before either radio task starts, including offline use.
+void MnBt::attach(Audio& audio, const NetworkAudioHooks& hooks) {
+  audioOutput=&audio;
+  events=hooks;
+}
+uint32_t MnBt::acquire(unsigned rate) { return bluetooth.begin(rate); }
+bool MnBt::owns(uint32_t id) { return bluetooth.owns(id); }
+size_t MnBt::write(uint32_t id,const uint8_t* data,size_t n) { return bluetooth.write(id,data,n,25); }
+void MnBt::release(uint32_t id) { if(bluetooth.owns(id)) bluetooth.interrupt(); }
+void MnBt::song(uint32_t id,const char* title,const char* artist) { bluetooth.metadata(id,title,artist); }
+void MnBt::level(uint32_t id,int percent) { bluetooth.volume(id,percent,false); }
+#endif
 void networkAudioBegin(Audio& audio, const char* name, const NetworkAudioHooks& hooks) {
+#ifndef MNCAST_BT
   audioOutput = &audio;
   events = hooks;
+#endif
   const auto mdnsStatus = mdns_init();
   if (mdnsStatus != ESP_OK && mdnsStatus != ESP_ERR_INVALID_STATE) {
     ESP_LOGW("network_audio", "mDNS initialization failed: %s", esp_err_to_name(mdnsStatus));
@@ -444,6 +465,9 @@ void networkAudioBegin(Audio& audio, const char* name, const NetworkAudioHooks& 
 }
 
 void networkAudioCancelPlayback(AudioMode source) {
+#ifdef MNCAST_BT
+  if(source==AudioMode::Bluetooth) { MnBt::cancel(); bluetooth.interrupt(); }
+#endif
 #if ENABLE_MUSE_LMS
   if (source == AudioMode::Lms) {
     lms.interrupt();
@@ -463,6 +487,9 @@ void networkAudioFlushSettings() {
 }
 
 void networkAudioDiagnostics(AudioMode source, NetworkAudioDiagnostics& d) {
+#ifdef MNCAST_BT
+  if(source==AudioMode::Bluetooth) { d={"SBC","A2DP","Bluetooth drops",MnBt::drops()}; return; }
+#endif
 #if ENABLE_MUSE_LMS
   if (source == AudioMode::Lms) {
     d = {muse_lms_codec(), muse_lms_paused() ? "Paused" : "SlimProto", "LMS underruns", muse_lms_underruns()};

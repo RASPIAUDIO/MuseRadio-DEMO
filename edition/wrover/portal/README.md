@@ -1,6 +1,12 @@
-# WROVER settings · MnCast B68 and emulator profiles
+# WROVER settings · MnCast B69 and emulator profiles
 
 Use the original ESP32 UART profile for Muse Luxe, Muse Proto and MnCast. The settings page is self-contained and uses the same controls when opened over Wi-Fi or through the serial configurator. The UART bridge carries settings only. There is no native USB playback or capture on these profiles.
+
+## Bluetooth audio on MnCast
+
+Open **Bluetooth audio → Pair for 2 minutes** in USB or Wi-Fi settings. Select the OLED name on the source device and play a track. The same window is required for a later reconnection. **Disconnect** also closes an unused pairing window.
+
+The page sends `bluetooth` commands `pair`, `close`, `prev`, `play`, `pause` and `next` through the same settings transport. The `bluetooth` object in `/api/system` describes the link. Inspect `audio.source` to distinguish a connected sender from an active stream. Station volume stays independent of the last accepted Bluetooth level, which lasts until disconnect. [Receiver details and test commands](../lab/B69.md)
 
 ## Connection
 

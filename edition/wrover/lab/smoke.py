@@ -332,6 +332,15 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
     print("PASS virtual Wi-Fi, MP3 request, GET /api/system", first["firmware"], first["audio"])
     pins.check_tone({}, RADIO_TONE, "radio")
     pins.check_board()
+    if "bluetooth" in first:
+        bt = first["bluetooth"]
+        assert bt["state"] == "Off" and not bt["connected"] and not bt["avrcp"]
+        assert bt["rate"] == bt["drops"] == 0
+        for cmd in ("play", "prev", "next", "pause", "unknown"):
+            api("/config.json", expected=400, action="bluetooth", command=cmd)
+        assert api()["bluetooth"]["state"] == "Off"
+        print("PASS Bluetooth private boot, disconnected controls rejected")
+        print("Radio RAM at startup", first["lms"]["ram"], "PSRAM", first["lms"]["psram"])
     rev = re.search(r"-b(\d+)-", first["firmware"])
     spectrum = pins.mncast and rev and int(rev[1]) >= 67
     def check_spectrum(playing):
@@ -423,6 +432,42 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         bridge.http("/config.json", action="sound", led=10)
         wait(lambda s: s["led"] == 10 and s["led_rgb"] == 0x001a00)
         print("PASS",first["model"],"LED brightness via HTTP and UART, 0/100/10, invalid input rejected")
+    if ota and "bluetooth" in first:
+        # Only the disposable TLS fixture contains the injected PCM callback.
+        for command, hz, sample_rate, title in (("lab44", 918.75, 44100, "Lab 44"),
+                                                 ("lab48", 1200, 48000, "Lab 48")):
+            saved = api()["audio"]["volume"]
+            mark = pins.mark()
+            bridge.http("/config.json", action="bluetooth", command=command)
+            playing = wait(lambda s: s["audio"]["source"] == "bluetooth"
+                           and s["audio"]["title"] == title and s["audio"]["volume"] == 25)
+            assert playing["bluetooth"]["rate"] == sample_rate
+            assert playing["audio"]["artist"] == "MnCast" and playing["audio"]["codec"] == "SBC"
+            assert playing["led_state"] == "bluetooth"
+            pins.check_tone(mark, hz, command, expected_rate=sample_rate)
+            assert not api()["bluetooth"]["drops"]
+            # The sender does not send a new absolute volume after suspend.
+            for target in (25, 28, 0):
+                if target != 25:
+                    api("/api/sound", volume=target)
+                wait(lambda s: s["audio"]["source"]=="bluetooth" and s["audio"]["volume"]==target)
+                bridge.http("/config.json", action="bluetooth", command="lab-pause")
+                wait(lambda s: radio(s) and s["audio"]["volume"] == saved)
+                bridge.http("/config.json", action="bluetooth", command="lab-resume")
+                resumed = wait(lambda s: s["audio"]["source"]=="bluetooth" and s["audio"]["receiving"])
+                assert resumed["audio"]["volume"] == target and resumed["bluetooth"]["connected"]
+                if target:
+                    pins.check_tone(pins.mark(), hz, "resume-bt-" + command + str(target), expected_rate=sample_rate)
+                else:
+                    pins.check_mute(pins.mark())
+                print("PASS Bluetooth pause and resume without new AVRCP command", sample_rate, target)
+            if sample_rate == 44100:
+                pins.click()
+                wait(radio)
+            api("/config.json", action="bluetooth", command="lab-end")
+            wait(lambda s: radio(s) and s["audio"]["volume"] == saved)
+            pins.check_tone(pins.mark(), RADIO_TONE, "after-" + command)
+            print("PASS injected PCM, title, artist, absolute volume and radio return", sample_rate)
     if getattr(pins, "phrases", None) is not None:
         assert first["voice"]["mode"] == 0 and not first["voice"]["capture"]
         api("/config.json", expected=403, action="voice", mode=2)
@@ -452,27 +497,32 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
             end = wait(lambda s: s["voice"]["mode"] == 0)
             assert end["voice"]["blocks"] == released["voice"]["blocks"] and radio(end)
             print("PASS timed USB bench press, release and automatic disarm", end["voice"])
-        pins.silent = True
-        mode(2)
-        quiet = wait(lambda s: s["voice"]["blocks"] > end["voice"]["blocks"] + 110)
-        assert not quiet["voice"]["hits"] and not quiet["voice"]["fault"]
-        if quiet["voice"].get("rev",0) >= 2:
-            assert not quiet["voice"]["inference"] and quiet["voice"]["sent"] == 0
-            assert not quiet["voice"]["drops"]
-            print("PASS silent input skips wake inference",quiet["voice"])
-        pins.silent = False
-        pins.speak = True
-        try:
-            hit = wait(lambda s: s["voice"]["hits"] or s["voice"]["fault"], 65)
-        finally:
-            pins.speak = False
-            print("Wake diagnostics", api()["voice"], "RX", pins.rx)
-        assert hit["voice"]["hits"] and not hit["voice"]["fault"] and radio(hit)
-        assert not hit["voice"]["drops"]
-        time.sleep(.28)
-        pins.save_screen("wake")
-        Path("wake-mp3.json").write_text(json.dumps(hit, indent=2))
-        print("PASS synthetic Hey Jarvis", hit["voice"], "RAM", hit["lms"]["ram"], "PSRAM", hit["lms"]["psram"])
+        if first["voice"].get("wake_supported", True) is False:
+            bridge.http("/config.json", status=400, action="voice", mode=2)
+            assert not mode(0)["capture"] and radio(api())
+            print("PASS push-to-talk only, unsupported wake command rejected")
+        else:
+            pins.silent = True
+            mode(2)
+            quiet = wait(lambda s: s["voice"]["blocks"] > end["voice"]["blocks"] + 110)
+            assert not quiet["voice"]["hits"] and not quiet["voice"]["fault"]
+            if quiet["voice"].get("rev",0) >= 2:
+                assert not quiet["voice"]["inference"] and quiet["voice"]["sent"] == 0
+                assert not quiet["voice"]["drops"]
+                print("PASS silent input skips wake inference",quiet["voice"])
+            pins.silent = False
+            pins.speak = True
+            try:
+                hit = wait(lambda s: s["voice"]["hits"] or s["voice"]["fault"], 65)
+            finally:
+                pins.speak = False
+                print("Wake diagnostics", api()["voice"], "RX", pins.rx)
+            assert hit["voice"]["hits"] and not hit["voice"]["fault"] and radio(hit)
+            assert not hit["voice"]["drops"]
+            time.sleep(.28)
+            pins.save_screen("wake")
+            Path("wake-mp3.json").write_text(json.dumps(hit, indent=2))
+            print("PASS synthetic Hey Jarvis", hit["voice"], "RAM", hit["lms"]["ram"], "PSRAM", hit["lms"]["psram"])
     elif getattr(pins, "mncast", False) and first.get("optical_active") and "voice" in first:
         bridge.http("/config.json", status=400, action="voice", mode=2)
         assert not api()["voice"]["capture"]
@@ -493,7 +543,7 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         pins.check_tone(mark, AAC_TONE, "aac" + suffix, expected_rate=48000)
         if ota and cycle == 0:
             check_ota_audio(*ota, pins, bridge, wait)
-        if pins.phrases is not None and cycle == 0:
+        if pins.phrases is not None and first["voice"].get("wake_supported", True) and cycle == 0:
             baseline = api()["voice"]
             assert baseline["mode"] == 2 and not baseline["fault"]
             pins.speak = True
@@ -591,6 +641,11 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         pins.check_tone(mark, RADIO_TONE, "airplay-end")
         print("PASS AirPlay handoff and radio restoration")
     final = wait(radio)
+    if "bluetooth" in final:
+        print("Radio RAM at return", final["lms"]["ram"], "PSRAM", final["lms"]["psram"])
+        time.sleep(4)
+        final = wait(radio)
+        print("Radio RAM settled", final["lms"]["ram"], "PSRAM", final["lms"]["psram"])
     check_luxe_led("radio", 0x001a00)
     Path("final.json").write_text(json.dumps(final, indent=2))
 

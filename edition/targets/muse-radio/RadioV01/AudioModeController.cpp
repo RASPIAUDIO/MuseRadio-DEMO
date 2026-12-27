@@ -22,6 +22,9 @@ bool isReceiver(AudioMode mode)
 #if ENABLE_MUSE_LMS
   if (mode == AudioMode::Lms) return true;
 #endif
+#ifdef MNCAST_BT
+  if (mode == AudioMode::Bluetooth) return true;
+#endif
   return mode == AudioMode::AirPlay || mode == AudioMode::Sendspin;
 }
 
@@ -39,6 +42,9 @@ AudioMode chooseMode(uint32_t activeMask)
   if (activeMask & modeBit(AudioMode::Sendspin)) return AudioMode::Sendspin;
 #if ENABLE_MUSE_LMS
   if (activeMask & modeBit(AudioMode::Lms)) return AudioMode::Lms;
+#endif
+#ifdef MNCAST_BT
+  if (activeMask & modeBit(AudioMode::Bluetooth)) return AudioMode::Bluetooth;
 #endif
   if (!s_bypassUsb.load(std::memory_order_relaxed) && (s_waitForUsb || (activeMask & modeBit(AudioMode::UsbAudio)))) return AudioMode::UsbAudio;
   if (activeMask & modeBit(AudioMode::Spotify)) return AudioMode::Spotify;
@@ -192,6 +198,9 @@ const char* audioModeName(AudioMode mode)
     case AudioMode::Sendspin: return "sendspin";
 #if ENABLE_MUSE_LMS
     case AudioMode::Lms: return "squeezelite";
+#endif
+#ifdef MNCAST_BT
+    case AudioMode::Bluetooth: return "bluetooth";
 #endif
     case AudioMode::Count: return "unknown";
     default: return "unknown";

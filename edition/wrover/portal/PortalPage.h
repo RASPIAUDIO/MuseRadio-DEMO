@@ -68,6 +68,13 @@ Blinking orange · Wi-Fi setup<br>Red · Playback error<br>Pulsing white · Upda
 <label>Server address (optional)<input id="server" maxlength="63" placeholder="Auto-discover"></label>
 <p id="lstate"></p><button id="apply" disabled>Save LMS settings</button>
 </form></section>
+<section id="bt" hidden><h2>Bluetooth audio</h2>
+<p id="btState" role="status"></p>
+<button id="btPair">Pair for 2 minutes</button>
+<button id="btClose">Disconnect</button>
+<div id="btKeys"><button data-bt="prev">Previous</button>
+<button data-bt="play">Play</button><button data-bt="pause">Pause</button>
+<button data-bt="next">Next</button></div></section>
 <section id="group" hidden>
 <details><summary>Multiroom</summary>
 <p id="state"></p>
@@ -113,8 +120,10 @@ function group(g){
  if(document.activeElement!==el('route'))el('route').value=g.route;
  el('scan').textContent=g.scanning?'Cancel search':'Find players';
  el('scan').dataset.command=g.scanning?'cancel':'scan';
- el('scan').hidden=!!(g.sharing||g.receiving);
- el('stop').hidden=!el('scan').hidden;
+ el('route').closest('label').hidden=!!g.guest_only;
+ if(g.guest_only&&!g.receiving)el('state').textContent='Receiver only · Start sharing on another player.';
+ el('scan').hidden=!!(g.guest_only||g.sharing||g.receiving);
+ el('stop').hidden=!(g.sharing||g.receiving);
  el('stop').textContent=g.receiving?'Leave group':'Stop sharing';
  const peers=(g.peers||[]).slice(0,5), list=el('peer');
  const key=JSON.stringify(peers);
@@ -166,6 +175,9 @@ el('installUpdate').onclick=()=>{
  if(!reviewed||reviewed!==offered||busy)return;
  post('update-install',{version:reviewed});
 };
+el('btPair').onclick=()=>post('bluetooth',{command:'pair'});
+el('btClose').onclick=()=>post('bluetooth',{command:'close'});
+for(const b of document.querySelectorAll('[data-bt]'))b.onclick=()=>post('bluetooth',{command:b.dataset.bt});
 async function refresh(){
  const id=++refreshId;
  const reply=await fetch('/status.json',{cache:'no-store'});
@@ -179,6 +191,15 @@ async function refresh(){
   el('brightness').textContent=d.led?d.led+'%':'Off';
  }
  group(d.group);
+ const bt=d.bluetooth;
+ el('bt').hidden=!bt;
+ if(bt){
+  el('btState').textContent=bt.state+(bt.connected||bt.state==='Pairing'?' · '+bt.name:'');
+  el('btPair').hidden=bt.connected||bt.state==='Pairing';
+  el('btClose').hidden=!el('btPair').hidden;
+  el('btClose').textContent=bt.connected?'Disconnect':'Cancel pairing';
+  el('btKeys').hidden=!bt.connected||!bt.avrcp;
+ }
  el('output').hidden=typeof d.optical!=='boolean'||typeof d.optical_active!=='boolean';
  if(!el('output').hidden){
   const choice=el('optical');
@@ -191,7 +212,7 @@ async function refresh(){
  el('firmware').textContent=d.firmware;
  el('network').textContent=net.joining?'Joining Wi-Fi…':net.connected?'Wi-Fi connected · '+net.ip:net.setup?'Setup network active':'Waiting for Wi-Fi';
  playing=!a.stopped;
- const name={radio:'Radio',squeezelite:'LMS',airplay:'AirPlay',sendspin:'Sendspin'}[a.source]||a.source;
+ const name={bluetooth:'Bluetooth',radio:'Radio',squeezelite:'LMS',airplay:'AirPlay',sendspin:'Sendspin'}[a.source]||a.source;
  el('now').textContent=[name,a.source==='radio'?a.station:'',a.artist,a.title].filter(Boolean).join(' · ');
  el('play').textContent=playing?'Pause':'Play';
  el('lstate').textContent=d.lms.connected?'Connected':d.lms.enabled?'Looking for server…':'Disabled';

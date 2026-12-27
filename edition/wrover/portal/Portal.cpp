@@ -1,4 +1,7 @@
 #include "Portal.h"
+#ifdef MNCAST_BT
+#include "MnBluetooth.h"
+#endif
 #include "PortalPage.h"
 #include "Updates.h"
 #include "MuseWroverProfile.h"
@@ -299,6 +302,10 @@ void change(const String& action) {
       return;
     }
     ok = voice(number("mode"));
+#endif
+#ifdef MNCAST_BT
+  } else if(action=="bluetooth") {
+    ok=!updating() && MnBt::command(web.arg("command").c_str());
 #endif
   } else if (action == "pairing") {
     // Wi-Fi requests, including ones with forged request headers, must

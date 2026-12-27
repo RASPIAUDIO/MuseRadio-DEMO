@@ -24,6 +24,10 @@
 #include "sendspin_sink.h"
 #if MUSE_WROVER_MNCAST
 #include "MnTracks.h"
+#ifdef MNCAST_BT
+#include "MnBluetooth.h"
+#include "MnBtProfile.h"
+#endif
 #endif
 #if MUSE_WROVER_MNCAST || MUSE_WROVER_LUXE
 #include "MnLight.h"
@@ -67,6 +71,9 @@ void serviceLight(AudioMode mode, bool online, bool active, uint32_t now) {
   using namespace MnLight;
   if (Portal::updating()) lightState=Update;
   else if (!audioReady || !Board::isReady()) lightState=Error;
+#ifdef MNCAST_BT
+  else if (mode==AudioMode::Bluetooth || MnBt::pairing()) lightState=Bluetooth;
+#endif
   else if (!online) lightState=Setup;
   else if (!active) lightState=Idle;
   else if (mode==AudioMode::AirPlay) lightState=Airplay;
@@ -132,6 +139,9 @@ void loadSettings() {
 
 void applyLevel(int v) {
   volume=v;
+#ifdef MNCAST_BT
+  MnBt::observeLevel(v);
+#endif
 }
 #if MUSE_WROVER_MNCAST
 uint32_t trackExpiry=0;
@@ -202,7 +212,17 @@ const NetworkAudioHooks hooks{
     if(source==AudioMode::Lms) {
       lmsGain.begin(volume,0,millis());
       lmsGainGeneration=audioModeGeneration();
-    } else receiver.begin(volume);
+    } else {
+      receiver.begin(volume);
+#ifdef MNCAST_BT
+      // Restore under the gain lock before the first PCM write. Windows
+      // need not send a new absolute volume when resuming the same link.
+      if(source==AudioMode::Bluetooth) {
+        applyLevel(MnBt::resumeLevel(volume));
+        MnBt::rememberLevel(volume);
+      }
+#endif
+    }
   },
   [](AudioMode) {
     if(audioModeCurrent()!=AudioMode::Radio) return;
@@ -218,7 +238,12 @@ const NetworkAudioHooks hooks{
       if(fallback && lmsGain.hasCommand()) return;
       lmsGain.request(muted?0:percent,millis());
       applyLevel(lmsGain.step(volume,millis()));
-    } else applyLevel(receiver.apply(volume,percent,muted));
+    } else {
+      applyLevel(receiver.apply(volume,percent,muted));
+#ifdef MNCAST_BT
+      if(source==AudioMode::Bluetooth) MnBt::rememberLevel(volume);
+#endif
+    }
   },
   [](AudioMode mode,const char* song,const char* performer,const char*) {
     if(audioModeAllows(mode)) labels(song,performer);
@@ -306,12 +331,27 @@ void startServices() {
   networkAudioBegin(player,Board::NAME,hooks);
   muse_lms_start();
 #if MUSE_WROVER_MNCAST
+#ifdef MNCAST_BT
+  // Leave internal memory for the controller, DMA and the OTA worker.
+  // This read-only task never writes preferences or flash.
+  xTaskCreatePinnedToCoreWithCaps(trackTask,"track",8192,nullptr,1,nullptr,1,
+                                  MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+#else
   xTaskCreatePinnedToCore(trackTask,"track",8192,nullptr,1,nullptr,1);
+#endif
 #endif
   onlineStarted=true;
 }
 void control(Board::Action action) {
   using A=Board::Action;
+#ifdef MNCAST_BT
+  if(audioModeCurrent()==AudioMode::Bluetooth) {
+    if(action==A::Next || action==A::Previous) {
+      MnBt::command(action==A::Next?"next":"prev");
+      return;
+    }
+  }
+#endif
   switch(action) {
     case A::VolUp: Portal::sound(min(100,int(volume)+2)); break;
     case A::VolDown: Portal::sound(max(0,int(volume)-2)); break;
@@ -336,7 +376,9 @@ void museAudioProcessOutput(uint8_t source,uint32_t rate,int32_t* pcm,size_t fra
   static int last=-1,previous=-1,previousVolume=-1;
   static uint32_t previousRate=0;
   const int eq=profileId;
+#ifndef MN_BT_GUEST
   MuseGroup::process(source,rate,pcm,frames,player.rawPcmDmaFrames()-DMA_FRAME_NUM);
+#endif
   int level=volume;
   if(eq!=last || rate!=previousRate || previous!=source ||
      (eq==4 && imported.loudness && previousVolume!=level)) {
@@ -356,7 +398,9 @@ void museAudioProcessOutput(uint8_t source,uint32_t rate,int32_t* pcm,size_t fra
   // volume after the shared Multiroom tap for every local stereo output.
   Board::outputGain(volume,pcm,frames);
 #ifdef MNCAST_VOICE
+#ifndef MN_BT_COMPACT
   if (MnVoice::listening()) MuseWake::reference(source,rate,pcm,frames);
+#endif
 #endif
 }
 
@@ -393,6 +437,9 @@ bool sound(int level) {
     volumeDue=millis()+900;
   } else if(audioModeAllows(AudioMode::Lms)) lmsGain.fromDial(level,millis());
   applyLevel(level);
+#ifdef MNCAST_BT
+  if(audioModeAllows(AudioMode::Bluetooth)) MnBt::localLevel(level);
+#endif
   return true;
 }
 bool profile(int id) {
@@ -448,6 +495,9 @@ bool group(const char* command,int index,const char* peer) {
     Multiroom::service(panel,millis());
     return panel.page!=Page::Notice;
   };
+#ifdef MN_BT_GUEST
+  if(!strcmp(command,"scan") || !strcmp(command,"share") || !strcmp(command,"route")) return false;
+#endif
   if(!strcmp(command,"cancel")) { close(panel); return true; }
   if(!strcmp(command,"scan")) {
     if(MuseGroup::isRunning() || MuseGroupLink::listening()) return false;
@@ -484,6 +534,9 @@ bool group(const char* command,int index,const char* peer) {
 }
 
 void status(cJSON* root) {
+#ifdef MNCAST_BT
+  MnBt::status(root);
+#endif
 #ifdef MNCAST_VOICE
   MnVoice::status(root);
 #endif
@@ -533,7 +586,11 @@ void status(cJSON* root) {
     cJSON_AddStringToObject(a,"title",title);
     cJSON_AddStringToObject(a,"artist",artist);
   }
-  cJSON_AddStringToObject(a,"codec",source==AudioMode::Lms?muse_lms_codec():(data.codec?data.codec:""));
+  cJSON_AddStringToObject(a,"codec",
+#ifdef MNCAST_BT
+    source==AudioMode::Bluetooth?"SBC":
+#endif
+    source==AudioMode::Lms?muse_lms_codec():(data.codec?data.codec:""));
   cJSON_AddNumberToObject(a,"input_rate",data.inputRate);
   cJSON_AddNumberToObject(a,"output_rate",data.outputRate);
   cJSON_AddNumberToObject(a,"buffer_events",museRadioGaps());
@@ -568,6 +625,9 @@ void status(cJSON* root) {
     free(snapshot);
   }
   auto* g=cJSON_AddObjectToObject(root,"group");
+#ifdef MN_BT_GUEST
+  cJSON_AddBoolToObject(g,"guest_only",true);
+#endif
   cJSON_AddBoolToObject(g,"enabled",MuseGroupLink::discoverable());
   cJSON_AddBoolToObject(g,"sharing",MuseGroup::isRunning());
   cJSON_AddBoolToObject(g,"receiving",MuseGroupLink::listening());
@@ -584,6 +644,12 @@ void status(cJSON* root) {
 }
 
 void setup() {
+#if defined(MNCAST_BT) && !defined(MN_BT_GUEST)
+  // Keep the existing internal-heap admission thresholds for group setup.
+  // Reserve internal memory for DMA, NVS tasks and the Bluetooth controller.
+  // Larger ordinary allocations prefer PSRAM. Capability requests are unaffected.
+  heap_caps_malloc_extmem_enable(64);
+#endif
   Serial.setRxBufferSize(512);
   Serial.begin(115200);
   Board::begin();
@@ -622,11 +688,23 @@ void setup() {
       labels(m.msg,"");
 #endif
   };
+#ifdef MNCAST_BT
+  MnBt::attach(player,hooks);
+  MnBt::observeLevel(volume);
+#endif
+#ifdef MNCAST_BT
+  audioReady=xTaskCreatePinnedToCoreWithCaps(radioTask,"radio",12288,nullptr,5,nullptr,0,
+                                            MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)==pdPASS;
+#else
   audioReady=xTaskCreatePinnedToCore(radioTask,"radio",12288,nullptr,5,nullptr,0)==pdPASS;
+#endif
 }
 
 void loop() {
   Portal::service();
+#ifdef MNCAST_BT
+  MnBt::service();
+#endif
   const bool online=WiFi.status()==WL_CONNECTED;
   if(!onlineStarted && online && audioReady) startServices();
   if(onlineStarted) {
@@ -666,6 +744,10 @@ void loop() {
     if(MuseGroupLink::externalCode(digits)) Board::display("Sendspin","Pairing code",digits,volume,active);
 #ifdef MNCAST_VOICE
     else if(auto msg=MnVoice::notice()) Board::display("Local mic",msg, "USB to change mode",volume,active);
+#endif
+#ifdef MNCAST_BT
+    else if(MnBt::pairing()) Board::display("Bluetooth","Pair now",MnBt::deviceName(),volume,active);
+    else if(source==AudioMode::Bluetooth) Board::display("Bluetooth",Board::NAME,text,volume,active,who);
 #endif
     else if(!online) Board::display("Wi-Fi setup",Board::NAME,"192.168.4.1",volume,false);
     else Board::display(audioModeName(source),source==AudioMode::Radio?presets[selected].name.c_str():Board::NAME,

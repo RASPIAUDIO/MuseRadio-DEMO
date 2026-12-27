@@ -15,10 +15,16 @@ from aiosendspin.server.server import SendspinServer
 
 async def guest(host, radio, api, wait):
     """Reserve a temporary speaker using the same MR60 protocol as B64."""
-    for channel in (1, 2, 0):
-        api("/config.json", action="group", command="route", index=channel)
-        assert api()["group"]["route"] == channel
-    print("PASS multiroom routing menu")
+    if api()["group"].get("guest_only"):
+        for command in ("route", "scan", "share"):
+            api("/config.json", expected=400, action="group", command=command, index=1)
+        assert not api()["group"]["sharing"]
+        print("PASS receiver-only profile rejects outbound controls")
+    else:
+        for channel in (1, 2, 0):
+            api("/config.json", action="group", command="route", index=channel)
+            assert api()["group"]["route"] == channel
+        print("PASS multiroom routing menu")
     target = (radio, 48930)
     identity = Identity.generate()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as ctrl:
