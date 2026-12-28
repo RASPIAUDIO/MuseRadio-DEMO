@@ -25,7 +25,17 @@ constexpr int ESP_OK=0,pdPASS=1,MALLOC_CAP_8BIT=1,MALLOC_CAP_SPIRAM=2;
 unsigned clockTime=1;
 uint32_t millis(){return clockTime;}
 int idleSteps=0;
-void delay(int i){clockTime+=i;if(i==2 && !idleSteps--)throw 1;}
+namespace Pace {
+bool active=false;
+unsigned missed=0;
+void advance(unsigned ms);
+void submit(const uint8_t*,size_t);
+}
+uint32_t museBtTxMissed(){return Pace::missed;}
+void delay(int i){
+ if(Pace::active) return Pace::advance(i);
+ clockTime+=i;if(i==2 && !idleSteps--)throw 1;
+}
 int BT_CONTROLLER_INIT_CONFIG_DEFAULT(){return 0;}
 void* heap_caps_malloc(size_t n,int){return malloc(n);}
 void* cJSON_AddObjectToObject(...){return nullptr;}
@@ -72,10 +82,15 @@ string trackSeen,artistSeen;
 uint32_t acquire(unsigned hz){assert(hz==44100||hz==48000);if(airplay)return 0;lastHz=hz;inUse=true;return ++opens;}
 bool owns(uint32_t){return inUse;}
 void release(uint32_t){inUse=false;++releases;}
-size_t write(uint32_t,const uint8_t*,size_t n){n=std::min(n,size_t(256));bytes+=n;return n;}
+size_t write(uint32_t,const uint8_t* src,size_t n){
+ n=std::min(n,size_t(256));
+ if(Pace::active) Pace::submit(src,n);
+ bytes+=n;return n;
+}
 void song(uint32_t,const char* t,const char* a){trackSeen=t;artistSeen=a;}
 void level(uint32_t,int v){lastV=v;}
 }
+#include "bt_pacing.inc"
 int main(){
  using namespace MnBt;
  assert(command("pair") && pairing());
@@ -107,7 +122,7 @@ int main(){
  // Audio in this same transport epoch must take over, without another START.
  pcm[1]=7;
  receive(pcm,sizeof pcm);
- idleSteps=245;
+ idleSteps=330;
  try {render(nullptr);}catch(int){}
  assert(!airplay && cancellations==1);
  assert(releases==1 && !inUse && lastHz==44100);
@@ -152,7 +167,7 @@ int main(){
  m.audio_stat.state=ESP_A2D_AUDIO_STATE_STARTED;
  sink(ESP_A2D_AUDIO_STATE_EVT,&m);
  receive(pcm,512);
- idleSteps=245;
+ idleSteps=330;
  try {render(nullptr);}catch(int){}
  assert(opens==2 && bytes==4608 && releases==2 && lastHz==48000);
  cancel();receive(pcm,sizeof pcm);assert(!q->peek());
@@ -184,9 +199,15 @@ int main(){
  automatic(false);service();assert(!pairing());
  assert(command("pair") && showName());
  clockTime+=120001;service();assert(!pairing());
+ for(unsigned chunk=128;chunk<=Pace::maxChunk;chunk+=128)
+   for(unsigned hz:{44100u,48000u}) for(bool fromAirPlay:{false,true})
+     Pace::run(hz,fromAirPlay,chunk);
+ // A stall beyond the reservoir must show up separately from queue drops.
+ Pace::run(48000,true,640,true);
  free(q);puts("PASS simulated IDF callbacks: UTF-8, track change, re-pair, discovery expiry, A2DP, partial writes, rate switch, expiry, title/artist, AVRCP keys, volume, cancel, disconnect");
 }
 """
  (d/'test.cpp').write_text(s)
+ (d/'bt_pacing.inc').write_bytes(Path(__file__).with_name('bt_pacing.inc').read_bytes())
  subprocess.run(['g++','-std=c++20','-DMNCAST_BT=1','-DENABLE_MUSE_LMS=1','-I'+str(d),'-I'+str(base),'-I'+str(base.parent.parent/'targets/muse-radio/RadioV01'),'-fsanitize=address,undefined','-no-pie',str(d/'test.cpp'),'-o',str(d/'t')],check=True)
- subprocess.run([d/'t'],check=True,timeout=5)
+ subprocess.run([d/'t'],check=True,timeout=30)

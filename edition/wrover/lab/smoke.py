@@ -438,6 +438,26 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
         bridge.http("/config.json", action="sound", led=10)
         wait(lambda s: s["led"] == 10 and s["led_rgb"] == 0x001a00)
         print("PASS",first["model"],"LED brightness via HTTP and UART, 0/100/10, invalid input rejected")
+    def check_bt_playout(mark, tone, name, rate):
+        state = wait(lambda s: s["bluetooth"]["playing"] and s["audio"]["receiving"])
+        start = state["bluetooth"]
+        pins.check_tone(mark, tone, name, expected_rate=rate, seconds=2)
+        end = api()["bluetooth"]
+        assert end["playing"] and not end["blocked"]
+        if "dma_missed" in start:
+            assert end["output_frames"] > start["output_frames"]
+            for key in ("dma_gaps", "dma_missed", "drops", "stale"):
+                assert end[key] == start[key], (name, key, start[key], end[key])
+            print("PASS Bluetooth output continuity", name, end["output_frames"]-start["output_frames"], "frames")
+    if bt_airplay:
+        # Compare an identical 48 kHz payload from radio and from AirPlay.
+        saved = api()["audio"]["volume"]
+        mark = pins.mark()
+        bridge.http("/config.json", action="bluetooth", command="lab48")
+        check_bt_playout(mark, 1200, "bt-over-radio", 48000)
+        bridge.http("/config.json", action="bluetooth", command="lab-end")
+        wait(lambda s: radio(s) and s["audio"]["volume"] == saved)
+        pins.check_tone(pins.mark(), RADIO_TONE, "after-bt-radio")
     if ota and "bluetooth" in first:
         # Only the disposable TLS fixture contains the injected PCM callback.
         for command, hz, sample_rate, title in (("lab44", 918.75, 44100, "Lab 44"),
@@ -714,8 +734,7 @@ def check(proc, pins, bridge, http, slim, sendspin, airplay, multiroom, lms_cycl
                     bt = wait(lambda s: s["audio"]["source"] == "bluetooth" and s["bluetooth"]["playing"])
                     assert bt["bluetooth"]["airplay_takeovers"] == 1
                     assert bt["bluetooth"]["pcm_blocks"] > 0 and not bt["bluetooth"]["blocked"]
-                    pins.check_tone(mark, 1200, "bt-over-airplay", expected_rate=48000, seconds=2)
-                    assert api()["bluetooth"]["playing"]
+                    check_bt_playout(mark, 1200, "bt-over-airplay", 48000)
                     bridge.http("/config.json", action="bluetooth", command="lab-end")
                     print("PASS Bluetooth PCM preempted live AirPlay and retained I2S through RTSP teardown")
             else:

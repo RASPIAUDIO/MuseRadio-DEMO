@@ -50,6 +50,14 @@ The player uses metadata from LMS, Sendspin, AirPlay and internet radio. For ICY
 
 Build the private player with `python wrover/lab/voice.py F:/mn67 --public <public-key.der> --version 67` from the edition directory. The private key stays outside the build. Use `--icy` with the smoke test to check the metadata split and inspect `icy.png`. The emulator reads the OLED pages again at mute and resume. The standalone tests in `test_mncast_music.cpp` and `test_mncast_tracks.cpp` exercise the frequency response, text clipping and metadata expiry.
 
+### MnCast B74 Bluetooth pacing checks
+
+Run `python3 -B wrover/lab/test_bt_callbacks.py` and `bash wrover/lab/test_mncast_bt.sh` from `edition` under Linux. The callback test runs the real Bluetooth renderer against a simulated DMA queue of 14 × 192 frames. It holds callbacks for 68–108 ms, delivers the backlog and checks sample ordering and continuity at 44.1 and 48 kHz. A separate 200 ms stall should increment the DMA counters even though the input queue never overflows. These tests do not emulate the Bluetooth radio link.
+
+On a physical player, compare a direct switch from a station with a switch from active AirPlay. Use the same Bluetooth source and programme for both. In `/api/system`, read the `bluetooth` counters before and after each run. `pcm_frames` counts incoming stereo frames and `output_frames` counts accepted playback frames. `drops` tracks full queues and timed-out writes. `stale` counts expired blocks of the active stream. `dma_gaps` and `dma_missed` count gaps and missed DMA descriptors between successful Bluetooth writes. `max_rx_gap_ms` is the longest time between successive callbacks in the same stream since boot. A zero drop count alone cannot establish continuity.
+
+The renderer aims for 136 ms of audio in the existing PSRAM queue at startup. It starts sooner for short blocks filling most of the queue, or after 140 ms for a short clip. This trades a little startup latency for more tolerance of uneven packet delivery. Pairing and digital silence still leave active AirPlay playback alone.
+
 ### MnCast B73 development checks
 
 For the WROVER Bluetooth build, use these additional tests before a hardware run.

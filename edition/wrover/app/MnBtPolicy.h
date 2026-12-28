@@ -7,6 +7,11 @@ namespace MnBt {
 // Decoder callback is the sole producer. Only the I2S task retires blocks.
 // A new stream gets a new ticket even when pause/resume occurs in one tick.
 constexpr unsigned capacity=64, blockBytes=1024;
+// Wait for a bounded amount of *audio*, not a fixed number of callbacks.
+// The SBC decoder can return anything from one frame to a burst of frames.
+// Include one large callback (up to 1152 frames at 44.1 kHz) in the target.
+// The first batch can arrive at t=0, ahead of the following callbacks.
+constexpr unsigned reserveMs=136, maxPrimeMs=140;
 struct Block {
   uint32_t ticket, at;
   unsigned size;
@@ -30,6 +35,23 @@ struct Queue {
   Block* peek() {
     const auto t=tail.load(std::memory_order_relaxed);
     return t==head.load(std::memory_order_acquire)?nullptr:&slots[t%capacity];
+  }
+  // Consumer only. A producer cannot overwrite any of the published slots
+  // below until we advance tail. Never count the next transport's bytes.
+  bool primed(uint32_t ticket,unsigned hz,uint32_t now) const {
+    const auto t=tail.load(std::memory_order_relaxed);
+    const auto length=head.load(std::memory_order_acquire)-t;
+    if(!length || !hz || slots[t%capacity].ticket!=ticket) return false;
+    if(now-slots[t%capacity].at>=maxPrimeMs) return true;
+    unsigned frames=0;
+    for(unsigned i=0;i<length;++i) {
+      const auto& b=slots[(t+i)%capacity];
+      if(b.ticket!=ticket) return false;
+      frames+=b.size/4;
+      // Keep space for the next burst even with unusually small callbacks.
+      if(frames*1000>=hz*reserveMs || i+1>=capacity*3/4) return true;
+    }
+    return false;
   }
   void pop() { tail.fetch_add(1,std::memory_order_release); }
 };

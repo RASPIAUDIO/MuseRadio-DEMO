@@ -17,6 +17,21 @@ int main() {
   ring.push(0,0,bytes,1024); ring.push(1,0,bytes,11);
   assert(!ring.peek());
   assert(!due(UINT32_MAX-2,20) && due(20,20));
+  // Test bytes rather than callback counts. A short tail gets a bounded
+  // wait, even across a clock wrap. A later stream cannot fill this one.
+  ring.push(1,UINT32_MAX-39,bytes,512);
+  assert(!ring.primed(1,44100,99) && ring.primed(1,44100,100));
+  ring.push(2,100,bytes,1024);
+  assert(!ring.primed(2,44100,100));
+  ring.pop(); ring.pop();
+  for(unsigned i=0;i<24;i++) ring.push(2,0,bytes,1024);
+  assert(ring.primed(2,44100,1) && !ring.primed(2,48000,1));
+  ring.push(2,0,bytes,1536);
+  assert(ring.primed(2,48000,1));
+  while(ring.peek()) ring.pop();
+  for(unsigned i=0;i<capacity*3/4;++i) ring.push(3,10,bytes,128);
+  assert(ring.primed(3,48000,10));
+  while(ring.peek()) ring.pop();
   for(unsigned i=0;i<capacity/2;++i) ring.push(1,UINT32_MAX-20,bytes,2048);
   ring.push(1,1,bytes,4);
   assert(ring.lost==1);

@@ -1,6 +1,7 @@
 #ifdef MNCAST_BT
 #include "MnBluetooth.h"
 #include "MnBtPolicy.h"
+#include "AudioPlaybackMonitor.h"
 #include <esp32-hal-bt-mem.h>
 #include <esp_bt.h>
 #include <esp_bt_main.h>
@@ -21,6 +22,7 @@ Queue* q;
 std::atomic<bool> link{}, controller{}, notify{}, started{}, blocked{}, available{};
 std::atomic<unsigned> format{}, sequence{1}, volume{30}, dirty{};
 std::atomic<uint32_t> pcmBlocks{}, takeovers{};
+std::atomic<uint32_t> pcmFrames{}, outputFrames{}, maxRxGapMs{}, dmaGaps{}, dmaMissed{}, stale{};
 std::atomic<uint32_t> window{}, badge{};
 std::atomic<bool> discoverable{};
 bool autoPair=false;
@@ -47,8 +49,14 @@ void receive(const uint8_t* src,uint32_t n) {
   // Bluedroid owns this memory. Never wait for I2S or a station here.
   const auto id=token();
   if(id && src && n && !(n%4)) {
+    static uint32_t previousId, previousAt;
+    const uint32_t now=millis();
+    if(id==previousId && now-previousAt>maxRxGapMs.load()) maxRxGapMs=now-previousAt;
+    previousId=id;
+    previousAt=now;
     ++pcmBlocks;
-    q->push(id,millis(),src,n);
+    pcmFrames+=n/4;
+    q->push(id,now,src,n);
   }
 }
 void clearText() {
@@ -139,29 +147,40 @@ bool key(uint8_t code) {
 }
 void render(void*) {
   uint32_t ticket=0,id=0,last=0,displayed=0;
+  uint32_t lastMissed=0;
+  bool measuring=false;
 
   for(;;) {
     auto active=token();
     if(id && (active!=ticket || !owns(id) || expired(millis(),last))) {
       if(active==ticket && !owns(id)) blocked=true;
       release(id); id=0;
+      measuring=false;
       // A revoked lease must not reclaim the speaker with its queued tail.
       active=token();
     }
     Block* b=q->peek();
     if(!b) { delay(2); continue; }
-    if(!canConsume(*b,active,millis())) { q->pop(); continue; }
+    const uint32_t now=millis();
+    if(!canConsume(*b,active,now)) {
+      if(active && active==b->ticket) ++stale;
+      q->pop();
+      continue;
+    }
     if(!id) {
       // Run teardown here, never on a Bluedroid callback. Idle phones and
       // zero-filled pre-roll should not stop an existing AirPlay session.
       const bool fromAirPlay=audioModeAllows(AudioMode::AirPlay);
+      if(fromAirPlay && !hasSignal(*b)) { q->pop(); continue; }
+      const unsigned hz=format;
+      if(!q->primed(active,hz,now)) { delay(2); continue; }
+      if(token()!=active) { q->pop(); continue; }
       if(fromAirPlay) {
-        if(!hasSignal(*b) || token()!=active) { q->pop(); continue; }
         networkAudioCancelPlayback(AudioMode::AirPlay);
         if(token()!=active || !canConsume(*b,active,millis())) { q->pop(); continue; }
       }
       ticket=active;
-      id=acquire(format);
+      id=acquire(hz);
       if(id && fromAirPlay) ++takeovers;
       if(!id) { blocked=true; q->pop(); continue; }
       displayed=dirty-1;
@@ -182,7 +201,17 @@ void render(void*) {
       if(!n) {
         if(expired(millis(),b->at)) { ++q->lost; break; }
         delay(1);
-      } else off+=n;
+      } else {
+        off+=n;
+        outputFrames+=n/4;
+        const uint32_t missed=museBtTxMissed();
+        if(measuring && missed!=lastMissed) {
+          ++dmaGaps;
+          dmaMissed+=missed-lastMissed;
+        }
+        measuring=true;
+        lastMissed=missed;
+      }
     }
     q->pop();
   }
@@ -306,6 +335,12 @@ void status(cJSON* root){
   cJSON_AddBoolToObject(b,"blocked",blocked);
   cJSON_AddBoolToObject(b,"playing",audioModeAllows(AudioMode::Bluetooth));
   cJSON_AddNumberToObject(b,"pcm_blocks",pcmBlocks);
+  cJSON_AddNumberToObject(b,"pcm_frames",pcmFrames);
+  cJSON_AddNumberToObject(b,"output_frames",outputFrames);
+  cJSON_AddNumberToObject(b,"max_rx_gap_ms",maxRxGapMs);
+  cJSON_AddNumberToObject(b,"dma_gaps",dmaGaps);
+  cJSON_AddNumberToObject(b,"dma_missed",dmaMissed);
+  cJSON_AddNumberToObject(b,"stale",stale);
   cJSON_AddNumberToObject(b,"airplay_takeovers",takeovers);
   cJSON_AddNumberToObject(b,"drops",drops());
   cJSON_AddNumberToObject(b,"rate",format);

@@ -7,6 +7,9 @@
 
 #if ENABLE_MUSE_LMS
 uint32_t museRadioGaps();
+#ifdef MNCAST_BT
+uint32_t museBtTxMissed();
+#endif
 uint32_t museRadioMissedBuffers();
 uint32_t museRadioFillBytes();
 uint32_t museRadioLongestIntervalMs();

@@ -65,6 +65,11 @@ void radioWriteStatus(uint32_t filled) {
 }
 }
 uint32_t museRadioGaps() { return radioGaps.load(); }
+#ifdef MNCAST_BT
+// Read the existing ISR counter. A source must establish its own baseline
+// after its first successful write to exclude inactive and switch intervals.
+uint32_t museBtTxMissed() { return __atomic_load_n(&txMissed, __ATOMIC_RELAXED); }
+#endif
 uint32_t museRadioMissedBuffers() { return radioLostBuffers.load(); }
 uint32_t museRadioFillBytes() { return radioFill.load(); }
 uint32_t museRadioLongestIntervalMs() { return radioMaxGap.load(); }
