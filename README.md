@@ -73,6 +73,10 @@ The OLED shows **artist, scrolling title and a 16-band spectrum**. FIP can suppl
 
 Use the **original 4 MB ESP32-WROVER MnCast** with a USB data cable. The S31, Muse Radio S3, Luxe and Proto use different firmware.
 
+[![USB Configurator with Install MnCast B74 on the left and Open settings over USB on the right](edition/wrover/guide/mncast-b74-installer.png)](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover)
+
+*Already running B74? Choose **Open settings over USB** to edit your stations or change the audio output without reinstalling.*
+
 1. Connect the player to a computer, close serial monitors and open the [MnCast installer](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover) in desktop Chrome or Edge.
 2. Leave **Erase all** unchecked. Select **Install MnCast B74**, choose the USB serial port and confirm the model. The same kind of USB adapter is used on different boards.
 3. Keep power connected until **B74 verified** appears. Wait for startup, then choose **Open settings over USB** and select the port again.
@@ -90,13 +94,23 @@ Use the **original 4 MB ESP32-WROVER MnCast** with a USB data cable. The S31, Mu
 | Change volume | Turn the encoder in **VOL** mode. |
 | Change stations | Hold the encoder for one second for **TUNE**, then turn. Hold again for **VOL**. |
 | Save a station | Select a preset, enter a name and a direct stream URL under **Edit preset**, then choose **Save preset**. There are 18 factory presets. |
-| Adjust sound | Choose **Flat**, **Balanced**, **Warm** or **Speech**. Switch between analog DAC and optical S/PDIF, then restart for an output change. |
+| Adjust sound | Choose **Flat**, **Balanced**, **Warm** or **Speech**. See [Choose the audio output](#choose-the-audio-output) to switch between analog and optical. |
 | Dim the RGB LED | Use **Now playing → Status LED**. The default is 10%. Set it to 0% for off. Expand **LED colors** for the legend. |
 
 ### Two ways to open settings
 
 - **USB** works before Wi-Fi setup. Start the player normally and select [Open settings over USB](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover). Disconnect when done to free the port. USB carries serial configuration on this model, with no USB audio interface.
 - **Wi-Fi** works from a phone or computer on the same network. Open the player's local IP in a browser. If no network is saved, join **MnCast-XXXX** with password **museradio** and open [192.168.4.1](http://192.168.4.1/). If the saved network is unreachable at startup, allow about 24 seconds for setup mode. Use a trusted network.
+
+### Choose the audio output
+
+1. Open settings over USB or Wi-Fi. Under **Now playing → Audio output**, choose **Optical (S/PDIF)** for an optical receiver or **Analog (DAC)** for a line input.
+2. Check **Active now**. If it still shows the previous output, restart MnCast once.
+3. Reopen settings and confirm that **Active now** matches the output you selected.
+
+<img src="edition/wrover/guide/mncast-optical-output.png" width="455" alt="Optical S/PDIF selected while Analog DAC remains active until MnCast restarts">
+
+*Example from the B74 settings simulator, just before restarting.*
 
 ### Stream from other devices
 
