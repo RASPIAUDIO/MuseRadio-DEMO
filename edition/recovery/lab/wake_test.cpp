@@ -22,6 +22,11 @@ int main() {
     assert(verify(cfg | (1u<<17))==v);
     const auto saved=setAutoStart(cfg | (1u<<17),true);
     assert(verify(saved)==v && level(saved)==2 && follow(saved) && autoStart(saved));
+    assert(sound(saved) && sound(cfg)); // old records, either armed or disarmed
+    const auto quiet=setSound(saved,false);
+    assert(!sound(quiet) && autoStart(quiet) && verify(quiet)==v && follow(quiet));
+    assert(setSound(quiet,true)==saved);
+    assert(!sound(setAutoStart(quiet,false)) && !autoStart(setSound(cfg,false)));
   }
   assert(cutoff(4)==128 && cutoff(3)==247 && cutoff(2)==190 && cutoff(1)==232);
   static_assert(trackPolarity(1) && trackPolarity(3) && !trackPolarity(0) && !trackPolarity(2));

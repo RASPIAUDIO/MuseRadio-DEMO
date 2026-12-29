@@ -32,6 +32,17 @@ int main() {
     menu.key(ListKey::Down);
     menu.key(ListKey::Select);
     assert(!menu.editingWakeWord());
+    menu.key(ListKey::Select); // leave Sensitivity
+    menu.key(ListKey::Down);   // Conversation
+    menu.key(ListKey::Down);   // Wake sound
+    assert(menu.values().wakeSound);
+    for (bool enabled : {false,true}) {
+      menu.key(ListKey::Select);
+      assert(menu.editingWakeSound() && !menu.editingWakeWord());
+      menu.key(ListKey::Down);
+      assert(menu.key(ListKey::Select)==SettingsResult::Changed);
+      assert(menu.values().wakeSound==enabled && !menu.values().word && !menu.values().armed);
+    }
   }
-  puts("PASS wake selection, cancellation, confirmation, Off and sensitivity");
+  puts("PASS wake selection, cancellation, confirmation, Off, sensitivity and independent sound");
 }

@@ -6,6 +6,8 @@ namespace MuseHA {
 // Only an explicit on-device choice can persist hands-free listening.
 enum class WakeEdit { Remote, Word, Options };
 unsigned wakeConfig();
+bool setWakeSound(bool enabled);
+unsigned wakeSounds();
 bool wakeArmed();
 bool wakeListening();
 bool micSending();

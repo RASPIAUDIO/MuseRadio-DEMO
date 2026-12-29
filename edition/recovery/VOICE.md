@@ -2,6 +2,19 @@
 
 [Install the current USB build](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) · [Copy the FIP example](fip-assist-en.yaml) · [Main guide](../../README.md)
 
+## B65 · Hear when to speak
+
+With **When heard → Ask Home Assistant**, say your wake word. The Muse plays a short tone as **MIC ON** appears. Ask your question right away. If Assist asks for more information, the next tone tells you when to answer. The tone means the Muse has opened its microphone for a command. Home Assistant may still be verifying the wake word.
+
+**Wake sound** is on by default, including after an upgrade. It follows the listening volume and mute setting. Turning the sound on does not enable the microphone.
+
+- **Radio** · Hold **CHECK** for 1.2 seconds. Open **Voice → Wake sound**. Press the lower dial, turn it to **Off** or **On**, then press it to save.
+- **Wi-Fi or USB** · Close Settings on the Muse. Open **System → Services → Hands-free voice** and change **Wake sound**. The checkbox saves immediately. Leave **Save voice settings** alone unless you also want to change the wake word or its action.
+
+The sound preference survives a restart. Manual push-to-talk, local station shortcuts and the **Stop** command stay silent.
+
+![B65 Voice menu with Wake sound selected and Hey Jarvis armed](../docs/guide/b65/wake-sound.png)
+
 ## B34 · Answer quietly
 
 Wait for **MIC ON**, then answer in your normal voice. A short reply such as “Blue” works when the agent has asked you to choose a color. You can hesitate mid-sentence. About 1.4 seconds of quiet ends your reply. If you say nothing, the radio closes the local capture after 3.6 seconds without sending it.
@@ -16,7 +29,7 @@ If the start of your answer is missing, wait until the spoken question finishes 
 
 Hold the lower station knob to speak, then release it for a single reply. With a paired Assist pipeline you can read the transcript and reply while the radio plays the response audio.
 
-For follow-ups, choose **Ask Home Assistant** in **System → Hands-free voice**, enable **Continuous conversation**, save and hold **VOL** for three seconds. Wait for the red **MIC ON** banner before answering. Tap **CHECK** to cancel. Listening stays enabled across restarts until you disable it or save voice settings over USB or Wi-Fi.
+For follow-ups, choose **Ask Home Assistant** in **System → Hands-free voice**, enable **Continuous conversation**, save and hold **VOL** for three seconds. Wait for the red **MIC ON** banner before answering. Tap **CHECK** to cancel. Listening stays enabled across restarts until you disable it or submit the wake word form over USB or Wi-Fi.
 
 ## B32
 

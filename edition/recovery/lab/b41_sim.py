@@ -1,5 +1,5 @@
-"""B41–B64 integrated bench. Run under unshare -Urn, in an empty directory.
-Usage: b41_sim.py LAB WEB BUILD SEED [seconds] [--jarvis | --jarvis-phrase FILE]
+"""B41–B65 integrated bench. Run under unshare -Urn, in an empty directory.
+Usage: b41_sim.py LAB WEB BUILD SEED [seconds] [--jarvis | --jarvis-phrase FILE [--wake-pause]]
 The optional phrase is synthetic mono PCM at 16 kHz, signed 16-bit little-endian.
 Needs esp-emu, aioesphomeapi, esp-idf-nvs-partition-gen, ffmpeg and aiosendspin.
 No access to a physical radio or a real HA instance. Generates synthetic audio.
@@ -26,12 +26,15 @@ if '--jarvis-phrase' in sys.argv[5:]:
     phrase=Path(sys.argv[sys.argv.index('--jarvis-phrase')+1]).resolve(strict=True)
     assert 0<phrase.stat().st_size<=320000 and phrase.stat().st_size%2==0
 jarvis=phrase is not None or '--jarvis' in sys.argv[5:]
+pause_cue='--wake-pause' in sys.argv[5:]
+if pause_cue and not phrase:
+    raise SystemExit('--wake-pause requires --jarvis-phrase FILE')
 host,radio='10.89.0.1','10.89.0.2'
 starts=ends=sent=covers=queries=0
 peers=[]
 ready=threading.Event()
 
-LAST_BUILD=64
+LAST_BUILD=65
 def releases_from(first):
     return tuple(f'2.0-squeezelite-b{n}' for n in range(first,LAST_BUILD+1))
 
@@ -242,6 +245,26 @@ async def exercise_volume(local):
     await stop()
     print('PASS saved level, slider, mute, pause fade, status fallback, fixed output and radio restore')
 
+def check_paused_cue():
+    # Idle TX can insert silent DMA blocks while waiting for the mic.
+    # Check the emitted waveform independently of the firmware counter.
+    from array import array
+    import wave
+    with wave.open('played-44100-2-32.wav','rb') as wav:
+        assert wav.getframerate()==44100 and wav.getsampwidth()==4 and wav.getnchannels()==2
+        samples=array('i',wav.readframes(wav.getnframes()))
+    if sys.byteorder!='little':
+        samples.byteswap()
+    left=samples[::2]
+    end=next(i+1 for i in reversed(range(len(left))) if left[i])
+    window=left[end-4410:end]
+    tone=window[next(i for i,x in enumerate(window) if x):]
+    assert abs(len(tone)-round(.052*44100))<=3,len(tone)
+    assert tone==samples[2*(end-len(tone))+1:2*end:2]
+    assert sum(a<=0<b for a,b in zip([0]+list(tone),tone))==52
+    assert max(abs(b-a) for a,b in zip(tone,tone[1:]))<320*65536
+    print('PASS continuous 52 ms stereo ready tone with playback paused')
+
 async def run():
     initial=await wait(lambda s:s['ha']['enabled'] and starts and ready.is_set(),90)
     level=initial['audio']['volume']
@@ -286,6 +309,26 @@ async def run():
         if jarvis:
             assert paired['ha']['word']==3 and paired['ha']['armed'] and paired['ha']['detecting']
             print('PASS Hey Jarvis armed in synthetic lab')
+            if initial['firmware'] in releases_from(65):
+                assert paired['ha']['wakeSound'] and paired['ha']['wakeSounds']==0
+                assert b'id="wakeSound"' in advanced
+                for enabled in (False, True):
+                    await asyncio.to_thread(api,'/api/wake',f'sound={int(enabled)}')
+                    h=(await asyncio.to_thread(api))['ha']
+                    assert h['wakeSound'] is enabled and h['word']==3 and h['armed'] and h['detecting']
+                print('PASS wake sound toggle with no change to microphone consent')
+        if pause_cue:
+            ha.button_command(names['Radio stop'])
+            await wait(lambda s:s['audio']['stopped'] and ends==starts)
+            assert not voice_events
+            Path('speak').touch()
+            await wait(lambda s:'stop' in voice_events,90)
+            assert voice_events.count('start')==1 and voice_events.count('audio')>12
+            ha.send_voice_assistant_event(assist_sim.V.VOICE_ASSISTANT_RUN_END,{})
+            state=await wait(lambda s:s['ha']['detecting'] and not s['ha']['listening'])
+            assert state['audio']['stopped'] and state['ha']['wakeSounds']==1
+            assert state['ha']['wakeDrops']==state['audio']['short_writes']==0
+            return
         lms_peer=peers[-1]
         smart = 'screen' in initial['display']
         if smart:
@@ -337,6 +380,8 @@ async def run():
             s=await wait(lambda s:s['audio']['source']=='squeezelite'
                          and s['audio']['input_rate']==44100 and 'audio' in voice_events)
             assert voice_events.count('start')==1 and s['ha']['wakeDrops']==paired['ha']['wakeDrops']==0
+            if initial['firmware'] in releases_from(65):
+                assert s['ha']['wakeSounds']==1
             print('PASS synthetic Hey Jarvis concurrent with LMS start')
             return
         s=await wait(lambda s:s['audio']['source']=='squeezelite' and s['audio'].get('title')=='Grüße aus München')
@@ -379,6 +424,8 @@ async def run():
         if jarvis:
             assert s['ha']['armed'] and s['ha']['detecting']
             assert not voice_events, 'Unexpected voice traffic'
+            if initial['firmware'] in releases_from(65):
+                assert s['ha']['wakeSounds']==0
             if initial['firmware'] in releases_from(42):
                 assert s['ha']['wakeDrops']==paired['ha']['wakeDrops']==0, 'Lost wake frames during LMS handoff'
             print('PASS no voice traffic, wake queue drops',s['ha']['wakeDrops'])
@@ -439,3 +486,5 @@ if __name__=='__main__':
     log=Path('board.log').read_bytes()
     assert log.count(b'Boot reset_reason=')==1 and b'Guru Meditation' not in log
     print('PASS single boot')
+    if pause_cue:
+        check_paused_cue()

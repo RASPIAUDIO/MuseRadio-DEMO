@@ -4,7 +4,9 @@
 
 For Muse Radio ESP32-S3 with Recovery B. This is the Squeezelite application with a small encrypted ESPHome Native API endpoint. There is no second application to install, and no Home Assistant account token is stored on the radio.
 
-B30 introduced [local wake words](VOICE.md). To use Assist hands-free, pair first, select **Ask Home Assistant** and save. On B37, confirm the phrase under **Voice → Wake word** on the Muse or hold **VOL** for three seconds during playback. This choice survives a restart. Saving voice settings over USB or Wi-Fi requires local confirmation again.
+B30 introduced [local wake words](VOICE.md). To use Assist hands-free, pair first, select **Ask Home Assistant** and save. From B37, confirm the phrase under **Voice → Wake word** on the Muse or hold **VOL** for three seconds during playback. This choice survives a restart. Saving the wake word form over USB or Wi-Fi requires local confirmation again.
+
+From B65, listen for a [short tone](VOICE.md#b65--hear-when-to-speak) when **MIC ON** appears. Change **Voice → Wake sound** on the Muse or use the independent **Wake sound** checkbox in System. Neither changes microphone access.
 
 [B34 short answers and pauses](B34.md) · The Muse handles the end of locally buffered hands-free turns and requests no second voice activity detector from Assist. Push-to-talk and live wake verification keep their existing behavior.
 

@@ -1,8 +1,8 @@
 # Muse Radio S3 · Recovery B
 
-**[B64 release notes and test results](B64.md)** · [Illustrated controls](../docs/guide/b62/) · [Install or update](../../README.md#install-b64)
+**[B65 release notes and test results](B65.md)** · [Illustrated controls](../docs/guide/b62/) · [Install or update](../../README.md#install-b65)
 
-From `edition/`, run `python recovery/prepare.py F:/muse64 64` in a fresh directory. B64 disables native Spotify Connect in the unified target and makes USB source selection follow the USB host state. The signed layout and 5 MiB player slot are unchanged. [B63 display and OTA checks](B63.md) still apply.
+From `edition/`, run `python recovery/prepare.py F:/muse65 65` in a fresh directory. B65 adds an optional listening tone for hands-free Assist. It keeps [B64 source selection](B64.md), the signed Recovery B layout and the 5 MiB player slot. [B63 display and OTA checks](B63.md) still apply.
 
 **[Publish a signed OTA release](PUBLISH-OTA.md)** · [B50 Smart Idle and tests](B50.md) · [B49 artwork and station refresh](B49.md) · [B48 calibration and measurements](B48.md) · [B47 release notes and tests](B47.md) · [Sound profile controls](B46.md)
 

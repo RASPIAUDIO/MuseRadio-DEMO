@@ -792,10 +792,18 @@ void monitorTask(void*)
       vTaskDelay(1);
       continue;
     }
-    if (MuseHA::needsClock() && s_audio) {
+    if (MuseHA::needsClock() && s_audio && millis()-MuseMix::lastProgram.load()>55) {
       // No ongoing program audio. Use the existing clock and DMA, never retune it.
-      auto rate=s_audio->museClock();
-      if (rate && MuseHA::render(rate,idle,256,true)) s_audio->museIdleWrite(idle,rate);
+      const auto rate=s_audio->museClock();
+      const bool listening=MuseHA::capturing();
+      // The next mic read can block for 10 ms. Queue 12.5 ms of the
+      // ready tone first, in 256-frame writes. TTS keeps its usual cadence.
+      const uint32_t target=listening ? rate/80 : 256;
+      for (uint32_t n=0;rate && n<target;n+=256) {
+        if (!MuseHA::render(rate,idle,256,true)) break;
+        s_audio->museIdleWrite(idle,rate);
+      }
+      if (listening) pumpNetworkMic();
       vTaskDelay(1);
       continue;
     }

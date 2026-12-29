@@ -1,6 +1,6 @@
 # Muse Radio S3 · User guide
 
-**Unified firmware B64** &nbsp; · &nbsp; [First listen](#first-listen) &nbsp; · &nbsp; [Controls](#controls) &nbsp; · &nbsp; [Settings](#settings) &nbsp; · &nbsp; [More ways to listen](#more-ways-to-listen) &nbsp; · &nbsp; [Updates](#updates) &nbsp; · &nbsp; [Help](#help)
+**Unified firmware B65** &nbsp; · &nbsp; [First listen](#first-listen) &nbsp; · &nbsp; [Controls](#controls) &nbsp; · &nbsp; [Settings](#settings) &nbsp; · &nbsp; [More ways to listen](#more-ways-to-listen) &nbsp; · &nbsp; [Updates](#updates) &nbsp; · &nbsp; [Help](#help)
 
 <p align="center">
   <img src="fip.png" width="31%" alt="FIP playing live with a frequency spectrum and preset 3 highlighted">
@@ -109,6 +109,12 @@ Each volume is independent. To end the session, choose **Stop sharing** on the s
 <summary><strong>Home Assistant · Talk with the lower dial</strong></summary>
 
 Connect a microphone and [pair Home Assistant over USB](../../../recovery/HOME_ASSISTANT.md#connect). From playback, hold the lower dial until **MIC ON**, ask a question and release to send. Tap **✓** to cancel. For hands-free use, choose **Settings → Voice → Wake word** and press to confirm. With a word selected, hold the upper dial for **3 seconds** and release to toggle the wake microphone.
+
+**Listen for the tone.** Say your wake word. When **MIC ON** appears, a short tone tells you the Muse is ready, even if the station is paused. If Assist asks a follow-up question, listen for a second tone. Holding the dial for push-to-talk stays silent.
+
+To turn the tone off, open **Settings → Voice → Wake sound**, press the lower dial, turn it to **Off** and press again. Your microphone stays configured. You can also [change the sound over Wi-Fi or USB](../../../recovery/VOICE.md#b65--hear-when-to-speak).
+
+![Voice settings with Wake sound enabled](../b65/wake-sound.png)
 
 </details>
 

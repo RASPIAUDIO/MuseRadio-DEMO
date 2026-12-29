@@ -47,7 +47,7 @@ def attach(devices):
 async def test(keys, pc, lms):
     state = await b.wait(lambda s: s["lms"]["uptime"] >= 12 and
                          s["lms"]["browser_available"] == lms, 90)
-    assert state["firmware"] == "2.0-squeezelite-b64"
+    assert state["firmware"] in b.releases_from(64)
     assert state["display"]["usb_host"] == pc, state["display"]["usb_host"]
     assert not state["display"]["menu"]
     if "--restore-usb" in sys.argv:

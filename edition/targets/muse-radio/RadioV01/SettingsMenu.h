@@ -63,7 +63,7 @@ struct SettingsValues {
   int timeZone = kDefaultTimeZone;
   MuseEqualizerSettings sound = museBalanced, custom = museFlat;
   int word=0, sensitivity=0, follow=0, action=0;
-  bool armed=false, paired=false, ha=false;
+  bool armed=false, paired=false, ha=false, wakeSound=true;
   // Volume is zero-based in the settings API (0..99 -> 1..100 on the codec).
   int alarmOn=0, hour=7, minute=0, days=0, preset=0, target=33, ramp=2, snooze=1;
   int meters=0, fade=1;
@@ -88,6 +88,8 @@ class SettingsMenu {
   bool editingSpeaker() const;
   void restoreSpeaker(int mode) { values_.speakerMode=mode; ++serial_; }
   bool editingWakeWord() const;
+  bool editingWakeSound() const;
+  void restoreWakeSound(bool on) { values_.wakeSound=on; ++serial_; }
   void snapshot(ListView& out) const;
   const SettingsValues& values() const { return values_; }
   void restoreSound(const MuseEqualizerSettings& sound, const MuseEqualizerSettings& custom) {

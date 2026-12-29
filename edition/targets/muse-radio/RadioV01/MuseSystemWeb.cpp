@@ -214,6 +214,15 @@ void remoteSettings() {
 void saveWake() {
   if (!allow(true)) return;
   if (museUiBusy()) { web.send(409,"text/plain","Exit the radio menu first."); return; }
+  if (web.hasArg("sound")) {
+    const String sound=web.arg("sound");
+    if (web.args()!=1 || (sound!="0" && sound!="1")) {
+      web.send(400,"text/plain","Invalid wake sound");
+      return;
+    }
+    saved(MuseHA::setWakeSound(sound=="1"));
+    return;
+  }
   const String w=web.arg("word"),a=web.arg("action"),s=web.arg("stop");
   const unsigned old=MuseHA::wakeConfig();
   const String l=web.hasArg("level")?web.arg("level"):String(MuseWake::level(old));
@@ -300,6 +309,8 @@ void status() {
     cJSON_AddNumberToObject(ha,"level",MuseWake::level(config));
     cJSON_AddBoolToObject(ha,"verify",MuseWake::verify(config));
     cJSON_AddBoolToObject(ha,"follow",MuseWake::follow(config));
+    cJSON_AddBoolToObject(ha,"wakeSound",MuseWake::sound(config));
+    cJSON_AddNumberToObject(ha,"wakeSounds",MuseHA::wakeSounds());
     cJSON_AddNumberToObject(ha,"replies",MuseHA::replyCount());
     cJSON_AddNumberToObject(ha,"followups",MuseHA::followCount());
     cJSON_AddBoolToObject(ha,"verifyReady",MuseHA::verificationReady());

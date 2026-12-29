@@ -5892,6 +5892,7 @@ static void openSettingsMenu()
   uiSettings.word=MuseWake::keyword(c);
   uiSettings.sensitivity=MuseWake::level(c);
   uiSettings.follow=MuseWake::follow(c);
+  uiSettings.wakeSound=MuseWake::sound(c);
   uiSettings.action=MuseWake::action(c);
   uiSettings.armed=MuseHA::wakeArmed();
   uiSettings.ha=MuseHA::connected();
@@ -6063,6 +6064,7 @@ static void settingsMenuKey(ListKey key)
   const bool wasMulti=settingsMenu.multi.open();
   const bool confirmSpeaker=key==ListKey::Select && settingsMenu.editingSpeaker();
   const bool confirmWord = key==ListKey::Select && settingsMenu.editingWakeWord();
+  const bool editWakeSound = settingsMenu.editingWakeSound();
 #endif
   const SettingsResult result = settingsMenu.key(key);
   if(settingsMenu.tour.active()) { settingsRepaint=true; return; }
@@ -6132,7 +6134,14 @@ static void settingsMenuKey(ListKey key)
     {
       saveMenuSound();
       const auto c=MuseHA::wakeConfig();
-      if(confirmWord || uiSettings.word!=MuseWake::keyword(c) || uiSettings.sensitivity!=MuseWake::level(c) ||
+      if (editWakeSound) {
+        if (uiSettings.wakeSound!=MuseWake::sound(c) && !MuseHA::setWakeSound(uiSettings.wakeSound)) {
+          uiSettings.wakeSound=MuseWake::sound(c);
+          settingsMenu.restoreWakeSound(uiSettings.wakeSound);
+          settingsMenu.setStatus("Save failed");
+          savingShownUntil=millis()+1800;
+        }
+      } else if(confirmWord || uiSettings.word!=MuseWake::keyword(c) || uiSettings.sensitivity!=MuseWake::level(c) ||
          uiSettings.follow!=MuseWake::follow(c)) {
         bool ok=MuseHA::saveWake(uiSettings.word,MuseWake::action(c),MuseWake::stop(c),uiSettings.sensitivity,
                                  uiSettings.word && MuseWake::verify(c),uiSettings.follow,

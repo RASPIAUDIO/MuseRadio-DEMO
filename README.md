@@ -13,16 +13,27 @@
 <p align="center">
   <a href="https://apps.raspiaudio.com/SerialConfig/?device=muse-s3"><img src="edition/docs/guide/install-in-browser.svg" width="440" alt="Install Muse Radio unified firmware or open its USB settings"></a>
   <br>
-  <strong>B64</strong> · <a href="edition/docs/guide/b62/"><strong>Illustrated user guide</strong></a> · <a href="#install-b64">Installation</a> · <a href="https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-64">Release notes</a> · <a href="edition/tools/emulator/README.md">Simulator</a>
+  <strong>B65</strong> · <a href="edition/docs/guide/b62/"><strong>Illustrated user guide</strong></a> · <a href="#install-b65">Installation</a> · <a href="https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-65">Release notes</a> · <a href="edition/tools/emulator/README.md">Simulator</a>
 </p>
 
-### New in B64 · Fewer interruptions, fewer taps
+### New in B65 · Hear when to speak
+
+With [Home Assistant](#connect-home-assistant) connected, say **“Hey Jarvis”** or your chosen wake word. A short tone tells you when the Muse starts listening, whether music is playing or paused. If Assist asks a follow-up question, you’ll hear the tone again when it’s your turn.
+
+**Wake sound** is on by default and follows the radio’s volume and mute settings. Prefer silence? Turn it off in **Settings → Voice → Wake sound**. Your wake word and microphone settings stay the same.
+
+[Set it up on the radio, over Wi-Fi or via USB](edition/recovery/VOICE.md#b65--hear-when-to-speak) · [B65 release notes and tests](edition/recovery/B65.md)
+
+<details>
+<summary>Previous release · B64 · Live radio and USB source selection</summary>
 
 - **Live radio.** Spotify Connect could interrupt a station while reconnecting in the background. B64 disables the native receiver. You can still play Spotify through AirPlay from a compatible device or over USB from your computer.
 - **Source selection.** Tap **✓** to cycle through available sources. On battery or a charger, go straight from Radio to Squeezelite when LMS is available. Connect a computer and USB audio joins the list, even when the computer is silent.
 - **Start-up.** If you saved USB as your preferred source and leave your computer behind, the Muse starts on Radio. Connect your computer before the next start and your USB preference applies again.
 
 **On our test Muse** · During 30 minutes of FIP with Hey Jarvis enabled, the audio output counter recorded zero underruns. The previous 30-minute test with Connect running recorded four. [See the measurements and test conditions](edition/recovery/B64.md#two-30-minute-runs-on-the-same-muse).
+
+</details>
 
 **Learn the controls on your Muse** · Hold **✓ for 1.2 seconds**, turn the lower dial to **Button guide** and press it. Six short tips walk you through tuning, volume, favourites, settings and updates. [See the buttons](edition/docs/guide/b62/#controls) · [Watch the Wi-Fi update steps](https://apps.raspiaudio.com/MuseRadio/SqueezeliteEdition/buttons/index.html#update)
 
@@ -58,7 +69,7 @@
 
 | I want to… | Go straight to |
 | --- | --- |
-| Listen for the first time | [Install](#install-b64) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
+| Listen for the first time | [Install](#install-b65) · [Connect to Wi-Fi](#connect-to-wi-fi) · [Save a station](#save-a-station-to-a-button) |
 | Use the radio without a computer | [Buttons and dials](#front-panel) · [Settings](#settings-on-the-radio) · [Remote](#muse-infrared-remote) |
 | Choose how to listen | [Sources and server requirements](#what-you-can-play) · [USB audio](#usb-speaker-and-microphone) · [AirPlay and Sendspin](#set-up-airplay-and-sendspin) · [LMS](#connect-lyrion-music-server) |
 | Change the sound or screen | [EQ, loudness and volume](#volume-and-sound) · [Artwork and meters](#screen-and-meters) · [Source switching](#what-happens-when-someone-starts-streaming) |
@@ -72,7 +83,7 @@
 
 **Since B37** · [Confirm a wake word on the radio](#local-wake-word) to start listening, including during USB playback. The Muse remembers your choice after restart. A small microphone icon shows when detection is local or the microphone is in use. Stalled internet stations such as FIP now reconnect automatically.
 
-> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B64. Confirm a wake word saved before B37 once on the radio.
+> **Upgrading from B24 through B37?** Check [Settings → System](#updates-and-recovery) for the signed update. Installation waits for your approval. Hold the lower dial for 1.5 seconds, release and tap it again within 12 seconds to install B65. Confirm a wake word saved before B37 once on the radio.
 
 ## What you can play
 
@@ -135,11 +146,11 @@ Use your own logo or photo for the first two seconds after power-on.
 
 <a id="install-b62"></a>
 
-## Install B64
+## Install B65
 
 **Already have the firmware?** Start the Muse normally and use **Open settings over USB**. Changing a preset, connecting to Wi-Fi or pairing Home Assistant does not require another flash.
 
-1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B64** above **Muse Radio unified firmware**. Connect a USB data cable.
+1. Back up your radio. Open the [USB installer in desktop Chrome](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3) and check for **B65** above **Muse Radio unified firmware**. Connect a USB data cable.
 2. Power the radio off. Use the tip of a plastic pen refill to gently hold the hidden **BOOT** button inside the headphone jack. Power on, then release the button. The installer shows the gesture.
 3. Leave **Erase all** unchecked. Click **Install Muse Radio unified firmware** and choose the ESP32-S3 bootloader port. Wait for verification before disconnecting.
 4. Restart normally. For USB settings, reconnect to the running **Muse Radio**. The serial port can change after flashing.
@@ -231,7 +242,7 @@ Hold **CHECK** for 1.2 seconds. Turn the lower dial to move and press it to sele
 | **Sources** | Choose Radio, USB audio (when connected), Squeezelite or Last used at start-up. Optionally return to radio when LMS, AirPlay or Sendspin stops, or when the USB cable is pulled. Enable Source fade for softer transitions. |
 | **Sleep timer** | Mute and turn the screen off after 15 to 90 minutes |
 | **Audio** | Amp mode, sound profile, equalizer, loudness, ten band gains and diagnostics |
-| **Voice** | Confirm a wake word to enable local detection. Choose Off to disable it. The Muse remembers both choices. You can also adjust sensitivity and conversation here. |
+| **Voice** | Confirm a wake word to enable local detection. Choose Off to disable it. The Muse remembers both choices. You can also adjust sensitivity, conversation mode and the wake sound here. |
 | **System** | Check for updates, restart, forget Wi-Fi. Press twice to confirm. |
 | **About** | Firmware, IP address, Wi-Fi, battery, memory, CPU frequency, uptime and LMS server |
 | **Alarm clock** | Schedule a station or chime, choose the volume and set fade-in and snooze |
@@ -374,7 +385,7 @@ To play on two speakers directly, use [Multiroom](#play-on-two-muse-radios). For
 
 **Experimental since B60** · Share an internet station or USB speaker audio over the same trusted Wi-Fi. Only the sender needs the station URL or a connection to the computer. Each Muse starts independently.
 
-1. Update both radios to B64 and turn both volumes down. Start playback on the first Muse.
+1. Update both radios to B65 and turn both volumes down. Start playback on the first Muse.
 2. Hold **✓** on the first Muse until Settings opens. Use the lower dial to open **Multiroom → Share with...** and choose the other Muse. The listener joins without a code or a click. If you have several speakers, match the short name at the top of the other Muse’s Multiroom menu.
 3. Tap **✓** to leave the menu. To end playback together, open **Multiroom** and choose **Stop sharing** or **Leave group**. **Each volume is independent. Muting the sender can leave the other speaker playing.**
 
@@ -533,7 +544,11 @@ On **Recovery B with B26 through B37 installed**, hold **OK** for about two seco
 
 **On the radio**, hold **CHECK** for 1.2 seconds, open **Voice → Wake word**, press the lower dial to edit, turn it and press it to confirm. Tap **CHECK** to return to playback. Detection starts automatically and survives a restart. Confirming the same word works too, including a word saved with older firmware. Choose **Off** to forget the word. Holding **VOL** for three seconds toggles listening without changing the word and saves that choice.
 
-The microphone with two turquoise arrows indicates local detection. A red microphone indicates Sendspin microphone sharing, a recent audio transmission to Assist or a USB host using the microphone. USB speaker playback alone does not require the red microphone. A remote voice settings save over Wi-Fi or USB always requires a new local confirmation.
+The microphone with two turquoise arrows indicates local detection. A red microphone indicates Sendspin microphone sharing, a recent audio transmission to Assist or a USB host using the microphone. USB speaker playback alone does not require the red microphone. Saving the wake word form over Wi-Fi or USB requires a new local confirmation.
+
+**[Wake sound from B65](edition/recovery/VOICE.md#b65--hear-when-to-speak)** · Say your wake word and listen for a short tone when **MIC ON** appears. You can start speaking immediately. If Assist asks a follow-up question, wait for the next tone. To silence it, choose **Settings → Voice → Wake sound → Off** or untick **Wake sound** under **System → Services → Hands-free voice** over Wi-Fi or USB. That switch saves immediately and leaves the microphone setting alone.
+
+![B65 Voice menu with Wake sound enabled for Hey Jarvis](edition/docs/guide/b65/wake-sound.png)
 
 **Try a voice shortcut without a home server.** Connect a compatible microphone to the Muse. The radio runs microWakeWord locally with one selected phrase at a time.
 
@@ -548,7 +563,7 @@ The microphone with two turquoise arrows indicates local detection. A red microp
 | **Sensitivity** | Start with **Standard**. Try **More sensitive** or **Most sensitive** for quiet voices. Check for false triggers from music or TV. |
 | **Say “Stop”** | Off, during a hands-free Assist exchange, or also during playback. Stop cancels a spoken reply, pauses LMS or a supported Sendspin group, stops live radio until unmute, or silences other sources locally. |
 | **Echo cancellation** | Helps the local detector hear you over the speaker. If music masks the phrase, reduce playback volume or move the microphone closer. |
-| **Voice menu on the radio** | Check microphone status and adjust the word, sensitivity or conversation mode. Use System for the trigger action and verification options. |
+| **Voice menu on the radio** | Check microphone status and adjust the word, sensitivity, conversation mode or wake sound. Use System for the trigger action and verification options. |
 
 | Choose sensitivity | Optional Assist verification |
 | --- | --- |
@@ -643,7 +658,7 @@ For spoken announcements, use a reachable local Home Assistant URL. The Muse acc
 
 ## Updates and recovery
 
-**Install B64 over Wi-Fi or USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-64). On an older layout, [install B64 over USB](#install-b64). Leave **Erase all** off to preserve compatible settings.
+**Install B65 over Wi-Fi or USB.** Radios with signed Recovery B (B24 or later) can [update over Wi-Fi](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/muse-b-65). On an older layout, [install B65 over USB](#install-b65). Leave **Erase all** off to preserve compatible settings.
 
 **Signed Wi-Fi updates** — The player checks for a newer signed release on GitHub about 30 seconds after startup, then daily, with a retry after an hour on network failure. Use **Settings → System** to check manually. A lookup never authorizes an installation.
 
@@ -716,7 +731,7 @@ For a quick check, open **Settings → Audio → Diagnostics**. Without a config
 | Internet radio | Direct MP3 or AAC streams. Public directory results can be unsupported or temporarily offline. |
 | USB speaker | Stereo PCM, 16-bit / 44.1 kHz. Device volume and mute synchronization tested on Windows. |
 | LMS | MP3, AAC, ALAC, PCM, WAV, AIFF, FLAC, Ogg FLAC, Ogg Vorbis and Ogg Opus. The stereo player targets up to 24-bit / 96 kHz with 32-bit processing and I²S slots feeding the ES8388. |
-| Network services | Codec, rate, timing and metadata depend on the protocol and sender. Native Spotify Connect is disabled in B64. |
+| Network services | Codec, rate, timing and metadata depend on the protocol and sender. Native Spotify Connect has been disabled since B64. |
 
 LMS can transcode a file based on the container, server rules or other players in a group. Check the **codec** and **input rate** in diagnostics instead of inferring them from a filename. In earlier tests, native MP3 passed and LMS converted AAC in M4A to FLAC. WAV and AIFF end-of-track tests checked the final frames at 16 and 24 bits. [Playback tests and their limits](edition/MUSE-RESULTS.md)
 
@@ -736,16 +751,17 @@ Thanks to [maito78](https://github.com/maito78/MuseRadio-DEMO/tree/beta22-ui) fo
 
 ```powershell
 cd edition
-python recovery/prepare.py F:/muse64 64
+python recovery/prepare.py F:/muse65 65
 ```
 
-This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B64 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-64) preserves the released source.
+This creates the player. A USB distribution also needs a Recovery pinned to that exact image. Read the [layout B guide](edition/recovery/README.md) and [release procedure](edition/recovery/PUBLISH-OTA.md) before packaging. The [B65 firmware tag](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/muse-b-65) preserves the released source.
 
 [Radio firmware](edition/targets/muse-radio/) · [USB transport](edition/common/serial/) · [Radio & more r35](https://github.com/RASPIAUDIO/MuseRadio-DEMO/tree/radio-and-more)
 
 <details>
 <summary>Release notes and test records</summary>
 
+- [B65 · Wake sound for hands-free Assist](edition/recovery/B65.md)
 - [B64 · Live radio continuity and automatic USB availability](edition/recovery/B64.md)
 - [B63 · Black background, radio startup and update confirmation](edition/recovery/B63.md)
 - [B62 · New display, spectrum measurements and button guide](edition/recovery/B62.md) · [B61 guide development](edition/recovery/B61.md)

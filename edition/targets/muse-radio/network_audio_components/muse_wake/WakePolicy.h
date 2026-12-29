@@ -15,6 +15,10 @@ constexpr bool follow(unsigned c) { return c&(1u<<17); }
 // One NVS write commits the word and the listener's choice together. Earlier
 // firmware and remote settings have no local enable bit.
 constexpr unsigned localEnable = 1u << 18;
+// Inverted so records from B64 and earlier get the ready tone by default.
+constexpr unsigned soundOff = 1u << 19;
+constexpr bool sound(unsigned c) { return !(c & soundOff); }
+constexpr unsigned setSound(unsigned c,bool on) { return on ? c & ~soundOff : c | soundOff; }
 constexpr bool autoStart(unsigned c) { return keyword(c) && (c & localEnable); }
 constexpr unsigned setAutoStart(unsigned c, bool enable) {
   return (c & ~localEnable) | (enable && keyword(c) ? localEnable : 0u);
@@ -66,7 +70,7 @@ struct Endpoint {
     return sample;
   }
   int32_t dc=0;
-  Decision update(const int16_t* block) {
+  Decision update(const int16_t* block,bool cueEcho=false) {
     if (++frames>=limit) return Drop;
     // Remove DC and low rumble for the detector only. The voice path keeps
     // the original PCM. Use a fixed-point 80 Hz high-pass at 16 kHz.
@@ -75,7 +79,10 @@ struct Endpoint {
       const int raw=block[i];
       const unsigned magnitude=unsigned(raw<0 ? -raw : raw);
       if (magnitude>peak) peak=magnitude;
-      const int sample=raw-dc/32;
+      // When the ready tone dominates, average half a cycle apart to
+      // cancel it but keep speech onset in the same 10 ms block.
+      const int detector=cueEcho ? (raw+block[i<8 ? i+8 : i-8])/2 : raw;
+      const int sample=detector-dc/32;
       dc+=sample;
       sum+=unsigned(sample<0 ? -sample : sample);
     }

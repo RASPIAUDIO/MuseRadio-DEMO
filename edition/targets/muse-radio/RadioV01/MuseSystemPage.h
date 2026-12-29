@@ -130,9 +130,12 @@ R"HTML(<h3>Sendspin Duplex</h3>
 </div>
 <p>Hold the station knob until MIC ON appears. Keep holding while you speak and release to send. Limit 15 seconds. Tap CHECK to cancel. Choose your Assist pipeline in Home Assistant.</p>
 <p>Choose <b>Settings → Actions</b> and select HA shortcut 1, 2, 3 or CHECK to send the corresponding Home Assistant hold event. Set the Music Assistant player entity and station URIs in Home Assistant to play stations. Allow device actions for playback. Short taps keep their usual functions.</p>
-<form id="wakeForm">
 <h3>Hands-free voice · microWakeWord</h3>
 <output id="wakeState" aria-live="polite"></output>
+<label><input id="wakeSound" type="checkbox" disabled> Wake sound</label>
+<small>Play a short tone when Assist starts listening hands-free. Saves immediately without changing microphone access.</small>
+<output id="wakeSoundResult" aria-live="polite"></output>
+<form id="wakeForm">
 <label>Wake word <select id="wakeWord"><option value="0">Off</option><option value="1">Okay Nabu</option><option value="2">Hey Mycroft</option><option value="3">Hey Jarvis</option></select></label>
 <label>Sensitivity <select id="wakeLevel"><option value="0">Standard</option><option value="1">More sensitive</option><option value="2">Most sensitive</option></select></label>
 <small>Higher sensitivity may also pick up speech from music or TV.</small>
@@ -354,6 +357,10 @@ R"HTML( const l=d.lms;
    value('sleepLeft',d.display.menu?'Exit Settings on the radio before saving.':d.display.remaining?'Sleep in '+Math.ceil(d.display.remaining/60)+' min':'Sleep timer off');
  }
  by('haUsb').hidden=!ha?.usb;
+ if (!wakeSoundBusy) {
+   wakeSound.checked=!!ha?.wakeSound;
+   wakeSound.disabled=!!d.display?.menu||typeof ha?.wakeSound!=='boolean';
+ }
  if (!loaded) {
    by('wakeWord').value=ha?.word??0;by('wakeAction').value=ha?.action??0;by('wakeStop').value=ha?.stop??1;
    by('wakeLevel').value=ha?.level??0;by('wakeVerify').checked=!!ha?.verify;by('wakeFollow').checked=!!ha?.follow;
@@ -452,6 +459,21 @@ for(const op of ['Learn','Save','Cancel','Clear','Reset'])action('ir'+op,async()
  note('irResult',op==='Save'?'Key saved.':op==='Reset'||op==='Clear'?'Assignment cleared.':'');
  await refresh();
 },'irResult');
+const wakeSound=by('wakeSound');
+let wakeSoundBusy=false;
+wakeSound.onchange=async()=>{
+ wakeSoundBusy=wakeSound.disabled=true;
+ try {
+   await request('/api/wake',{sound:+wakeSound.checked});
+   note('wakeSoundResult','Saved.');
+ } catch(e) {
+   wakeSound.checked=!wakeSound.checked;
+   note('wakeSoundResult',e.message,true);
+ } finally {
+   wakeSoundBusy=false;
+   await refresh();
+ }
+};
 function wakeHelp(){
  const enabled=by('wakeWord').value!=='0', assist=by('wakeAction').value==='0';
  by('wakeLevel').disabled=!enabled;

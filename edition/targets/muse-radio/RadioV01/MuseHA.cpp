@@ -11,6 +11,7 @@
 #define MUSE_HA_TEXT(x) MUSE_HA_TEXT_(x)
 #endif
 #include "MuseHASpeech.h"
+#include "MuseWakeSound.h"
 #include "MuseDuplex.h"
 #include <Arduino.h>
 #include <WiFi.h>
@@ -50,6 +51,13 @@ constexpr unsigned defaults=MuseWake::pack(0,0,1);
 std::atomic<unsigned> replies{0},followups{0};
 std::atomic<bool> continuing{false};
 std::atomic<unsigned> prefsWake{defaults},eventWake{0};
+WakeSound cue{}; // audioLock, shared by the program and idle renderers
+std::atomic<bool> cueActive{false};
+std::atomic<unsigned> cueCount{0};
+void startWakeSound() {
+  cue={};
+  cueActive=MuseWake::sound(prefsWake);
+}
 std::atomic<bool> armed{false}, sampling{false},automatic{false},screenOk{false};
 unsigned epoch=1,mask=0;
 Timers timers{};
@@ -126,7 +134,7 @@ void discardMic() {
 void release(const char* reason) {
   {
     std::lock_guard<std::mutex> guard(audioLock);
-    phase=Stage::Idle; quick=false; historyBytes=0; overlay={}; overlayClock=false;
+    phase=Stage::Idle; quick=false; historyBytes=0; overlay={}; overlayClock=false; cueActive=false;
     lastTurn=millis(); wakeMask(0); local={}; automatic=false; continuing=false;
     discardMic();
     audio->clear();
@@ -148,6 +156,15 @@ unsigned timerCount() { std::lock_guard<std::mutex> guard(uiLock); return timers
 bool capturing() { return (phase==Stage::Holding || phase==Stage::AutoCapture ||
       (quick && (phase==Stage::Starting || phase==Stage::Sending || phase==Stage::Pending))) && !abortRun && configured && subscribed && millis()-pressedAt<15000U; }
 unsigned wakeConfig() { return prefsWake; }
+unsigned wakeSounds() { return cueCount; }
+bool setWakeSound(bool enabled) {
+  std::lock_guard<std::mutex> guard(audioLock);
+  const unsigned value=MuseWake::setSound(prefsWake,enabled);
+  if (value==prefsWake) return true;
+  if (!writeWake(value)) return false;
+  prefsWake=value; // Sound alone never changes microphone consent or the model.
+  return true;
+}
 bool wakeArmed() { return armed; }
 bool wakeListening() { return sampling; }
 bool micSending() {
@@ -161,7 +178,8 @@ bool saveWake(unsigned w,unsigned a,unsigned s,unsigned l,unsigned v,unsigned fo
   std::lock_guard<std::mutex> guard(audioLock);
   const bool enable=w && (edit==WakeEdit::Word ||
       (edit==WakeEdit::Options && armed && w==MuseWake::keyword(prefsWake)));
-  const unsigned value=MuseWake::setAutoStart(MuseWake::pack(w,a,s,l,v)|(follow<<17),enable);
+  const unsigned options=MuseWake::setSound(MuseWake::pack(w,a,s,l,v)|(follow<<17),MuseWake::sound(prefsWake));
+  const unsigned value=MuseWake::setAutoStart(options,enable);
   if (enable && !MuseWake::start(hit)) return false;
   if (!writeWake(value)) return false;
   disarm();
@@ -192,6 +210,7 @@ void hit(unsigned stamp,unsigned event) {
     wakeMask(0); local.converter=converter;
     automatic=true; abortRun=false; pressedAt=lastTurn=millis();
     quick=true; phase=Stage::Pending;
+    startWakeSound();
     show("MIC ON   CHECK exits");
     return;
   }
@@ -220,6 +239,7 @@ void hit(unsigned stamp,unsigned event) {
   endpoint={};
   phase=Stage::AutoCapture;
   if (MuseWake::stop(prefsWake)) wakeMask(MuseWake::Stop);
+  startWakeSound();
   show("MIC ON   Speak now   CHECK exits");
 }
 }
@@ -270,7 +290,7 @@ unsigned serviceWake(bool visible,bool audible) {
 }
 
 bool needsClock() {
-  return (phase==Stage::Speaking || phase==Stage::Drain || overlayClock) && millis()-lastMusic.load()>55;
+  return (phase==Stage::Speaking || phase==Stage::Drain || overlayClock || cueActive) && millis()-lastMusic.load()>55;
 }
 void voiceDown() {
   std::lock_guard<std::mutex> guard(audioLock);
@@ -333,7 +353,8 @@ void microphone(const uint8_t* stereo,size_t bytes,bool native48) {
     memcpy(audio->mic+audio->writeMic,local.block,sizeof(local.block));
     audio->writeMic+=160;
     if (quick) return;
-    switch (endpoint.update(local.block)) {
+    const bool cueEcho=!endpoint.started && cue.echo(local.block,endpoint.frames);
+    switch (endpoint.update(local.block,cueEcho)) {
       case MuseWake::Endpoint::More: break;
       case MuseWake::Endpoint::Drop: cancel(); break;
       case MuseWake::Endpoint::Send:
@@ -348,7 +369,18 @@ bool render(uint32_t rate,int32_t* stereo,size_t frames,bool idle) {
   std::lock_guard<std::mutex> guard(audioLock);
   if (phase==Stage::Idle) return false;
   if (!idle) lastMusic=millis();
-  else if (!needsClock() || (!overlayClock && !audio->queued())) return false;
+  else if (!needsClock() || (!cueActive && !overlayClock && !audio->queued())) return false;
+  if (cueActive) {
+    // Never replay a stale cue after cancellation, a stalled clock or a reply.
+    if (capturing() && rate && frames && millis()-pressedAt<250) {
+      if (!cue.time) ++cueCount;
+      cue.render(rate,stereo,frames);
+      if (cue.time>=WakeSound::length) cueActive=false;
+      return true;
+    }
+    cueActive=false;
+    if (idle && !overlayClock && !audio->queued()) return false;
+  }
   if (phase==Stage::Broadcast) {
     if (overlay.done()) return false;
     overlay.mix(rate,stereo,frames,idle);
@@ -494,6 +526,7 @@ struct Session {
     ++rounds; ++followups;
     pressedAt=lastTurn=millis();
     phase=Stage::AutoCapture;
+    startWakeSound();
     show("MIC ON   Reply now   CHECK exits");
     return true;
   }

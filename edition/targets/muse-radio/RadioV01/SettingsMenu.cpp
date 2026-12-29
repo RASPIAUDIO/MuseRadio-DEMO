@@ -9,7 +9,7 @@ enum Item : int {
   I_CALIBRATION,
   I_PORTAL, I_STARTUP, I_RADIO_AFTER_LMS, I_SCREEN, I_SOURCES, I_SYSTEM, I_THEME, I_BRIGHTNESS, I_SCREEN_BATTERY, I_SCREEN_USB,
   I_CLOCK, I_TIME_ZONE, I_SLEEP, I_ABOUT, I_RESTART, I_FORGET_WIFI, I_AUDIO, I_VOICE, I_CONNECTIONS, I_DIAG, I_CHECK, I_HA, I_SPIN, I_MIC,
-  I_WORD, I_LEVEL, I_FOLLOW, I_PROFILE, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_ACTIONS, I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK, I_IDLE_MODE, I_SPEAKER, I_MULTIROOM, I_TOUR, I_COUNT
+  I_WORD, I_LEVEL, I_FOLLOW, I_PROFILE, I_EQ, I_LOUD, I_B0, I_B9=I_B0+9, I_ALARM, I_ALARMON, I_HOUR, I_MINUTE, I_DAYS, I_PRESET, I_TARGET, I_RAMP, I_SNOOZE, I_METERS, I_FADE, I_ACTIONS, I_SHARE, I_HA1, I_HA2, I_HA3, I_HACHECK, I_IDLE_MODE, I_SPEAKER, I_MULTIROOM, I_TOUR, I_WAKE_SOUND, I_COUNT
 };
 // The lists: the main menu (what is used often) and its submenus.
 constexpr Item kMainItems[] = {I_CONNECTIONS, I_SCREEN, I_SOURCES, I_SLEEP, I_AUDIO, I_VOICE, I_SYSTEM, I_ABOUT, I_ALARM, I_ACTIONS
@@ -31,7 +31,11 @@ constexpr Item kAudio[] = {I_PROFILE, I_EQ, I_LOUD,
                           I_B0, Item(I_B0+1), Item(I_B0+2), Item(I_B0+3), Item(I_B0+4),
                           Item(I_B0+5), Item(I_B0+6), Item(I_B0+7), Item(I_B0+8), I_B9, I_DIAG};
 constexpr const char* profileNames[] = {"Balanced", "Warm", "Speech", "Flat", "Custom"};
-constexpr Item kVoice[] = {I_MIC, I_WORD, I_LEVEL, I_FOLLOW};
+constexpr Item kVoice[] = {I_MIC, I_WORD, I_LEVEL, I_FOLLOW
+#if ENABLE_MUSE_LMS || !defined(ARDUINO)
+                           , I_WAKE_SOUND
+#endif
+};
 constexpr const char* words[] = {"Off","Okay Nabu","Hey Mycroft","Hey Jarvis"};
 constexpr const char* levels[] = {"Standard","More","Most"};
 struct Page { const char* title; const Item* items; int count; Item folder; };
@@ -127,6 +131,7 @@ int SettingsMenu::count() const { return kPages[page_].count; }
 int SettingsMenu::item(int index) const { return kPages[page_].items[index]; }
 bool SettingsMenu::editingSpeaker() const { return editing_ && item(selected_) == I_SPEAKER; }
 bool SettingsMenu::editingWakeWord() const { return editing_ && item(selected_) == I_WORD; }
+bool SettingsMenu::editingWakeSound() const { return editing_ && item(selected_) == I_WAKE_SOUND; }
 
 void SettingsMenu::setStatus(const char* text)
 {
@@ -181,6 +186,7 @@ void SettingsMenu::change(int step)
       if (!values_.word) values_.follow=0;
       break;
     case I_LEVEL: values_.sensitivity=clampIndex(values_.sensitivity+step,3); break;
+    case I_WAKE_SOUND: values_.wakeSound=!values_.wakeSound; break;
     case I_FOLLOW: if (values_.word && !values_.action) values_.follow=!values_.follow; break;
     case I_THEME:   // colours wrap around
       values_.theme = (values_.theme + step + kUiThemeCount) % kUiThemeCount;
@@ -392,6 +398,7 @@ void SettingsMenu::snapshot(ListView& out) const
       case I_MIC: name="Wake mic"; setValue(row,values_.armed?"Armed":"Off"); break;
       case I_WORD: name="Wake word"; setValue(row,words[values_.word]); break;
       case I_LEVEL: name="Sensitivity"; setValue(row,levels[values_.sensitivity]); break;
+      case I_WAKE_SOUND: name="Wake sound"; setValue(row,values_.wakeSound?"On":"Off"); break;
       case I_FOLLOW: name="Conversation"; setValue(row,(!values_.word || values_.action)?"Needs Assist":values_.follow?"On":"Off"); break;
       case I_SPEAKER: name="Amp mode"; setValue(row,MuseSpeaker::label(values_.speakerMode)); break;
       case I_PROFILE: name="Sound profile"; setValue(row,profileNames[int(museProfile(values_.sound))]); break;
