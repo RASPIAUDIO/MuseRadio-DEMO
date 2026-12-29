@@ -71,20 +71,25 @@ The OLED shows **artist, scrolling title and a 16-band spectrum**. FIP can suppl
 
 ## Install B74 over USB
 
-Use the **original 4 MB ESP32-WROVER MnCast** with a USB data cable. The S31, Muse Radio S3, Luxe and Proto use different firmware.
+The USB installer accepts the **original MnCast ESP32-WROVER with 4 MB or 8 MB of flash**. Both use the same B74 firmware in the first 4 MB. The S31, Muse Radio S3, Luxe and Proto use different firmware.
 
 [![USB Configurator with Install MnCast B74 on the left and Open settings over USB on the right](edition/wrover/guide/mncast-b74-installer.png)](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover)
 
 *Already running B74? Choose **Open settings over USB** to edit your stations or change the audio output without reinstalling.*
 
-1. Connect the player to a computer, close serial monitors and open the [MnCast installer](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover) in desktop Chrome or Edge.
+1. Connect the player with a USB data cable, close PyFlasher and any serial monitors, and open the [MnCast installer](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover&v=b74-2) in desktop Chrome or Edge. Check that the page says **4 MB or 8 MB**.
 2. Leave **Erase all** unchecked. Select **Install MnCast B74**, choose the USB serial port and confirm the model. The same kind of USB adapter is used on different boards.
-3. Keep power connected until **B74 verified** appears. Wait for startup, then choose **Open settings over USB** and select the port again.
-4. In **Wi-Fi**, enter the network name and password and choose **Connect**. Under **Now playing**, choose a preset and press **Play station**.
+3. When **Connecting to MnCast…** appears, press the silver knob straight down and hold it. Release it when **Downloading and verifying B74…** appears or if an error appears.
+4. Keep USB connected until **B74 verified** appears. Wait for startup, then choose **Open settings over USB** and select the port again.
+5. In **Wi-Fi**, enter the network name and password and choose **Connect**. Under **Now playing**, choose a preset and press **Play station**.
+
+![Press and hold the silver knob while connecting, then release it when the download starts](https://raspiaudio.github.io/SerialConfig/mncast-b74-usb.gif)
 
 **Already on an earlier test build labeled B74?** OTA only offers higher version numbers. Run the public USB installer once to check the Recovery and player and replace any mismatched parts. For recognized installations it verifies the saved settings area before and after the upgrade. A matching version number alone does not establish which signing key the device trusts.
 
-**Replacing an older player?** If the layout is unknown, the installer stops. Back up your settings first. Only use **Erase all** for a fresh installation when you accept losing Wi-Fi credentials, presets and preferences. The browser does not import historical Simple Radio or Squeezelite settings.
+**Replacing an older player?** If you see **Unknown layout**, back up your settings first. Only use **Erase all** for a fresh installation. It permanently clears the entire flash chip, including the upper 4 MB on an 8 MB unit. Normal upgrades leave that space untouched. The browser does not import historical Simple Radio or Squeezelite settings.
+
+**Using a standalone flasher?** The release file `mangacast-wrover.bin` contains only the player. Never write it at address zero. Use the USB installer or see the [USB parts and offsets](edition/wrover/RELEASE.md).
 
 ## Listen and adjust
 
