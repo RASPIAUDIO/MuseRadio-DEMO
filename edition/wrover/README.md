@@ -65,7 +65,7 @@ In **Now playing**, use **Status LED** to set brightness over Wi-Fi or USB. The 
 * The B64 audio arbiter, decoders, transitions, volume policy and stereo EQ run in the guest. The output gain applies to every source after the Multiroom tap. Volume zero mutes both samples immediately. A restart ramps from silence.
 * Flat is the default profile. Balanced, Warm and Speech are available for comparison. Their curves come from Muse Radio and have no acoustic calibration for these three products.
 * LMS, AirPlay and Sendspin are network inputs. A server taking over playback can release the output back to the local station. The Sendspin pairing code is available over the local serial connection and on the MnCast display during pairing.
-* The [settings page](portal/README.md) handles volume, EQ, stations, Wi-Fi, LMS, Multiroom and manual updates from GitHub on the signed layout. A USB-to-UART adapter carries serial configuration only. There is no USB sound card or native Spotify Connect entry on these boards.
+* The [settings page](portal/README.md) handles volume, EQ, stations, Wi-Fi, LMS, Multiroom and manual updates from GitHub on the signed layout. [MnCast B75](B75.md) also checks automatically and offers updates on the OLED with two separate clicks for review and approval. A USB-to-UART adapter carries serial configuration only. There is no USB sound card or native Spotify Connect entry on these boards.
 
 ## Optical output on MnCast
 

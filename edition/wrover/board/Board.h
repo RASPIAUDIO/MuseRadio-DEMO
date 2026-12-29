@@ -34,7 +34,8 @@ constexpr int DIN = -1, MCLK = -1, BAT_MONITOR = 33, KNOB_A = 32, KNOB_B = 19, C
 constexpr int IR = 21, OLED = 0x3c, SPDIF = 4, PIXEL = 22;
 #endif
 enum class Action : uint8_t {
-  None, VolDown, VolUp, Previous, Next, Toggle, Power, Preset1, Preset2, Preset3
+  None, VolDown, VolUp, Previous, Next, Toggle, Power, Preset1, Preset2, Preset3,
+  UpdateClick, UpdateLater
 };
 
 // On Luxe and Proto, hold ENABLE low until the caller starts audio.

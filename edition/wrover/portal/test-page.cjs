@@ -213,6 +213,12 @@ async function run(browser, serial, model) {
     assert(await at('checkUpdate').isEnabled());
     await update('current');
     assert.match(await at('updateState').textContent(),/up to date/);
+    if(mncast) {
+      await update('current',{version:75,published:74,automatic:true});
+      assert.match(await at('updateState').textContent(),/GitHub offers B74.*newer/);
+      assert(!await at('reviewUpdate').isVisible());
+      await update('current',{version:64,published:64,automatic:false});
+    }
     await update('available',{latest:64,bytes:1234});
     assert(!await at('reviewUpdate').isVisible());
     await update('available',{latest:65});

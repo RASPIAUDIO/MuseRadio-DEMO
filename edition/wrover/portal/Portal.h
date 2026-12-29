@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cJSON.h"
+#include <stdint.h>
 
 // Both transports use the same local settings page. Call begin once after
 // Serial.begin(115200) and service from the application loop.
@@ -21,6 +22,7 @@ bool brightness(int level);
 bool bluetoothAuto(bool enable);
 #endif
 bool updating();
+void updateKnob(uint32_t captured,bool cancel);
 bool beginTrackFetch();
 void endTrackFetch();
 bool group(const char* command, int index, const char* peer);

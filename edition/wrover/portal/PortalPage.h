@@ -159,6 +159,7 @@ function updates(u,online){
   !online?'Connect the player to Wi-Fi to check GitHub.':
   checking?'Checking GitHub…':
   offered?'B'+offered+' available'+(u.bytes>0?' · '+Math.ceil(u.bytes/1024)+' KiB':''):
+  s==='current' && u.published && u.published<u.version?'GitHub offers B'+u.published+'. Your installed build is newer.':
   s==='current'?'Your firmware is up to date.':
   s==='error'?(u.error||'Update check failed. Try again.'):'Updates require your approval.';
 }

@@ -24,6 +24,7 @@
 #include "sendspin_sink.h"
 #if MUSE_WROVER_MNCAST
 #include "MnTracks.h"
+#include "MnUpdate.h"
 #ifdef MNCAST_BT
 #include "MnBluetooth.h"
 #include "airplay2_sink.h"
@@ -364,6 +365,11 @@ void control(Board::Action action) {
   }
 #endif
   switch(action) {
+#if MUSE_WROVER_MNCAST
+    case A::UpdateClick: case A::UpdateLater:
+      Portal::updateKnob(MnUpdate::requested.load(),action==A::UpdateLater);
+      break;
+#endif
     case A::VolUp: Portal::sound(min(100,int(volume)+2)); break;
     case A::VolDown: Portal::sound(max(0,int(volume)-2)); break;
     case A::Previous: Portal::tune((selected+stationCount-1)%stationCount); break;

@@ -56,7 +56,9 @@ The WS2812B on GPIO22 uses a separate RMT channel from the IR receiver. The play
 
 ## Check for a firmware update
 
-The [Recovery experiment](../ota/) runs in ESP-EMU only. Test with disposable virtual devices and the matching model. Never flash the lab partition table onto an existing player.
+On [MnCast B75](../B75.md), a signed update check runs after 45 seconds of stable Wi-Fi and then every 24 hours. A failed check is retried in an hour. When the OLED offers an update, click the knob to review, then click again to confirm or turn to postpone. The steps below also work if you miss the alert. B74 users start here to get B75.
+
+Use the production installer for real devices. The [Recovery experiment](../ota/) uses disposable ESP-EMU images. Never flash a lab partition table onto an existing player.
 
 1. Connect the player to Wi-Fi, even when using the serial configurator. Open **Firmware update** and check the installed build number.
 2. Select **Check GitHub**. This requests a check from the player. The browser only reads local status while waiting. The page shows the current build, an error, or an available build and its download size.

@@ -1,6 +1,6 @@
 # MnCast WROVER release checklist
 
-This branch builds the original MnCast, board ID `mangacast-wrover`. Use the player in `lab/voice.py` with `--bt-host` for the B74 feature set. The shared B64 lab command produces a different profile. The public release key is [mncast-release.der](ota/mncast-release.der), SHA-256 `4b1fb58cadbc3fc6ab4885fa18a00f47d122d16e38d78e6b3b0b8aa6fb782f77`. Only the public key belongs in Git.
+This branch builds the original MnCast, board ID `mangacast-wrover`. Use the player in `lab/voice.py` with `--bt-host` for the [B75 automatic update checks and OLED prompts](B75.md). The shared B64 lab command produces a different profile. The public release key is [mncast-release.der](ota/mncast-release.der), SHA-256 `4b1fb58cadbc3fc6ab4885fa18a00f47d122d16e38d78e6b3b0b8aa6fb782f77`. Only the public key belongs in Git.
 
 See [B74 Bluetooth checks](B74.md#verification), [B73 handoff checks](B73.md#verification), [B72 playback checks](B72.md#verification), [B70 pairing checks](B70.md#verification) and the [B69 Bluetooth build profiles](lab/B69.md). The public profile keeps Multiroom hosting and the USB microphone test. Local Hey Jarvis inference does not fit alongside Bluetooth and hosting in this partition.
 
@@ -10,7 +10,7 @@ Run in `edition` using Python 3.11, PlatformIO, the [pinned framework](platformi
 
 ```powershell
 $board = "mangacast-wrover"
-$version = 74
+$version = 75
 $public = "wrover/ota/mncast-release.der"
 python -B wrover/lab/voice.py F:/mn-player --version $version --bt-host --public $public
 python -B wrover/ota/configure.py F:/mn-recovery --board $board --public $public
@@ -30,6 +30,8 @@ python -B wrover/ota/host/assemble.py --assets F:/mn-assets --board $board --pub
 ```
 
 Never use a merged lab or simulation image on an existing device. It includes a blank settings area. Never upload an image built with a fixture CA, bench key or device settings.
+
+On a test MnCast with a player newer than the live channel, leave audio running for two minutes without clicking **Check GitHub**. Check `/api/system` for one automatic check, the correct signed public version, state `current`, no install offer and no new audio errors. Check again manually over USB. Use the [isolated two-version test](B75.md#engineering-checks) for the actual offer and confirmation before publishing.
 
 ## Publish in this order
 

@@ -1,26 +1,24 @@
-# MnCast unified firmware · B74
+# MnCast unified firmware · B75
 
 **Internet radio, Bluetooth, AirPlay 2, Sendspin and Squeezelite for the original MnCast ESP32-WROVER.** Play a station directly over Wi-Fi or connect to Music Assistant or Lyrion Music Server (LMS).
 
-[**Install or configure over USB**](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover) · [Release files](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/wrover-b74) · [Developer guide](edition/wrover/RELEASE.md) · [Muse Radio S3 guide](README-MuseRadio.md)
+[**Install or configure over USB**](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover&v=b75) · [Release files](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/wrover-b75) · [Developer guide](edition/wrover/RELEASE.md) · [Muse Radio S3 guide](README-MuseRadio.md)
 
 <p align="center"><img src="edition/wrover/preview.gif" width="384" alt="Simulated monochrome MnCast display with scrolling song title, artist and moving spectrum"><br><em>Simulated 128 × 64 OLED · sample track</em></p>
 
-## What's new in B74
+## What's new in B75
 
-**Smoother Bluetooth playback after AirPlay or Internet radio.** Start a track on your paired phone to switch to Bluetooth. When you pause it, MnCast returns to the local station you were listening to. You can keep your existing pairing.
+**Review the next update from the silver knob.** MnCast now checks GitHub over Wi-Fi while your music plays. Only a newer, signed MnCast release triggers the OLED alert. You decide when to install it.
 
-MnCast now buffers about 0.14 seconds of audio at the start of a Bluetooth stream. That short delay helps playback stay steady when packets arrive in bursts.
+**Still on B74?** Start with **Firmware update → Check GitHub → Review → Install B75** in USB or Wi-Fi settings. The OLED alerts start with the next release after B75.
 
-| 30-minute test on an original MnCast | Result |
-| --- | --- |
-| AirPlay → Bluetooth → FIP | 5 of 5 returned to FIP |
-| FIP → Bluetooth → FIP | 5 of 5 returned to FIP |
-| AirPlay → FIP | 2 of 2 returned to FIP |
+| 1 · Click to review | 2 · Click to install or turn to postpone |
+| :---: | :---: |
+| <img src="edition/wrover/guide/mncast-b75-notice.png" width="300" alt="B76 click to view banner over the live spectrum"> | <img src="edition/wrover/guide/mncast-b75-review.png" width="300" alt="Install update? Click to install or turn for later"> |
 
-With a Windows PC sending Bluetooth audio, the player reported no dropped Bluetooth blocks or missed output buffers during 18 minutes 35 seconds of Bluetooth playback. We still welcome reports from phone users.
+*OLED examples from the emulator. B76 is a simulated update used to demonstrate B75.*
 
-[Read the B74 release notes and test results](edition/wrover/B74.md) · [Update over Wi-Fi](#update-an-existing-mncast) · [Install over USB](#install-b74-over-usb)
+[How updates work](#future-updates-over-wi-fi) · [Install over USB](#install-b75-over-usb) · [B75 release notes and test results](edition/wrover/B75.md)
 
 ## Pair directly from your phone
 
@@ -61,7 +59,7 @@ If you see two entries for the same MnCast, check the protocol in **Players**. L
 
 ### Update an existing MnCast
 
-On public **B67, B68, B69, B70, B72 or B73**, open **Firmware update → Check GitHub → Review → Install B74** in USB or Wi-Fi settings. Allow about 25 seconds for the check. Keep power and Wi-Fi connected through the restart.
+On public **B67, B68, B69, B70, B72, B73 or B74**, open **Firmware update → Check GitHub → Review → Install B75** in USB or Wi-Fi settings. Allow about 30 seconds for the check. Keep power and Wi-Fi connected through the restart.
 
 [B74 Bluetooth playback](edition/wrover/B74.md) · [B73 Sendspin and radio metadata](edition/wrover/B73.md) · [B72 playback and spectrum](edition/wrover/B72.md) · [B70 pairing](edition/wrover/B70.md) · [B69 Bluetooth and volume](edition/wrover/B69.md) · [B68 playback and update checks](edition/wrover/B68.md)
 
@@ -69,23 +67,25 @@ On public **B67, B68, B69, B70, B72 or B73**, open **Firmware update → Check G
 
 The OLED shows **artist, scrolling title and a 16-band spectrum**. FIP can supply a song, a programme name or neither. When no details are available the station name stays visible. On Sendspin, the music server controls which details are available. The spectrum works independently of the text.
 
-## Install B74 over USB
+<a id="install-b74-over-usb"></a>
 
-The USB installer accepts the **original MnCast ESP32-WROVER with 4 MB or 8 MB of flash**. Both use the same B74 firmware in the first 4 MB. The S31, Muse Radio S3, Luxe and Proto use different firmware.
+## Install B75 over USB
 
-[![USB Configurator with Install MnCast B74 on the left and Open settings over USB on the right](edition/wrover/guide/mncast-b74-installer.png)](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover)
+The USB installer accepts the **original MnCast ESP32-WROVER with 4 MB or 8 MB of flash**. Both use the same B75 firmware in the first 4 MB. The S31, Muse Radio S3, Luxe and Proto use different firmware.
 
-*Already running B74? Choose **Open settings over USB** to edit your stations or change the audio output without reinstalling.*
+[![USB Configurator with Install MnCast B75 on the left and Open settings over USB on the right](edition/wrover/guide/mncast-b75-installer.png)](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover&v=b75)
 
-1. Connect the player with a USB data cable, close PyFlasher and any serial monitors, and open the [MnCast installer](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover&v=b74-2) in desktop Chrome or Edge. Check that the page says **4 MB or 8 MB**.
-2. Leave **Erase all** unchecked. Select **Install MnCast B74**, choose the USB serial port and confirm the model. The same kind of USB adapter is used on different boards.
-3. When **Connecting to MnCast…** appears, press the silver knob straight down and hold it. Release it when **Downloading and verifying B74…** appears or if an error appears.
-4. Keep USB connected until **B74 verified** appears. Wait for startup, then choose **Open settings over USB** and select the port again.
+*Already running B75? Choose **Open settings over USB** to edit your stations or change the audio output without reinstalling.*
+
+1. Connect the player with a USB data cable, close PyFlasher and any serial monitors, and open the [MnCast installer](https://apps.raspiaudio.com/SerialConfig/?device=mangacast-wrover&v=b75) in desktop Chrome or Edge. Check that the page says **4 MB or 8 MB**.
+2. Leave **Erase all** unchecked. Select **Install MnCast B75**, choose the USB serial port and confirm the model. The same kind of USB adapter is used on different boards.
+3. When **Connecting to MnCast…** appears, press the silver knob straight down and hold it. Release it when **Downloading and verifying B75…** appears or if an error appears.
+4. Keep USB connected until **B75 verified** appears. Wait for startup, then choose **Open settings over USB** and select the port again.
 5. In **Wi-Fi**, enter the network name and password and choose **Connect**. Under **Now playing**, choose a preset and press **Play station**.
 
-![Press and hold the silver knob while connecting, then release it when the download starts](https://raspiaudio.github.io/SerialConfig/mncast-b74-usb.gif)
+[Watch the original B74 knob demonstration. The timing is the same on B75.](https://raspiaudio.github.io/SerialConfig/mncast-b74-usb.gif)
 
-**Already on an earlier test build labeled B74?** OTA only offers higher version numbers. Run the public USB installer once to check the Recovery and player and replace any mismatched parts. For recognized installations it verifies the saved settings area before and after the upgrade. A matching version number alone does not establish which signing key the device trusts.
+**Already on an earlier test build labeled B75?** OTA only offers higher version numbers. Run the public USB installer once to check the Recovery and player and replace any mismatched parts. For recognized installations it verifies the saved settings area before and after the upgrade. A matching version number alone does not establish which signing key the device trusts.
 
 **Replacing an older player?** If you see **Unknown layout**, back up your settings first. Only use **Erase all** for a fresh installation. It permanently clears the entire flash chip, including the upper 4 MB on an 8 MB unit. Normal upgrades leave that space untouched. The browser does not import historical Simple Radio or Squeezelite settings.
 
@@ -95,6 +95,7 @@ The USB installer accepts the **original MnCast ESP32-WROVER with 4 MB or 8 MB o
 
 | Action | On MnCast or in settings |
 | --- | --- |
+| Review a firmware offer | While **CLICK TO VIEW** is visible, the knob controls the update. Turn once to dismiss the offer and return to normal controls. |
 | Play or pause a station | Click the encoder. During network playback, click to leave the network source. |
 | Change volume | Turn the encoder in **VOL** mode. |
 | Change stations | Hold the encoder for one second for **TUNE**, then turn. Hold again for **VOL**. |
@@ -127,12 +128,16 @@ The USB installer accepts the **original MnCast ESP32-WROVER with 4 MB or 8 MB o
 
 ## Future updates over Wi-Fi
 
-Connect MnCast to Wi-Fi with internet access. From either settings interface, select **Firmware update → Check GitHub**. A newer release shows **Review**. Confirm **Install B…** within ten minutes or cancel. With B74 installed and no newer release, the player should report that it is current.
+After 45 seconds of stable Wi-Fi, B75 checks GitHub for a signed update. It checks again every 24 hours, or after an hour if a check fails. The check downloads just 121 bytes of release information. It never starts an installation on its own.
 
-Updates start only after approval. Keep the player powered while Recovery downloads and verifies the signed player. Reopen settings after the restart to check the version. The [WROVER update channel](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/wrover-updates) is independent of the Muse Radio S3 release feed.
+1. **CLICK TO VIEW** replaces the top line for 20 seconds. Click once to review the version.
+2. On **INSTALL UPDATE?**, make a separate click to install. A quick double click cannot confirm. To keep listening, turn the knob or wait 30 seconds. The remote cannot approve an update.
+3. When **UPDATING** appears, keep power and Wi-Fi connected through the restart. Audio stops and the display may go blank while Recovery downloads and verifies the player. Look for **UPDATE COMPLETE** after restart.
+
+Missed the alert? Choose **Firmware update → Check GitHub → Review** in USB or Wi-Fi settings. Confirm within ten minutes or check again. The player needs internet access even when using USB settings. The [WROVER update channel](https://github.com/RASPIAUDIO/MuseRadio-DEMO/releases/tag/wrover-updates) is independent of the Muse Radio S3 feed.
 
 ## Build and verification
 
-[Build B74 and check signatures](edition/wrover/RELEASE.md) · [Pin map and drivers](edition/wrover/lab/driver/README.md) · [Settings protocol](edition/wrover/portal/README.md) · [Recovery layout](edition/wrover/ota/README.md) · [USB installer source](https://github.com/RASPIAUDIO/raspiaudio.github.io/tree/main/SerialConfig)
+[Build B75 and check signatures](edition/wrover/RELEASE.md) · [Pin map and drivers](edition/wrover/lab/driver/README.md) · [Settings protocol](edition/wrover/portal/README.md) · [Recovery layout](edition/wrover/ota/README.md) · [USB installer source](https://github.com/RASPIAUDIO/raspiaudio.github.io/tree/main/SerialConfig)
 
-See the [B74 Bluetooth endurance results](edition/wrover/B74.md#verification), the [B73 hardware results](edition/wrover/B73.md#verification) for the AirPlay, Sendspin and Bluetooth tests and [B68](edition/wrover/B68.md) for the two-hour OTA check test. The experimental push-to-talk microphone test is available over USB. B74 keeps Multiroom hosting and leaves out the experimental local Hey Jarvis detector to fit the 4 MB board.
+See the [B75 update checks](edition/wrover/B75.md#verification), [B74 Bluetooth endurance results](edition/wrover/B74.md#verification), the [B73 hardware results](edition/wrover/B73.md#verification) for the AirPlay, Sendspin and Bluetooth tests and [B68](edition/wrover/B68.md) for the two-hour OTA check test. The experimental push-to-talk microphone test is available over USB. B75 keeps Multiroom hosting and leaves out the experimental local Hey Jarvis detector to fit the 4 MB board.

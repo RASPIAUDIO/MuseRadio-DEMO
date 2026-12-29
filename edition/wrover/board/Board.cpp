@@ -16,6 +16,7 @@
 #elif MUSE_WROVER_MNCAST
 #include "MuseRemote.h"
 #include "Screen.h"
+#include "MnUpdateScreen.h"
 #include "MnSpectrum.h"
 #include "soc/gpio_struct.h"
 #endif
@@ -340,18 +341,30 @@ Action poll() {
 #elif MUSE_WROVER_PROTO
   return click.update(!digitalRead(CLICK), now, Action::Toggle, Action::Next);
 #else
+  // Capture the screen on the physical down edge. IR play/mute, a press
+  // spanning a screen change and a simulated PTT are never OTA consent.
+  static uint32_t downOn=0;
+  const uint32_t shown=MnUpdate::painted.load();
+  const uint32_t prompt=MnUpdate::interactive(shown) && shown==MnUpdate::requested.load()?shown:0;
+  const bool physical=!digitalRead(CLICK);
+  if(!click.sample && physical) downOn=prompt;
 #ifdef MNCAST_VOICE
   if (ptt) {
+    downOn=0;
     const uint32_t elapsed=now-pressStart;
     if(elapsed>=5500) simulatedPress=false;
-    const bool down=!digitalRead(CLICK) || (simulatedPress && elapsed>=500);
+    const bool down=physical || (simulatedPress && elapsed>=500);
     click.update(down, now, Action::None, Action::None);
     pressed=down && click.stable && (!click.handled || pressed);
   }
-  Action key = ptt ? Action::None : click.update(!digitalRead(CLICK), now, Action::Toggle, Action::Power);
+  Action key = ptt ? Action::None : click.update(physical, now, Action::Toggle, Action::Power);
 #else
-  Action key = click.update(!digitalRead(CLICK), now, Action::Toggle, Action::Power);
+  Action key = click.update(physical, now, Action::Toggle, Action::Power);
 #endif
+  if(key!=Action::None && (downOn || prompt)) {
+    if(!prompt || downOn!=prompt) return Action::None;
+    return key==Action::Toggle?Action::UpdateClick:Action::UpdateLater;
+  }
   if (key == Action::Toggle) return key;
   if (key == Action::Power) browsing = !browsing;
   portENTER_CRITICAL(&lock);
@@ -359,6 +372,7 @@ Action poll() {
   pending -= n;
   portEXIT_CRITICAL(&lock);
   if (n) {
+    if(prompt) return Action::UpdateLater;
     if (browsing) return n > 0 ? Action::Next : Action::Previous;
     return n > 0 ? Action::VolUp : Action::VolDown;
   }
@@ -389,6 +403,9 @@ void display(const char* source, const char* station, const char* title,
   Screen::label(card.station, 21, station);
   Screen::label(card.title, 42, title);
   const bool music=artist && !card.browsing;
+  const uint32_t request=MnUpdate::requested.load();
+  const uint32_t update=artist || !MnUpdate::interactive(request)?request:0;
+  if(MnUpdate::painted.load()!=update) MnUpdate::painted.store(0);
   if(spectrum.tick(music && active && volume>0)) ++analyzed;
   if(music) {
     static Screen::Scroll scroll;
@@ -397,17 +414,21 @@ void display(const char* source, const char* station, const char* title,
   bool changed=false;
   for (unsigned page = 0; page < 8; ++page) {
     uint8_t line[128];
-    card.row(page, line);
+    if(update && (page==0 || MnUpdate::view(update)!=MnUpdate::Notice))
+      Screen::updateRow(line,page,update);
+    else card.row(page, line);
     if (!memcmp(line, shadow[page], 128)) continue;
     const uint8_t pos[] = {uint8_t(0xb0 | page), 0x10, 0x02};
     if (!send(OLED, 0x00, pos, sizeof pos) || !send(OLED, 0x40, line, 64) ||
         !send(OLED, 0x40, line + 64, 64)) {
       oledReady = false;
+      MnUpdate::painted.store(0);
       return;
     }
     memcpy(shadow[page], line, 128);
     if(page>=4) changed=true;
   }
+  MnUpdate::painted.store(update);
   if(music && changed) {
     unsigned best=0;
     for(unsigned i=1;i<Spectrum::Bands;++i)

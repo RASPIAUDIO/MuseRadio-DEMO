@@ -419,6 +419,18 @@ bool updating() {
   return false;
 #endif
 }
+void updateKnob(uint32_t captured,bool cancel) {
+#if MUSE_WROVER_MNCAST && W_OTA_ENABLED
+  if(Updates::phase.load()!=Updates::Phase::Available) return;
+  const bool online=!ap && !pending.active && !scanning && connected();
+  const uint32_t now=millis();
+  Updates::prompt.tick(now,online);
+  const auto version=Updates::prompt.input(now,captured,cancel);
+  if(version && !Updates::install(String(version))) {
+    Updates::prompt.show(MnUpdate::Interrupted,W_VERSION);
+  }
+#endif
+}
 void begin(const char* label, const char* version) {
   model = label;
   firmware = version;
@@ -454,6 +466,10 @@ void service() {
   }
   serviceNetwork();
   web.handleClient();
-  Updates::service();
+#if MUSE_WROVER_MNCAST && W_OTA_ENABLED
+  Updates::service(!ap && !pending.active && !scanning && connected());
+#else
+  Updates::service(false);
+#endif
 }
 } // namespace Portal

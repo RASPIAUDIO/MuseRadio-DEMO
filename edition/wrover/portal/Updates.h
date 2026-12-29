@@ -9,6 +9,7 @@
 #include "WFetch.h"
 #if MUSE_WROVER_MNCAST
 #include "MnHttps.h"
+#include "MnUpdate.h"
 #endif
 #endif
 
@@ -24,6 +25,11 @@ static uint32_t expires;
 #if MUSE_WROVER_MNCAST
 static MnHttps::Gate https;
 static MnHttps::Request waiting;
+static MnUpdate::Schedule schedule;
+static MnUpdate::Prompt prompt;
+static bool awaiting=false;
+static uint32_t checks=0, published=0;
+static bool automatic=false;
 #endif
 
 static inline void fail(const char* reason) {
@@ -49,6 +55,9 @@ static inline void begin() {
     ok=ok && nvs_commit(n)==ESP_OK;
     nvs_close(n);
     if(!ok) return;
+#if MUSE_WROVER_MNCAST
+    if(attempted) prompt.show(requested.version==W_VERSION ? MnUpdate::Installed : MnUpdate::Interrupted,W_VERSION);
+#endif
     if(attempted && requested.version>W_VERSION)
         fail("Update interrupted. Your previous version is running. Please retry.");
     else phase.store(Phase::Idle);
@@ -60,12 +69,19 @@ static void probe(void*) {
     if(http!=200) fail(http==404?"No release channel for this model yet.":
                        http==-4?"Clock sync failed. Try again.":"GitHub download failed. Try again.");
     else if(!w_valid(&candidate)) fail("Untrusted update or wrong model.");
-    else if(candidate.version<W_VERSION) fail("Older release rejected.");
-    else if(candidate.version==W_VERSION) phase.store(Phase::Current);
+    else {
+#if MUSE_WROVER_MNCAST
+    published=candidate.version;
+#else
+    if(candidate.version<W_VERSION) { fail("Older release rejected."); vTaskDelete(nullptr); return; }
+#endif
+    // A private build can be ahead of the public channel. Never offer a downgrade.
+    if(candidate.version<=W_VERSION) phase.store(Phase::Current);
     else {
         offer=candidate;
         expires=millis()+10*60*1000;
         phase.store(Phase::Available);
+    }
     }
 #if MUSE_WROVER_MNCAST
     https.release();
@@ -92,11 +108,16 @@ static inline void dispatch() {
 }
 #endif
 
-static inline bool check() {
+static inline bool check(bool background=false) {
     auto p=phase.load();
     if(p==Phase::Unsupported || p==Phase::Checking || p==Phase::Restarting) return false;
     phase.store(Phase::Checking);
 #if MUSE_WROVER_MNCAST
+    prompt.show();
+    ++checks;
+    automatic=background;
+    published=0;
+    awaiting=true;
     waiting.queue(millis());
 #else
     if(xTaskCreatePinnedToCore(probe,"update",12288,nullptr,2,nullptr,0)!=pdPASS) {
@@ -124,16 +145,32 @@ static inline bool install(const String& requested) {
         return false;
     }
     restartAt=millis()+2000; // drain the serial reply and pending volume write
+#if MUSE_WROVER_MNCAST
+    prompt.show(MnUpdate::Installing,offer.version);
+#endif
     phase.store(Phase::Restarting);
     return true;
 }
 
-static inline void service() {
+static inline void service(bool online) {
 #if MUSE_WROVER_MNCAST
     dispatch();
 #endif
     auto p=phase.load();
     if(p==Phase::Available && int32_t(millis()-expires)>=0) fail("Offer expired. Check again.");
+#if MUSE_WROVER_MNCAST
+    const uint32_t now=millis();
+    p=phase.load();
+    if(awaiting && p!=Phase::Checking) {
+        awaiting=false;
+        schedule.checked(now,p==Phase::Current || p==Phase::Available);
+        if(p==Phase::Available) prompt.show(MnUpdate::Notice,offer.version);
+    }
+    if(p!=Phase::Available && MnUpdate::interactive(prompt.card)) prompt.show();
+    prompt.tick(now,online);
+    if(schedule.due(now,online) && (p==Phase::Idle || p==Phase::Current || p==Phase::Failed))
+        check(true);
+#endif
     if(p==Phase::Restarting && int32_t(millis()-restartAt)>=0) {
         Serial.println("MW: restarting for Recovery");
         Serial.flush();
@@ -149,6 +186,12 @@ static inline void status(cJSON* obj) {
     auto* out=cJSON_AddObjectToObject(obj,"update");
     cJSON_AddStringToObject(out,"state",names[unsigned(p)]);
     cJSON_AddNumberToObject(out,"version",W_VERSION);
+#if MUSE_WROVER_MNCAST
+    cJSON_AddNumberToObject(out,"checks",checks);
+    cJSON_AddBoolToObject(out,"automatic",automatic);
+    cJSON_AddNumberToObject(out,"published",p==Phase::Checking?0:published);
+    cJSON_AddNumberToObject(out,"oled",MnUpdate::view(MnUpdate::painted.load()));
+#endif
     cJSON_AddNumberToObject(out,"latest",p==Phase::Available?offer.version:0);
     cJSON_AddNumberToObject(out,"bytes",p==Phase::Available?offer.length:0);
     cJSON_AddStringToObject(out,"error",p==Phase::Failed?why:"");
@@ -159,6 +202,6 @@ static inline void begin() {}
 static inline bool check() {return false;}
 static inline bool install(const String&) {return false;}
 static inline void status(cJSON*) {}
-static inline void service() {}
+static inline void service(bool) {}
 #endif
 }
