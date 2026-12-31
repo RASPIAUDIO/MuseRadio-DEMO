@@ -438,6 +438,13 @@ static void diagnostics(const PlaybackDisplayData& p){
   snprintf(lines[7],72,"LVGL %u B   /   Stack %u B",peak(),stackFree());
   paint(0,24,320,194,[&](Draw&d){
     d.txt(13,30,"Audio diagnostics",15,accent());
+    if(p.mode==AudioMode::Lms){
+      static const char* const channels[]={"Stereo","Left","Right","Mono"};
+      d.txt(231,30,channels[p.lmsChannels & 3],15,accent());
+      char levels[64];
+      snprintf(levels,sizeof levels,"Clips %u   /   Limited %u",unsigned(p.lmsClips),unsigned(p.lmsLimited));
+      d.txt(14,202,levels,12,p.lmsClips?accent():paper,294);
+    }
     for(int j=0;j<8;j++)d.txt(14,54+20*j,lines[j],12,j<4?paper:muted,294);
   });
 }
@@ -528,8 +535,8 @@ void playback(const PlaybackDisplayData& p,uint32_t now,bool full,bool art,const
   if(p.diagnostics){diagnostics(p);return;}
   bool radio=p.mode==AudioMode::Radio,usb=p.mode==AudioMode::UsbAudio;
   const auto c=radio?pink:usb?blue:p.mode==AudioMode::AirPlay?lilac:accent();
-  const bool pause=p.showPlay;
-  const bool live=!pause&&!p.hideTime&&!p.progressKnown&&(radio||p.mode==AudioMode::Lms||p.mode==AudioMode::Sendspin);
+  const bool live=p.transport==PlaybackTransport::Normal&&!p.hideTime&&!p.progressKnown&&
+                  (radio||p.mode==AudioMode::Lms||p.mode==AudioMode::Sendspin);
   if(full)paint(0,24,320,194,[](Draw&){});
   if(art&&!p.hasCover){
     // Leave the native decoder's 148-pixel square and byte order untouched.
@@ -544,16 +551,20 @@ void playback(const PlaybackDisplayData& p,uint32_t now,bool full,bool art,const
       d.mid(mid,y+118,p.stationBadge?p.stationBadge:radio?"RADIO":usb?"USB":playbackSourceLabel(p.mode),12,c,138);
     });
   }
-  static int oldVol=-2,oldState=-1,oldSize=0;
-  const int state=pause?1:live?2:p.hideTime?3:p.output.receivingPcm?4:5;
-  if(full||oldVol!=p.volumePercent||oldState!=state) {
+  static int oldVol=-2,oldSize=0;
+  static const char *oldTag=nullptr;
+  const char *tag=p.transport==PlaybackTransport::Stopped?"STOPPED":
+                  p.transport==PlaybackTransport::Paused?"PAUSED":
+                  p.transport==PlaybackTransport::Muted?"MUTED":
+                  live?"LIVE":p.hideTime?"STANDBY":usb?"USB IN":p.output.receivingPcm?"PLAYING":"READY";
+  if(full||oldVol!=p.volumePercent||oldTag!=tag) {
     paint(11,31,139,27,[&](Draw&d){
       if(p.volumePercent>=0){
         d.speaker(23,44,c,!p.volumePercent);d.progress(40,41,75,p.volumePercent,c,6);
         char v[8];snprintf(v,sizeof v,"%d",p.volumePercent);d.end(149,36,v,12,c);
-      }else d.tag(12,33,pause?"PAUSED":live?"LIVE":p.hideTime?"STANDBY":usb?"USB IN":state==4?"PLAYING":"READY",live?pink:pause?gold:c);
+      }else d.tag(12,33,tag,live?pink:p.transport!=PlaybackTransport::Normal?gold:c);
     });
-    oldVol=p.volumePercent;oldState=state;
+    oldVol=p.volumePercent;oldTag=tag;
   }
   char first[292];snprintf(first,sizeof first,"%s",p.subtitle?p.subtitle:"");
   char *second=strstr(first," - ");if(second){*second=0;second+=3;}

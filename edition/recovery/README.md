@@ -1,8 +1,8 @@
 # Muse Radio S3 · Recovery B
 
-**[B65 release notes and test results](B65.md)** · [Illustrated controls](../docs/guide/b62/) · [Install or update](../../README.md#install-b65)
+**[B66 release notes and test results](B66.md)** · [Illustrated controls](../docs/guide/b62/) · [Install or update](../../README.md#install-b66)
 
-From `edition/`, run `python recovery/prepare.py F:/muse65 65` in a fresh directory. B65 adds an optional listening tone for hands-free Assist. It keeps [B64 source selection](B64.md), the signed Recovery B layout and the 5 MiB player slot. [B63 display and OTA checks](B63.md) still apply.
+From `edition/`, run `python recovery/prepare.py F:/muse66 66` in a fresh directory. B66 adds [direct radio stop and resume](../docs/guide/b62/#stop-mute-or-pause) and [LMS audio protection and diagnostics](B66.md#diagnosing-distortion). It keeps the [B65 wake sound](B65.md), [B64 source selection](B64.md), the signed Recovery B layout and the 5 MiB player slot. [B63 display and OTA checks](B63.md) still apply.
 
 **[Publish a signed OTA release](PUBLISH-OTA.md)** · [B50 Smart Idle and tests](B50.md) · [B49 artwork and station refresh](B49.md) · [B48 calibration and measurements](B48.md) · [B47 release notes and tests](B47.md) · [Sound profile controls](B46.md)
 

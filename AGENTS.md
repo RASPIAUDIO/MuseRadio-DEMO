@@ -1,10 +1,14 @@
 # Vibe-code your Muse Radio
 
-See [B62 display and test notes](edition/recovery/B62.md) and the [illustrated user guide](edition/docs/guide/b62/). From `edition/`, build the release with `python recovery/prepare.py F:/muse62 62` in a new directory. Check both the LVGL screen and the audio/wake counters when changing the render path. Keep the tested version and the spectrum prototypes distinct.
+Start with the [B66 release notes and test commands](edition/recovery/B66.md) and the [illustrated user guide](edition/docs/guide/b62/). From `edition/`, build the release with `python recovery/prepare.py F:/muse66 66` in a new directory. Check the [LVGL display](edition/recovery/B62.md) and audio and wake counters when changing the render path. Keep the tested version and the spectrum prototypes distinct.
+
+**B66 playback controls.** Run `python3 recovery/lab/b66_dial_test.py` from `edition/` on Linux or WSL. GPIO45 on the playback screen requests `MuseRadioTransport::Request::Toggle` for direct radio and a server pause toggle for LMS. Consume each release once. Keep screen wake, OTA prompts, selection, diagnostics and the Assist hold ahead of the playback action. GPIO48 mutes independently. Check the [three LCD states](edition/docs/guide/b62/#stop-mute-or-pause) and ensure a stop/resume cycle preserves the station, level and mute.
+
+**LMS audio.** Before changing [sample packing](edition/targets/squeezelite-s31/components/squeezelite/output_pack.c) or the [gain guard](edition/targets/muse-radio/network_audio_components/muse_lms/gain_guard.h), run the [B66 undefined-behavior checks](edition/recovery/B66.md#reproduce-the-checks). Keep wide arithmetic for combined mono and crossfades. Check changes in `lms.clips` and `lms.limited` during the same passage. Both counts accumulate since boot.
 
 From `edition/`, use `python firmware.py menu` to iterate on the menu at desktop speed. For the layout B front panel, start with [firmware.py simulate](edition/tools/emulator/README.md). The older 0x310000 lab instructions below only apply to the legacy layout. For [B50 Smart Idle](edition/recovery/B50.md), build with `python recovery/prepare.py F:/muse50 50` and test both active and silent USB audio before changing the screen policy. Preserve the original 9- and 19-field settings forms. For [B49 radio artwork and station migration](edition/recovery/B49.md), use `python recovery/prepare.py F:/muse49 49`. Run the artwork and URL tests linked there. Keep custom URLs intact and reject stale artwork when changing sources. For [B48 optional speaker calibration](edition/recovery/B48.md), use `python recovery/prepare.py F:/muse48 48`. Exercise `recovery/lab/room_test.cpp` and the profile emulator. Preserve local opt-in, two-channel validation, preview rollback, `muse_audio/room_v1` and headphone bypass. For the [B47 speaker EQ](edition/recovery/B47.md), use `python recovery/prepare.py F:/muse47 47`. Keep the two I²S slots and stereo headphone processing. Run `recovery/lab/mono_test.cpp` when changing the speaker route, filters or gain. For the [B46 sound profile selector](edition/recovery/B46.md), use `python recovery/prepare.py F:/muse46 46` and test `Settings → Audio → Sound profile`. For the [B45 release](edition/recovery/B45.md), build with `python recovery/prepare.py F:/muse45 45` from edition. Hold CHECK for 1.2 seconds for Settings.
 
-**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Muse Radio unified firmware · B62
+**One starting point for ChatGPT, Qwen, Claude, Grok and coding agents** · Muse Radio ESP32-S3 · Muse Radio unified firmware · B66
 
 [Copy the prompt](#give-this-to-your-agent) · [Hardware](#hardware-map) · [Audio codec](#es8388-field-guide) · [USB commands](#talk-to-the-radio) · [Build](#build-the-right-firmware) · [Fast tests](#test-in-seconds) · [Emulation](#run-the-firmware-without-a-radio) · [Installation](#put-it-on-a-radio)
 
@@ -128,7 +132,7 @@ Board profile `esp32-s3-devkitc1-n8r8`, dual-core ESP32-S3 at 240 MHz, 8 MiB QIO
 | 3 · sw2 · ADC 486 | Preset 3, initially FIP | Back |
 | CHECK · sw3 · ADC 930 | Short press changes source. Hold 1.2 s for Settings. Use Actions for Sendspin or HA | Leave the selected player. An incoming stream can return to the previous local source |
 | Upper dial | Turn for volume, press for mute, hold for wake mic (3 s if configured) or diagnostics (1.2 s otherwise) | Preserve volume access |
-| Lower dial | Turn to browse up to 99 stations, press to tune | Turn to scroll, press to enter or select |
+| Lower dial | Click to stop or rejoin live radio. Turn to browse up to 99 stations, then press to tune. | Click on Now Playing to pause or resume LMS. Turn to browse, then press to select. |
 
 The ladder uses `ADC_11db` attenuation and averages eight readings 60 µs apart. The references are raw counts. The emulator's analog drive values are in millivolts. To diagnose a new board revision, temporarily enable `ADC_BUTTON_DEBUG` and record idle and all four buttons before changing thresholds.
 
@@ -388,7 +392,7 @@ unshare -Urn "$lab/venv/bin/python" -u tools/bench-muse-browser.py --lab "$lab"
 
 ## Put it on a radio
 
-**Only when asked to flash** · Identify the physical model and existing layout first. Keep a full 8 MiB backup private and outside any server root. For a known r35-compatible Muse, an application update writes only app0. If the partition table differs, stop the application-only path and use the supported [installer and migration instructions](README.md#install-b62). Never use a generated emulator flash dump on a real device.
+**Only when asked to flash** · Identify the physical model and existing layout first. Keep a full 8 MiB backup private and outside any server root. For a known r35-compatible Muse, an application update writes only app0. If the partition table differs, stop the application-only path and use the supported [installer and migration instructions](README.md#install-b66). Never use a generated emulator flash dump on a real device.
 
 1. For a custom build use `python firmware.py serve --port 8767` from `edition/`, then open [local SerialConfig](http://127.0.0.1:8767/SerialConfig/) in desktop Chrome. For a published build use [RaspiAudio Apps](https://apps.raspiaudio.com/SerialConfig/?device=muse-s3). Check the displayed target and version.
 2. Connect a data cable. Close other serial clients. With the radio off, depress the recessed BOOT switch inside the headphone jack with a suitable slim tip, power on, then release. Select the **bootloader** port in Chrome. Leave **Erase all** off to preserve compatible settings.

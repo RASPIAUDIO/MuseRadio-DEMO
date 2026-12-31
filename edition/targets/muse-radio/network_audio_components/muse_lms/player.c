@@ -11,6 +11,7 @@
 #include "freertos/task.h"
 #include <stdatomic.h>
 #include "muse_lms.h"
+#include "gain_guard.h"
 #include "lms_budget.h"
 #include "mixer.h"
 #include "squeezelite.h"
@@ -25,6 +26,8 @@ void (*slimp_loop)(void);
 void (*server_notify)(in_addr_t, u16_t, u16_t);
 
 static atomic_uint lease, underruns, elapsed_ms, format_id;
+static atomic_uint clip_count, limited_count, replay_gain, channel_mode;
+static muse_lms_guard_t gain_guard;
 static atomic_uint lms_ip, lms_port;
 static char player_id[18];
 static atomic_bool connected, paused, cancelled;
@@ -96,6 +99,10 @@ void set_name(char *name) { if (name) strlcpy(player_name, name, sizeof player_n
 bool muse_lms_connected(void) { return connected; }
 bool muse_lms_paused(void) { return paused; }
 uint32_t muse_lms_underruns(void) { return underruns; }
+uint32_t muse_lms_clips(void) { return atomic_load_explicit(&clip_count, memory_order_relaxed); }
+uint32_t muse_lms_limited(void) { return atomic_load_explicit(&limited_count, memory_order_relaxed); }
+uint32_t muse_lms_replay_gain(void) { return atomic_load_explicit(&replay_gain, memory_order_relaxed); }
+uint8_t muse_lms_channels(void) { return atomic_load_explicit(&channel_mode, memory_order_relaxed); }
 uint32_t muse_lms_elapsed(void) { return elapsed_ms; }
 void muse_lms_starvation(void) { ++underruns; }
 const char *muse_lms_codec(void) {
@@ -194,8 +201,15 @@ static int stage(frames_t frames, bool silence, s32_t gainL, s32_t gainR, u8_t f
     ISAMPLE_T *dst = block + 2 * pending;
     if (silence) memset(dst, 0, frames * BYTES_PER_FRAME);
     else {
+        atomic_store_explicit(&replay_gain, output.current_replay_gain, memory_order_relaxed);
+        atomic_store_explicit(&channel_mode, flags, memory_order_relaxed);
+        unsigned clips = 0;
         if (output.fade == FADE_ACTIVE && output.fade_dir == FADE_CROSS && *cross)
-            _apply_cross(outputbuf, frames, cross_in, cross_out, cross);
+            clips = _apply_cross(outputbuf, frames, cross_in, cross_out, cross);
+        const muse_lms_counts_t counts = muse_lms_guard(&gain_guard, output.track_start_time,
+                (const int32_t *)(const void *)outputbuf->readp, frames, flags, &gainL, &gainR);
+        if (clips + counts.clips) atomic_fetch_add_explicit(&clip_count, clips + counts.clips, memory_order_relaxed);
+        if (counts.limited) atomic_fetch_add_explicit(&limited_count, counts.limited, memory_order_relaxed);
         _apply_gain(outputbuf, frames, gainL, gainR, flags);
         memcpy(dst, outputbuf->readp, frames * BYTES_PER_FRAME);
     }

@@ -363,16 +363,25 @@ void _scale_and_pack_frames(void *outputptr, s32_t *inputptr, frames_t cnt, s32_
 #if !WIN
 inline 
 #endif
-void _apply_cross(struct buffer *outputbuf, frames_t out_frames, s32_t cross_gain_in, s32_t cross_gain_out, ISAMPLE_T **cross_ptr) {
+unsigned _apply_cross(struct buffer *outputbuf, frames_t out_frames, s32_t cross_gain_in, s32_t cross_gain_out, ISAMPLE_T **cross_ptr) {
 	ISAMPLE_T *ptr = (ISAMPLE_T *)(void *)outputbuf->readp;
 	frames_t count = out_frames * 2;
+	unsigned clips = 0;
+	const s64_t limit = BYTES_PER_FRAME == 8 ? 0x7fffffff : 0x7fff;
 	while (count--) {
-		if (*cross_ptr > (ISAMPLE_T *)outputbuf->wrap) {
+		if (*cross_ptr >= (ISAMPLE_T *)outputbuf->wrap) {
 			*cross_ptr -= outputbuf->size / BYTES_PER_FRAME * 2;
 		}
-		*ptr = gain(cross_gain_out, *ptr) + gain(cross_gain_in, **cross_ptr);
+		// Different ReplayGain values can drive the sum past full scale.
+		// Preserve opposing peaks, then saturate the result instead of wrapping.
+		s64_t mixed = (((s64_t)cross_gain_out * *ptr) >> 16) +
+		              (((s64_t)cross_gain_in * **cross_ptr) >> 16);
+		if (mixed > limit) { mixed = limit; ++clips; }
+		if (mixed < -limit - 1) { mixed = -limit - 1; ++clips; }
+		*ptr = (ISAMPLE_T)mixed;
 		ptr++; (*cross_ptr)++;
 	}
+	return clips;
 }
 
 
@@ -387,7 +396,7 @@ void _apply_gain(struct buffer *outputbuf, frames_t count, s32_t gainL, s32_t ga
 		ISAMPLE_T *ptrL = (ISAMPLE_T *)(void *)outputbuf->readp;
 		ISAMPLE_T *ptrR = (ISAMPLE_T *)(void *)outputbuf->readp + 1;
 		while (count--) {
-			*ptrL = *ptrR = (gain(gainL, *ptrL) + gain(gainR, *ptrR)) / 2;
+			*ptrL = *ptrR = ((s64_t)gain(gainL, *ptrL) + gain(gainR, *ptrR)) / 2;
 			ptrL += 2; ptrR += 2;
 		}
 

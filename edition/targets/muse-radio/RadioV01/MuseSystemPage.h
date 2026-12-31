@@ -184,7 +184,8 @@ R"HTML(<section id="radioSettings"><h2>Radio Settings</h2>
 <output id="presetResult" aria-live="polite"></output><div id="presets"></div>
 <button id="reloadPresets" type="button" hidden>Retry</button></section>
 <section><h2>Sendspin status</h2><dl><dt>Connection</dt><dd id="connection">Connecting…</dd><dt>Server</dt><dd id="server">—</dd><dt>Pairings</dt><dd id="pairs">—</dd><dt>Stream</dt><dd id="stream">—</dd><dt>Track</dt><dd id="track">—</dd></dl></section>
-<section><h2>Audio diagnostics</h2><dl><dt>Source</dt><dd id="source">—</dd><dt>Codec</dt><dd id="codec">—</dd><dt>Input / I²S</dt><dd id="rates">—</dd><dt>Sync</dt><dd id="sync">—</dd><dt>I²S short writes</dt><dd id="shortWrites">—</dd><dt>Buffer events</dt><dd id="buffer">—</dd></dl></section>
+<section><h2>Audio diagnostics</h2><dl><dt>Source</dt><dd id="source">—</dd><dt>Codec</dt><dd id="codec">—</dd><dt>Input / I²S</dt><dd id="rates">—</dd><dt>Sync</dt><dd id="sync">—</dd><dt>I²S short writes</dt><dd id="shortWrites">—</dd><dt>Buffer events</dt><dd id="buffer">—</dd>
+<dt hidden id="lmsGainLabel">LMS channels / ReplayGain</dt><dd hidden id="lmsGain"></dd><dt hidden id="lmsClipsLabel">Clips / prevented since boot</dt><dd hidden id="lmsClips"></dd></dl></section>
 <section><h2>Audio</h2>
 )HTML"
 #if ENABLE_MUSE_LMS
@@ -381,6 +382,13 @@ R"HTML( const l=d.lms;
    }
  }
  value('activeServer',l.connected&&l.host?l.host+':'+l.http_port:'—');
+ const liveLms=a.source==='squeezelite'&&Number.isFinite(l.clips);
+ for(const id of ['lmsGainLabel','lmsGain','lmsClipsLabel','lmsClips']) by(id).hidden=!liveLms;
+ if(liveLms){
+   const gain=l.replay_gain_q16;
+   value('lmsGain',['Stereo','Left','Right','Mono'][l.output_channels]+' / '+(gain?(20*Math.log10(gain/65536)).toFixed(1)+' dB requested':'Off'));
+   value('lmsClips',l.clips+' / '+l.limited);
+ }
  value('lmsStatus',l.connected?(l.paused?'Paused':'Connected'):(l.enabled?'Waiting for LMS':'Disabled'));
  if(location.pathname==='/advanced'){
    value('lmsIp',l.ip);value('lmsSignal',l.rssi+' dBm');

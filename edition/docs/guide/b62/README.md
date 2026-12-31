@@ -1,13 +1,13 @@
 # Muse Radio S3 · User guide
 
-**Unified firmware B65** &nbsp; · &nbsp; [First listen](#first-listen) &nbsp; · &nbsp; [Controls](#controls) &nbsp; · &nbsp; [Settings](#settings) &nbsp; · &nbsp; [More ways to listen](#more-ways-to-listen) &nbsp; · &nbsp; [Updates](#updates) &nbsp; · &nbsp; [Help](#help)
+**Unified firmware B66** &nbsp; · &nbsp; [First listen](#first-listen) &nbsp; · &nbsp; [Controls](#controls) &nbsp; · &nbsp; [Settings](#settings) &nbsp; · &nbsp; [More ways to listen](#more-ways-to-listen) &nbsp; · &nbsp; [Updates](#updates) &nbsp; · &nbsp; [Help](#help)
 
 <p align="center">
   <img src="fip.png" width="31%" alt="FIP playing live with a frequency spectrum and preset 3 highlighted">
   <img src="vu.png" width="31%" alt="The same station with the analog VU needle in place of the bars">
   <img src="clock.png" width="31%" alt="Dim clock showing the date, time and station">
   <br>
-  <em>FIP with two different meters, then the clock when playback stops. Screens throughout this guide come from the B62 simulator.</em>
+  <em>FIP with two different meters, then the clock when playback stops. These three screens come from the B62 simulator.</em>
 </p>
 
 ## First listen
@@ -42,7 +42,7 @@ Find **✓ CHECK** between the two microphone sockets, just above the three numb
 | Lower dial · Stations | Upper dial · Volume |
 |:---:|:---:|
 | ![Lower dial highlighted for browsing and playing a station](stations.png) | ![Upper dial highlighted for volume and mute](volume.png) |
-| **Turn** to browse. **Press** to play. | **Turn** to adjust. **Press** to mute or unmute. |
+| **Turn** to browse, then **press** to play. On the playback screen, **press** to stop or resume. | **Turn** to adjust. **Press** to mute or unmute. |
 | **1 · 2 · 3 &nbsp; Presets** | **✓ CHECK &nbsp; Source and settings** |
 | ![Button 1 highlighted as the first of three favourites](favourites.png) | ![CHECK highlighted above the middle preset](check.png) |
 | **Tap** to play. **Hold for 2 seconds** to replace a favourite. | **Tap** to change source. **Hold for 1.2 seconds** for Settings. |
@@ -50,6 +50,17 @@ Find **✓ CHECK** between the two microphone sockets, just above the three numb
 **Save your first favourite.** Tune in with the lower dial. While the station is playing, hold **1**, **2** or **3** until **Release to confirm** appears. Release and look for **Saved to preset** followed by the number. The new station replaces the previous assignment.
 
 **Replay the tour.** Open **Settings → Button guide** at the bottom of the list. Turn the lower dial to browse, press **2** to advance or **3** to go back. **1** or **✓** exits. Radios with saved Wi-Fi networks normally skip the tour after an upgrade.
+
+### Stop, mute or pause
+
+From the playback screen, **click the dial without turning it**. In a list or menu, a click selects the highlighted item. If the screen is asleep, the first click wakes it. [Update prompts](#updates) take priority.
+
+| Upper dial · Radio | Lower dial · Radio | Lower dial · LMS |
+|:---:|:---:|:---:|
+| ![MUTED with moving spectrum](../b66/muted.png) | ![STOPPED with a flat spectrum](../b66/stopped.png) | ![PAUSED in Squeezelite](../b66/paused.png) |
+| The station keeps streaming. Press again to hear it. | The stream closes. Press again to join the live broadcast. | LMS pauses playback. Press again to resume. |
+
+*Screens from the B66 simulator.* If you stop a muted station, it stays muted when you restart it. Press **VOL** to restore sound. On the remote, hold **OK** for about a second and release to stop or restart live radio.
 
 ## Settings
 
@@ -92,7 +103,7 @@ In the browser, open **System → Services**. Enable **Sendspin**, name the play
 <details>
 <summary><strong>Lyrion Music Server · Browse your library</strong></summary>
 
-Open **System → Squeezelite / LMS** in the browser. Enable Squeezelite and leave the server field blank for discovery. Save and restart. Once connected, tap **✓** from Radio to reach **Squeezelite**. If a computer is connected over USB, the first tap selects USB audio and the second opens Squeezelite. Turn the lower dial to browse and press to select. In the library, **1** returns home, **2** shows Now Playing and **3** goes back. Tap **✓** to leave Squeezelite.
+Open **System → Squeezelite / LMS** in the browser. Enable Squeezelite and leave the server field blank for discovery. Save and restart. Once connected, tap **✓** from Radio to reach **Squeezelite**. If a computer is connected over USB, the first tap selects USB audio and the second opens Squeezelite. Turn the lower dial to browse and press to select. In the library, **1** returns home, **2** shows Now Playing and **3** goes back. On Now Playing, click the lower dial to pause or resume. Tap **✓** to leave Squeezelite.
 
 </details>
 
@@ -110,7 +121,7 @@ Each volume is independent. To end the session, choose **Stop sharing** on the s
 
 Connect a microphone and [pair Home Assistant over USB](../../../recovery/HOME_ASSISTANT.md#connect). From playback, hold the lower dial until **MIC ON**, ask a question and release to send. Tap **✓** to cancel. For hands-free use, choose **Settings → Voice → Wake word** and press to confirm. With a word selected, hold the upper dial for **3 seconds** and release to toggle the wake microphone.
 
-**Listen for the tone.** Say your wake word. When **MIC ON** appears, a short tone tells you the Muse is ready, even if the station is paused. If Assist asks a follow-up question, listen for a second tone. Holding the dial for push-to-talk stays silent.
+**Listen for the tone.** Say your wake word. When **MIC ON** appears, a short tone tells you the Muse is ready, even when LMS playback is paused. If Assist asks a follow-up question, listen for a second tone. Holding the dial for push-to-talk stays silent.
 
 To turn the tone off, open **Settings → Voice → Wake sound**, press the lower dial, turn it to **Off** and press again. Your microphone stays configured. You can also [change the sound over Wi-Fi or USB](../../../recovery/VOICE.md#b65--hear-when-to-speak).
 
@@ -134,10 +145,11 @@ These are practice screens from **Button guide**. A real offer appears at the bo
 | What you see or hear | What to try |
 | --- | --- |
 | Your network is missing | Check for 2.4 GHz Wi-Fi. On the network list, **2** scans again and **3** lets you type a hidden network name. |
-| A station is silent | Check the speaker icon and volume. Try another preset. If it plays, check the first station’s stream URL. |
+| A station is silent | For **MUTED**, press the upper dial. For **STOPPED**, press the lower dial. Check the volume. Try another preset. If it plays, check the first station’s stream URL. |
+| A track sounds distorted in LMS | On your phone, open `http://<radio-ip>/system` on the same Wi-Fi. Under **Audio diagnostics**, [check the channel mix, gain and clipping counters](../../../../README.md#check-lms-audio) during the track. |
 | **Waiting for USB audio** | Start audio on the computer and check its output device. Tap a preset to return to radio. |
 | The clock or alarm is wrong | Reconnect to Wi-Fi for network time, then check **Settings → Screen → Time zone** and **Alarm clock → Repeat**. |
 | A browser change will not save | Exit Settings on the Muse and retry in the browser. |
 | An update was interrupted | Follow the [Recovery instructions](../../../recovery/OTA.md#failure-paths). **Erase all** deletes saved networks, presets and pairings. |
 
-[Back to first listen](#first-listen) &nbsp; · &nbsp; [Muse Radio project](../../../../README.md) &nbsp; · &nbsp; [B62 technical notes](../../../recovery/B62.md)
+[Back to first listen](#first-listen) &nbsp; · &nbsp; [Muse Radio project](../../../../README.md) &nbsp; · &nbsp; [B66 release notes](../../../recovery/B66.md) &nbsp; · &nbsp; [B62 display notes](../../../recovery/B62.md)

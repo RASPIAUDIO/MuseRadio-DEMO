@@ -271,6 +271,10 @@ void playerStatus(cJSON* obj) {
   cJSON_AddBoolToObject(obj, "browsing", lmsBrowserIsOpen());
   cJSON_AddBoolToObject(obj, "paused", muse_lms_paused());
   cJSON_AddNumberToObject(obj, "underruns", muse_lms_underruns());
+  cJSON_AddNumberToObject(obj, "clips", muse_lms_clips());
+  cJSON_AddNumberToObject(obj, "limited", muse_lms_limited());
+  cJSON_AddNumberToObject(obj, "replay_gain_q16", muse_lms_replay_gain());
+  cJSON_AddNumberToObject(obj, "output_channels", muse_lms_channels());
   cJSON_AddNumberToObject(obj, "mic_blocks", usbMicSignalBlocks());
   cJSON_AddStringToObject(obj, "host", IPAddress(muse_lms_host()).toString().c_str());
   cJSON_AddNumberToObject(obj, "http_port", muse_lms_http());

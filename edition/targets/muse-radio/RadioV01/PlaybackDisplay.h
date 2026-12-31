@@ -12,6 +12,8 @@ struct PlaybackLabels {
   bool cover;
 };
 
+enum class PlaybackTransport : uint8_t { Normal, Muted, Paused, Stopped };
+
 struct PlaybackDisplayData {
   AudioMode mode;
   const char* title;
@@ -27,7 +29,9 @@ struct PlaybackDisplayData {
   bool hideTime = false;   // no clock and no LIVE tag (the idle Squeezelite page)
   uint32_t positionMs = 0;
   uint32_t durationMs = 0;   // 0: show the elapsed time alone
-  bool showPlay = false;
+  PlaybackTransport transport = PlaybackTransport::Normal;
+  uint32_t lmsClips = 0, lmsLimited = 0;
+  uint8_t lmsChannels = 0;
   int volumePercent = -1;
   const char* stationBadge = nullptr;  // Static label for direct radio without remote artwork.
 };

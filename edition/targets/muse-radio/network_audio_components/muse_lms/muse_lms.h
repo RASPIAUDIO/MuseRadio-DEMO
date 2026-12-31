@@ -26,6 +26,11 @@ void muse_lms_defer_art(void);
 uint32_t muse_lms_deferred(bool artwork);
 int muse_cpu_percent(unsigned core);
 uint32_t muse_lms_underruns(void);
+// LMS sample counters since boot. These do not measure analog/DSP clipping.
+uint32_t muse_lms_clips(void);
+uint32_t muse_lms_limited(void);
+uint32_t muse_lms_replay_gain(void); // Raw Q16 request, 0 absent, 65536 unity.
+uint8_t muse_lms_channels(void);     // 0 stereo, 1 left, 2 right, 3 combined.
 uint32_t muse_lms_elapsed(void);
 const char *muse_lms_codec(void);
 

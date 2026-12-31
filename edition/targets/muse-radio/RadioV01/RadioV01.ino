@@ -3756,6 +3756,11 @@ static void servicePlaybackDisplay(bool canDraw)
       data.sync = muse_lms_paused() ? "Paused" : "SlimProto";
       data.bufferLabel = "Underruns";
       data.bufferEvents = muse_lms_underruns();
+      if (audioInfoVisible) {
+        data.lmsClips = muse_lms_clips();
+        data.lmsLimited = muse_lms_limited();
+        data.lmsChannels = muse_lms_channels();
+      }
       data.progressKnown = !networkAudioLmsLive();
       data.positionMs = networkAudioLmsPositionMs();
       data.hideTime = networkAudioLmsPositionPending();   // resuming: the time is not right yet
@@ -3788,10 +3793,11 @@ static void servicePlaybackDisplay(bool canDraw)
     }
   }
 #endif
-  data.showPlay = muteON;
+  if (muteON) data.transport = PlaybackTransport::Muted;
 #if ENABLE_MUSE_LMS
-  if (source == AudioMode::Lms) data.showPlay = muse_lms_paused();   // mute is not pause
+  if (source == AudioMode::Lms && muse_lms_paused()) data.transport = PlaybackTransport::Paused;
   if (lmsIdle) {
+    data.transport = PlaybackTransport::Normal;
     data.title = "Squeezelite";
     data.subtitle = lmsResuming ? "Resuming..." : "Turn the knob to browse";
     data.codec = nullptr;
@@ -3837,7 +3843,8 @@ static void servicePlaybackDisplay(bool canDraw)
   if (source==AudioMode::Radio && !lmsIdle && MuseRadioTransport::state.stopped) {
     data.title=Rname(station);
     data.subtitle="Radio stopped";
-    data.showPlay=true;
+    data.transport=PlaybackTransport::Stopped;
+    data.output.receivingPcm=false;  // Clear the bars immediately, even during PCM monitor hold.
     data.hideTime=true;
     data.hasCover=false;
     data.codec=nullptr;
@@ -7319,10 +7326,12 @@ void loop() {
 
 
     /////////////////////////////////////////////////////////////////////////
-    // new station validation
+    // Consume every release once, even on a source with no TUNE action.
+    // OTA, push-to-talk, screen wake, diagnostics, Settings and LMS go first.
     /////////////////////////////////////////////////////////////////////////
     if (CLICK2B == true)
     {
+      CLICK2B = false;
       displayON();
       if (modSta == true)
       {
@@ -7339,7 +7348,6 @@ void loop() {
         if (!saveStoredInt("/station", station)) {
           printf("Failed to persist station %d\n", station);
         }
-        CLICK2B = false;
         if (muteON == true)
         {
           vol = Pvol;
@@ -7351,6 +7359,15 @@ void loop() {
           muteB = false;
         }
       }
+#if ENABLE_MUSE_LMS
+      else if (audioModeCurrent() == AudioMode::Radio && statusSource.load() == int(AudioMode::Radio) &&
+               !clockShown && !BSettings && !audioInfoVisible && !emptyPresetAt && !alarmSounding &&
+               !ampNoticeVisible && !sendspinCodeVisible && !MuseHA::active() &&
+               MuseDuplex::control.mode == MuseDuplex::Mode::Off) {
+        // The stream owner handles stop/reconnect, just like a long OK on the remote.
+        MuseRadioTransport::state.request(MuseRadioTransport::Request::Toggle);
+      }
+#endif
     }
     ////////////////////////////////////////////////////////////////////////
     // new station search give up

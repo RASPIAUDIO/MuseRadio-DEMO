@@ -155,8 +155,9 @@ void drawTextRow(TFT_eSPI& screen, const char* text, uint32_t elapsed, bool redr
 bool drawControls(TFT_eSPI& screen, const PlaybackDisplayData& data, bool redraw) {
   using namespace PlaybackLayout;
   static int last = -3;
+  const bool showPlay = data.transport != PlaybackTransport::Normal;
   const int state = data.volumePercent >= 0 ? std::min(data.volumePercent, 100) :
-                    (data.showPlay ? -2 : -1);
+                    (showPlay ? -2 : -1);
   if (!redraw && state == last) return false;
   const bool cleared = redraw || (state < 0) != (last < 0);
   if (cleared)
@@ -172,7 +173,7 @@ bool drawControls(TFT_eSPI& screen, const PlaybackDisplayData& data, bool redraw
     if (fill < width) screen.fillRect(left+9+fill, volumeTop+2, width-fill, volumeHeight-4, TFT_WHITE);
   } else {
     screen.fillCircle(buttonX, buttonY, radius, TFT_WHITE);
-    if (data.showPlay) {
+    if (showPlay) {
       screen.fillTriangle(buttonX-4,buttonY-8,buttonX-4,buttonY+8,buttonX+9,buttonY,TFT_BLACK);
     } else {
       for (int dx : {-6, 2}) screen.fillRoundRect(buttonX+dx, buttonY-8, 5, 16, 1, TFT_BLACK);
